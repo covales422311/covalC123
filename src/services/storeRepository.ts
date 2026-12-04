@@ -12,11 +12,23 @@ import type {
 } from '../types/store';
 import { safeParseJson } from './localAdminFallback';
 
-const SETTINGS_LS_KEY = 'coval_store_settings_v3';
-const SETTINGS_LOCAL_DIRTY_KEY = 'coval_store_settings_local_v3';
-const PRODUCTS_LS_KEY = 'coval_products_v3';
-const PRODUCTS_LOCAL_DIRTY_KEY = 'coval_products_local_v3';
+const LEGACY_SETTINGS_LS_KEY = 'coval_store_settings_v3';
+const LEGACY_SETTINGS_LOCAL_DIRTY_KEY = 'coval_store_settings_local_v3';
+const LEGACY_PRODUCTS_LS_KEY = 'coval_products_v3';
+const LEGACY_PRODUCTS_LOCAL_DIRTY_KEY = 'coval_products_local_v3';
 const ORDERS_LS_KEY = 'coval_orders_v2';
+
+export function clearLegacyStoreLocalCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(LEGACY_SETTINGS_LS_KEY);
+    window.localStorage.removeItem(LEGACY_SETTINGS_LOCAL_DIRTY_KEY);
+    window.localStorage.removeItem(LEGACY_PRODUCTS_LS_KEY);
+    window.localStorage.removeItem(LEGACY_PRODUCTS_LOCAL_DIRTY_KEY);
+  } catch {
+    // Ignore private mode / storage errors
+  }
+}
 
 function readLocalJson<T>(key: string): T | null {
   try {
@@ -331,54 +343,71 @@ async function seedSupabaseProductsIfEmpty(products: Product[]): Promise<void> {
   }
 }
 
-export async function fetchStoreSettings(): Promise<StoreSettings> {
-  // Always try live Express API first so persistent disk/admin edits propagate across browsers
-  try {
-    const res = await fetch('/api/settings');
-    const parsed = await safeParseJson<{ settings?: StoreSettings }>(res);
-    if (parsed.ok && parsed.data?.settings) {
-      const merged = mergeSettings(parsed.data.settings);
-      writeLocalJson(SETTINGS_LS_KEY, merged);
-      writeLocalJson(SETTINGS_LOCAL_DIRTY_KEY, false);
-      void seedSupabaseSettingsIfEmpty(merged);
-      return merged;
-    }
-  } catch {
-    // Fall back to Supabase / LocalStorage if offline
-  }
+function mapSupabaseSettingsRow(row: Record<string, unknown>): StoreSettings {
+  const rawInvoiceTpl = row.invoice_template || row.invoiceTemplate;
+  return mergeSettings({
+    legal: (row.legal as StoreSettings['legal']) || undefined,
+    branding: (row.branding as StoreSettings['branding']) || undefined,
+    invoiceTemplate:
+      rawInvoiceTpl && typeof rawInvoiceTpl === 'object'
+        ? (rawInvoiceTpl as StoreSettings['invoiceTemplate'])
+        : undefined,
+    tracking: (row.tracking as StoreSettings['tracking']) || undefined,
+    payments: (row.payments as StoreSettings['payments']) || undefined,
+    logistics: (row.logistics as StoreSettings['logistics']) || undefined,
+    suppliers: Array.isArray(row.suppliers)
+      ? (row.suppliers as StoreSettings['suppliers'])
+      : undefined,
+    emailjs: (row.emailjs as StoreSettings['emailjs']) || undefined,
+  });
+}
 
-  // Try Supabase if configured
+export async function fetchStoreSettings(): Promise<StoreSettings> {
+  // Always purge legacy localStorage caches so stale local data never overrides Supabase
+  clearLegacyStoreLocalCache();
+
+  // 1. Read directly from Supabase store_settings FIRST (authoritative theme, colors, logo)
   if (supabase) {
     try {
       const { data, error } = await supabase
         .from('store_settings')
-        .select('legal, branding, tracking, payments, logistics, suppliers, emailjs')
+        .select('*')
         .eq('id', 'default')
         .maybeSingle();
       if (!error && data) {
-        const merged = mergeSettings(data as Partial<StoreSettings>);
-        writeLocalJson(SETTINGS_LS_KEY, merged);
-        return merged;
+        return mapSupabaseSettingsRow(data as Record<string, unknown>);
       }
     } catch {
-      // Fall back to LocalStorage
+      // Fall back to Express API below if Supabase request fails
     }
   }
 
-  const local = readLocalJson<Partial<StoreSettings>>(SETTINGS_LS_KEY);
-  return mergeSettings(local);
+  // 2. Fallback to live Express API (and seed Supabase if store_settings row was empty)
+  try {
+    const res = await fetch('/api/settings', { cache: 'no-store' });
+    const parsed = await safeParseJson<{ settings?: StoreSettings }>(res);
+    if (parsed.ok && parsed.data?.settings) {
+      const merged = mergeSettings(parsed.data.settings);
+      void seedSupabaseSettingsIfEmpty(merged);
+      return merged;
+    }
+  } catch {
+    // Fallback to defaults below
+  }
+
+  return mergeSettings(null);
 }
 
-export function saveLocalSettingsSnapshot(settings: StoreSettings): void {
-  writeLocalJson(SETTINGS_LS_KEY, settings);
-  writeLocalJson(SETTINGS_LOCAL_DIRTY_KEY, true);
+export function saveLocalSettingsSnapshot(_settings: StoreSettings): void {
+  // Disabled localStorage settings cache to guarantee Supabase always remains the single source of truth
+  clearLegacyStoreLocalCache();
 }
 
 export async function saveAdminSettings(
   settings: StoreSettings,
   token: string
 ): Promise<StoreSettings> {
-  saveLocalSettingsSnapshot(settings);
+  clearLegacyStoreLocalCache();
 
   if (supabase) {
     try {
@@ -394,8 +423,14 @@ export async function saveAdminSettings(
         emailjs: publicOnly.emailjs,
         updated_at: new Date().toISOString(),
       });
+      if (publicOnly.invoiceTemplate) {
+        await supabase
+          .from('store_settings')
+          .update({ invoice_template: publicOnly.invoiceTemplate })
+          .eq('id', 'default');
+      }
     } catch {
-      // Continue to Express fallback
+      // Continue to Express backend sync
     }
   }
 
@@ -411,33 +446,67 @@ export async function saveAdminSettings(
       });
       const parsed = await safeParseJson<{ settings: StoreSettings }>(res);
       if (parsed.ok && parsed.data?.settings) {
-        const merged = mergeSettings(parsed.data.settings);
-        saveLocalSettingsSnapshot(merged);
-        return merged;
+        return mergeSettings(parsed.data.settings);
       }
     } catch {
-      // Keep LocalStorage copy
+      // Keep Supabase-saved settings
     }
   }
   return settings;
 }
 
-export async function fetchCatalogProducts(): Promise<Product[]> {
-  // Prefer live Express API first so persistent disk/admin edits sync everywhere
-  try {
-    const res = await fetch('/api/products');
-    const parsed = await safeParseJson<{ products: Product[] }>(res);
-    if (parsed.ok && Array.isArray(parsed.data?.products) && parsed.data.products.length > 0) {
-      const enriched = withDefaultSuppliers(parsed.data.products);
-      writeLocalJson(PRODUCTS_LS_KEY, enriched);
-      writeLocalJson(PRODUCTS_LOCAL_DIRTY_KEY, false);
-      void seedSupabaseProductsIfEmpty(enriched);
-      return enriched;
-    }
-  } catch {
-    // Fallback to Supabase / LocalStorage if offline
-  }
+function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
+  return withDefaultSuppliers(
+    data.map((row: Record<string, unknown>) => ({
+      id: String(row.id),
+      sku: String(row.sku),
+      ean: row.ean ? String(row.ean) : undefined,
+      brand: row.brand ? String(row.brand) : undefined,
+      category: row.category as Product['category'],
+      subCategory: row.sub_category ? String(row.sub_category) : undefined,
+      name: row.name as Product['name'],
+      subtitle: row.subtitle as Product['subtitle'],
+      description: row.description as Product['description'],
+      priceEur: Number(row.price_eur),
+      priceHtEur:
+        typeof row.price_ht_eur === 'number'
+          ? Number(row.price_ht_eur)
+          : undefined,
+      vatRatePercent:
+        typeof row.vat_rate_percent === 'number'
+          ? Number(row.vat_rate_percent)
+          : undefined,
+      weightKg: Number(row.weight_kg),
+      dimensions: row.dimensions ? String(row.dimensions) : undefined,
+      image: String(row.image),
+      gallery: (row.gallery as string[]) || [String(row.image)],
+      videoUrl: row.video_url ? String(row.video_url) : undefined,
+      isDropship:
+        typeof row.is_dropship === 'boolean'
+          ? Boolean(row.is_dropship)
+          : undefined,
+      inStock: Boolean(row.in_stock),
+      stockCount: Number(row.stock_count),
+      rating: Number(row.rating),
+      reviewCount: Number(row.review_count),
+      homologation: row.homologation as Product['homologation'],
+      deliveryWindow: row.delivery_window as Product['deliveryWindow'],
+      warranty: row.warranty as Product['warranty'],
+      highlights: row.highlights as Product['highlights'],
+      colorOptions: (row.color_options as Product['colorOptions']) || [],
+      batteryOptions:
+        (row.battery_options as Product['batteryOptions']) || [],
+      specs: (row.specs as Product['specs']) || [],
+      reviews: (row.reviews as Product['reviews']) || [],
+      supplierId: row.supplier_id ? String(row.supplier_id) : undefined,
+    }))
+  );
+}
 
+export async function fetchCatalogProducts(): Promise<Product[]> {
+  clearLegacyStoreLocalCache();
+
+  // 1. Read directly from Supabase products FIRST when configured
   if (supabase) {
     try {
       const { data, error } = await supabase
@@ -445,65 +514,31 @@ export async function fetchCatalogProducts(): Promise<Product[]> {
         .select('*')
         .order('created_at', { ascending: true });
       if (!error && Array.isArray(data) && data.length > 0) {
-        const mapped = withDefaultSuppliers(
-          data.map((row: Record<string, unknown>) => ({
-            id: String(row.id),
-            sku: String(row.sku),
-            ean: row.ean ? String(row.ean) : undefined,
-            brand: row.brand ? String(row.brand) : undefined,
-            category: row.category as Product['category'],
-            subCategory: row.sub_category ? String(row.sub_category) : undefined,
-            name: row.name as Product['name'],
-            subtitle: row.subtitle as Product['subtitle'],
-            description: row.description as Product['description'],
-            priceEur: Number(row.price_eur),
-            priceHtEur:
-              typeof row.price_ht_eur === 'number'
-                ? Number(row.price_ht_eur)
-                : undefined,
-            vatRatePercent:
-              typeof row.vat_rate_percent === 'number'
-                ? Number(row.vat_rate_percent)
-                : undefined,
-            weightKg: Number(row.weight_kg),
-            dimensions: row.dimensions ? String(row.dimensions) : undefined,
-            image: String(row.image),
-            gallery: (row.gallery as string[]) || [String(row.image)],
-            videoUrl: row.video_url ? String(row.video_url) : undefined,
-            isDropship:
-              typeof row.is_dropship === 'boolean'
-                ? Boolean(row.is_dropship)
-                : undefined,
-            inStock: Boolean(row.in_stock),
-            stockCount: Number(row.stock_count),
-            rating: Number(row.rating),
-            reviewCount: Number(row.review_count),
-            homologation: row.homologation as Product['homologation'],
-            deliveryWindow: row.delivery_window as Product['deliveryWindow'],
-            warranty: row.warranty as Product['warranty'],
-            highlights: row.highlights as Product['highlights'],
-            colorOptions: (row.color_options as Product['colorOptions']) || [],
-            batteryOptions:
-              (row.battery_options as Product['batteryOptions']) || [],
-            specs: (row.specs as Product['specs']) || [],
-            reviews: (row.reviews as Product['reviews']) || [],
-            supplierId: row.supplier_id ? String(row.supplier_id) : undefined,
-          }))
-        );
-        writeLocalJson(PRODUCTS_LS_KEY, mapped);
-        return mapped;
+        return mapSupabaseProductRows(data as Record<string, unknown>[]);
       }
     } catch {
-      // Fallback
+      // Fallback to Express API below
     }
   }
 
-  const isLocalDirty = readLocalJson<boolean>(PRODUCTS_LOCAL_DIRTY_KEY);
-  const localProducts = readLocalJson<Product[]>(PRODUCTS_LS_KEY);
-  if (isLocalDirty && Array.isArray(localProducts) && localProducts.length > 0) {
-    return withDefaultSuppliers(localProducts);
+  // 2. Fallback to live Express API (and seed Supabase if table was empty)
+  try {
+    const res = await fetch('/api/products', { cache: 'no-store' });
+    const parsed = await safeParseJson<{ products: Product[] }>(res);
+    if (
+      parsed.ok &&
+      Array.isArray(parsed.data?.products) &&
+      parsed.data.products.length > 0
+    ) {
+      const enriched = withDefaultSuppliers(parsed.data.products);
+      void seedSupabaseProductsIfEmpty(enriched);
+      return enriched;
+    }
+  } catch {
+    // Fallback to built-in catalog
   }
-  return withDefaultSuppliers(localProducts || PRODUCTS);
+
+  return withDefaultSuppliers(PRODUCTS);
 }
 
 export async function persistOrderRecord(order: OrderRecord): Promise<void> {
@@ -570,16 +605,14 @@ export function getLocalFallbackOrders(): OrderRecord[] {
   return readLocalJson<OrderRecord[]>(ORDERS_LS_KEY) || [];
 }
 
-export function saveLocalProductsSnapshot(products: Product[]): void {
-  writeLocalJson(PRODUCTS_LS_KEY, products);
-  writeLocalJson(PRODUCTS_LOCAL_DIRTY_KEY, true);
+export function saveLocalProductsSnapshot(_products: Product[]): void {
+  // Disabled localStorage catalog cache so Supabase remains authoritative
+  clearLegacyStoreLocalCache();
 }
 
 export function resetLocalCatalogToSeed(): Product[] {
-  const seeded = withDefaultSuppliers(structuredClone(PRODUCTS));
-  writeLocalJson(PRODUCTS_LS_KEY, seeded);
-  writeLocalJson(PRODUCTS_LOCAL_DIRTY_KEY, false);
-  return seeded;
+  clearLegacyStoreLocalCache();
+  return withDefaultSuppliers(structuredClone(PRODUCTS));
 }
 
 export async function submitProductReview(

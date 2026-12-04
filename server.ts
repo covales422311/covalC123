@@ -75,6 +75,7 @@ import {
   getSupabaseConnectionInfo,
   initSupabaseClients,
   pullSupabaseOrdersIntoMemory,
+  pullSupabaseSettingsIntoMemory,
   pushOrderStatusToSupabase,
   pushOrderToSupabase,
   pushProductToSupabase,
@@ -275,6 +276,30 @@ function mergeServerSettings(
       ...(incoming.emailjs || {}),
     },
   };
+}
+
+function mergeSupabaseSettingsPreservingSecrets(
+  base: StoreSettings,
+  remote: Partial<StoreSettings> | null | undefined
+): StoreSettings {
+  if (!remote) return base;
+  const merged = mergeServerSettings(base, remote);
+  const remoteAdminEmails = Array.isArray(remote.legal?.adminEmails)
+    ? remote.legal.adminEmails.filter(Boolean)
+    : [];
+  if (remoteAdminEmails.length === 0 && (base.legal.adminEmails?.length || 0) > 0) {
+    merged.legal.adminEmails = base.legal.adminEmails;
+  }
+  if (!remote.payments?.stripe?.secretKey && base.payments.stripe.secretKey) {
+    merged.payments.stripe.secretKey = base.payments.stripe.secretKey;
+  }
+  if (!remote.payments?.mollie?.apiKey && base.payments.mollie.apiKey) {
+    merged.payments.mollie.apiKey = base.payments.mollie.apiKey;
+  }
+  if (!remote.payments?.paypal?.clientSecret && base.payments.paypal.clientSecret) {
+    merged.payments.paypal.clientSecret = base.payments.paypal.clientSecret;
+  }
+  return merged;
 }
 
 // Hydrate initial env secrets into liveSettings if present
@@ -693,6 +718,14 @@ interface PaymentRequestPayload {
 export async function createApp(): Promise<express.Express> {
   initSupabaseClients();
   await loadPersistedState();
+  const pulledSupabaseSettings = await pullSupabaseSettingsIntoMemory();
+  if (pulledSupabaseSettings) {
+    liveSettings = mergeSupabaseSettingsPreservingSecrets(
+      liveSettings,
+      pulledSupabaseSettings
+    );
+    await persistStoreState();
+  }
   await loadStockAlerts();
   await loadSourcingCache();
   if (ensureReserveStockDefaults(liveProducts)) {
@@ -814,8 +847,15 @@ export async function createApp(): Promise<express.Express> {
     });
   });
 
-  // Public Store Settings API (sanitized — no secret keys exposed)
-  app.get('/api/settings', (_req: Request, res: Response) => {
+  // Public Store Settings API (pulls latest Supabase store_settings when available, no secret keys exposed)
+  app.get('/api/settings', async (_req: Request, res: Response) => {
+    const remoteSettings = await pullSupabaseSettingsIntoMemory();
+    if (remoteSettings) {
+      liveSettings = mergeSupabaseSettingsPreservingSecrets(
+        liveSettings,
+        remoteSettings
+      );
+    }
     res.json({ settings: sanitizePublicSettings(liveSettings) });
   });
 
@@ -1230,7 +1270,14 @@ export async function createApp(): Promise<express.Express> {
   });
 
   // Admin Settings Management (full settings including API keys - root or settings/branding roles)
-  app.get('/api/admin/settings', requireAdmin, (req: Request, res: Response) => {
+  app.get('/api/admin/settings', requireAdmin, async (req: Request, res: Response) => {
+    const remoteSettings = await pullSupabaseSettingsIntoMemory();
+    if (remoteSettings) {
+      liveSettings = mergeSupabaseSettingsPreservingSecrets(
+        liveSettings,
+        remoteSettings
+      );
+    }
     const session = (req as AdminRequest).adminSession!;
     if (session.role === 'root') {
       res.json({ settings: liveSettings });

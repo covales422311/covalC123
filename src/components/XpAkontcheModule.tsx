@@ -27,6 +27,7 @@ import {
   runLocalXpAnalyze,
   safeParseJson,
 } from '../services/localAdminFallback';
+import { fetchCatalogProducts } from '../services/storeRepository';
 import { PRODUCTS as SEED_PRODUCTS } from '../data/products';
 import {
   CSV_MAPPING_FIELDS,
@@ -398,15 +399,12 @@ export function XpAkontcheModule({
 
   const handleExportCatalog = async (format: 'csv' | 'json') => {
     setAiError(null);
-    const triggerClientExport = () => {
+    const triggerClientExport = async () => {
       let catalogList: Product[] = SEED_PRODUCTS;
       try {
-        const raw = window.localStorage.getItem('coval_products_v3');
-        if (raw) {
-          const parsedList = JSON.parse(raw) as Product[];
-          if (Array.isArray(parsedList) && parsedList.length > 0) {
-            catalogList = parsedList;
-          }
+        const fetched = await fetchCatalogProducts();
+        if (Array.isArray(fetched) && fetched.length > 0) {
+          catalogList = fetched;
         }
       } catch {
         // use seed
@@ -433,11 +431,11 @@ export function XpAkontcheModule({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setAiStatus(`Export ${format.toUpperCase()} généré localement (${catalogList.length} articles).`);
+      setAiStatus(`Export ${format.toUpperCase()} généré (${catalogList.length} articles).`);
     };
 
     if (token === 'local-admin-session') {
-      triggerClientExport();
+      await triggerClientExport();
       return;
     }
 
@@ -447,7 +445,7 @@ export function XpAkontcheModule({
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (res.status === 404 || ct.includes('text/html')) {
-        triggerClientExport();
+        await triggerClientExport();
         return;
       }
       if (!res.ok) {
@@ -470,7 +468,7 @@ export function XpAkontcheModule({
       URL.revokeObjectURL(url);
       setAiStatus(`Export ${format.toUpperCase()} téléchargé avec succès.`);
     } catch {
-      triggerClientExport();
+      await triggerClientExport();
     }
   };
 
@@ -517,7 +515,7 @@ export function XpAkontcheModule({
     e.target.value = '';
   };
 
-  const runClientBatchFallback = () => {
+  const runClientBatchFallback = async () => {
     let rawRows: Record<string, unknown>[] = [];
     if (batchFormat === 'json') {
       const decoded = parseJsonSafely<unknown>(batchRaw);
@@ -528,13 +526,10 @@ export function XpAkontcheModule({
     } else {
       rawRows = parseCsvTable(batchRaw).rows;
     }
-    const existingList: Product[] = (() => {
+    const existingList: Product[] = await (async () => {
       try {
-        const raw = window.localStorage.getItem('coval_products_v3');
-        if (raw) {
-          const parsedList = JSON.parse(raw) as Product[];
-          if (Array.isArray(parsedList) && parsedList.length > 0) return [...parsedList];
-        }
+        const fetched = await fetchCatalogProducts();
+        if (Array.isArray(fetched) && fetched.length > 0) return [...fetched];
       } catch {
         // fallback to seed
       }
@@ -555,11 +550,11 @@ export function XpAkontcheModule({
     });
 
     if (importedCount === 0) {
-      setAiError('Aucune ligne valide détectée pour l’import local.');
+      setAiError('Aucune ligne valide détectée pour l’import.');
       return;
     }
     onCatalogImported?.(existingList);
-    setAiStatus(`${importedCount} article(s) importé(s) localement dans le catalogue.`);
+    setAiStatus(`${importedCount} article(s) importé(s) dans le catalogue.`);
     setBatchRaw('');
   };
 
@@ -572,7 +567,7 @@ export function XpAkontcheModule({
     setAiError(null);
     setAiStatus(null);
     if (token === 'local-admin-session') {
-      runClientBatchFallback();
+      await runClientBatchFallback();
       setIsImportingBatch(false);
       return;
     }
@@ -595,7 +590,7 @@ export function XpAkontcheModule({
         error?: string;
       }>(res);
       if (parsed.apiUnavailable) {
-        runClientBatchFallback();
+        await runClientBatchFallback();
         return;
       }
       if (!parsed.ok || !parsed.data?.products) {
@@ -611,7 +606,7 @@ export function XpAkontcheModule({
       setBatchRaw('');
       setColumnMapping({});
     } catch {
-      runClientBatchFallback();
+      await runClientBatchFallback();
     } finally {
       setIsImportingBatch(false);
     }

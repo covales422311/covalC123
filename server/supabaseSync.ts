@@ -275,12 +275,55 @@ export async function pushOrderStatusToSupabase(
   }
 }
 
+export async function pullSupabaseSettingsIntoMemory(): Promise<Partial<StoreSettings> | null> {
+  if (!publicClient) return null;
+  try {
+    const { data, error } = await publicClient
+      .from('store_settings')
+      .select('*')
+      .eq('id', 'default')
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as Record<string, unknown>;
+    const result: Partial<StoreSettings> = {};
+    if (row.legal && typeof row.legal === 'object') {
+      result.legal = row.legal as StoreSettings['legal'];
+    }
+    if (row.branding && typeof row.branding === 'object') {
+      result.branding = row.branding as StoreSettings['branding'];
+    }
+    const rawInvoiceTpl = row.invoice_template || row.invoiceTemplate;
+    if (rawInvoiceTpl && typeof rawInvoiceTpl === 'object') {
+      result.invoiceTemplate = rawInvoiceTpl as StoreSettings['invoiceTemplate'];
+    }
+    if (row.tracking && typeof row.tracking === 'object') {
+      result.tracking = row.tracking as StoreSettings['tracking'];
+    }
+    if (row.payments && typeof row.payments === 'object') {
+      result.payments = row.payments as StoreSettings['payments'];
+    }
+    if (row.logistics && typeof row.logistics === 'object') {
+      result.logistics = row.logistics as StoreSettings['logistics'];
+    }
+    if (Array.isArray(row.suppliers)) {
+      result.suppliers = row.suppliers as StoreSettings['suppliers'];
+    }
+    if (row.emailjs && typeof row.emailjs === 'object') {
+      result.emailjs = row.emailjs as StoreSettings['emailjs'];
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 export async function pushSettingsToSupabase(
   settings: StoreSettings
 ): Promise<void> {
   if (!publicClient) return;
   try {
     const publicOnly = sanitizePublicSettings(settings);
+    const nowIso = new Date().toISOString();
     await publicClient.from('store_settings').upsert({
       id: 'default',
       legal: publicOnly.legal,
@@ -290,8 +333,14 @@ export async function pushSettingsToSupabase(
       logistics: publicOnly.logistics,
       suppliers: publicOnly.suppliers,
       emailjs: publicOnly.emailjs,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     });
+    if (publicOnly.invoiceTemplate) {
+      await publicClient
+        .from('store_settings')
+        .update({ invoice_template: publicOnly.invoiceTemplate })
+        .eq('id', 'default');
+    }
   } catch {
     // Non-blocking
   }

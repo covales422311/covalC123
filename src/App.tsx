@@ -16,6 +16,7 @@ import { PRODUCTS } from './data/products';
 import { DEFAULT_STORE_SETTINGS } from './data/defaultSettings';
 import { supabase } from './lib/supabase';
 import {
+  clearLegacyStoreLocalCache,
   fetchCatalogProducts,
   fetchStoreSettings,
   submitProductReview,
@@ -103,6 +104,7 @@ export default function App() {
   const [settings, setSettings] = useState<StoreSettings>(
     DEFAULT_STORE_SETTINGS
   );
+  const [isInitialStoreReady, setIsInitialStoreReady] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchScope, setSearchScope] = useState<ProductCategory | 'all'>('all');
@@ -210,10 +212,12 @@ export default function App() {
   }, []);
 
   const refreshStoreData = useCallback(async () => {
+    clearLegacyStoreLocalCache();
     const [loadedProducts, loadedSettings] = await Promise.all([
       fetchCatalogProducts(),
       fetchStoreSettings(),
     ]);
+    applyBrandingTheme(loadedSettings.branding);
     if (loadedProducts.length > 0) {
       setProducts(loadedProducts);
     }
@@ -221,7 +225,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshStoreData();
+    let active = true;
+    void refreshStoreData().finally(() => {
+      if (active) {
+        setIsInitialStoreReady(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [refreshStoreData]);
 
   const catalogMaxPriceEur = useMemo(
@@ -404,10 +416,11 @@ export default function App() {
     };
   }, []);
 
-  // Apply dynamic branding colors / theme to document CSS variables
+  // Apply dynamic branding colors / theme to document CSS variables once Supabase settings are ready
   useEffect(() => {
+    if (!isInitialStoreReady) return;
     applyBrandingTheme(settings.branding);
-  }, [settings.branding]);
+  }, [isInitialStoreReady, settings.branding]);
 
   // Strictly block GA4 & Facebook Pixel until explicit user consent
   useEffect(() => {
@@ -781,6 +794,17 @@ export default function App() {
     setHomologationFilter('all');
     setSortBy('featured');
   };
+
+  if (!isInitialStoreReady) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700 px-4">
+        <div className="w-10 h-10 rounded-full border-4 border-slate-200 border-t-slate-800 animate-spin mb-4" />
+        <p className="text-sm font-medium tracking-tight">
+          Chargement des paramètres de la boutique…
+        </p>
+      </div>
+    );
+  }
 
   if (route === 'admin') {
     return (
