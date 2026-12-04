@@ -1,0 +1,1443 @@
+{
+  "byCategory": {
+    "quadricycles": [
+      {
+        "id": "src-quad-alpin-01",
+        "sku": "LS-QUAD-ALPIN-01",
+        "category": "quadricycles",
+        "name": {
+          "fr": "Alpin City L6e Edition",
+          "de": "Alpin City L6e Edition",
+          "en": "Alpin City L6e Edition"
+        },
+        "subtitle": {
+          "fr": "Quadricycle 2 places sans permis · Chauffage & Caméra HD",
+          "de": "Quadricycle 2 places sans permis · Chauffage & Caméra HD",
+          "en": "Quadricycle 2 places sans permis · Chauffage & Caméra HD"
+        },
+        "description": {
+          "fr": "Micro-voiture électrique urbaine homologuée L6e-BP accessible dès 14 ans (permis AM). Habitacle fermé avec climatisation légère, batterie LFP amovible ou fixe 7,2 kWh et coût d’entretien réduit.",
+          "de": "Micro-voiture électrique urbaine homologuée L6e-BP accessible dès 14 ans (permis AM). Habitacle fermé avec climatisation légère, batterie LFP amovible ou fixe 7,2 kWh et coût d’entretien réduit.",
+          "en": "Micro-voiture électrique urbaine homologuée L6e-BP accessible dès 14 ans (permis AM). Habitacle fermé avec climatisation légère, batterie LFP amovible ou fixe 7,2 kWh et coût d’entretien réduit."
+        },
+        "homologation": {
+          "fr": "CE L6e-BP · Sans permis",
+          "de": "CE L6e-BP · Sans permis",
+          "en": "CE L6e-BP · Sans permis"
+        },
+        "weightKg": 425,
+        "wholesalePriceEur": 4350,
+        "suggestedRetailEur": 7490,
+        "estimatedMarginEur": 3140,
+        "estimatedMarginPercent": 42,
+        "profitabilityScore": 92,
+        "profitabilityRationale": "Marge nette unitaire élevée (>41 %) sur le segment sans permis en forte croissance périurbaine.",
+        "highlights": {
+          "range": {
+            "fr": "145 km",
+            "de": "145 km",
+            "en": "145 km"
+          },
+          "maxSpeed": {
+            "fr": "45 km/h",
+            "de": "45 km/h",
+            "en": "45 km/h"
+          },
+          "power": {
+            "fr": "6 kW Brushless",
+            "de": "6 kW Brushless",
+            "en": "6 kW Brushless"
+          },
+          "weight": {
+            "fr": "425 kg",
+            "de": "425 kg",
+            "en": "425 kg"
+          },
+          "chargingTime": {
+            "fr": "4h30 (prise 220V)",
+            "de": "4h30 (prise 220V)",
+            "en": "4h30 (prise 220V)"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Homologation",
+              "de": "Homologation",
+              "en": "Homologation"
+            },
+            "value": {
+              "fr": "Européenne COC L6e-BP",
+              "de": "Européenne COC L6e-BP",
+              "en": "Européenne COC L6e-BP"
+            }
+          },
+          {
+            "label": {
+              "fr": "Batterie",
+              "de": "Batterie",
+              "en": "Batterie"
+            },
+            "value": {
+              "fr": "72V 100Ah LFP (7,2 kWh)",
+              "de": "72V 100Ah LFP (7,2 kWh)",
+              "en": "72V 100Ah LFP (7,2 kWh)"
+            }
+          },
+          {
+            "label": {
+              "fr": "Freinage",
+              "de": "Freinage",
+              "en": "Freinage"
+            },
+            "value": {
+              "fr": "4 freins à disque hydrauliques",
+              "de": "4 freins à disque hydrauliques",
+              "en": "4 freins à disque hydrauliques"
+            }
+          },
+          {
+            "label": {
+              "fr": "Équipements",
+              "de": "Équipements",
+              "en": "Équipements"
+            },
+            "value": {
+              "fr": "Caméra de recul, Bluetooth, chauffage",
+              "de": "Caméra de recul, Bluetooth, chauffage",
+              "en": "Caméra de recul, Bluetooth, chauffage"
+            }
+          },
+          {
+            "label": {
+              "fr": "Garantie usine",
+              "de": "Garantie usine",
+              "en": "Garantie usine"
+            },
+            "value": {
+              "fr": "24 mois châssis & batterie",
+              "de": "24 mois châssis & batterie",
+              "en": "24 mois châssis & batterie"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "EuroMotion Assembly BV (Rotterdam Hub)",
+          "country": "Pays-Bas / Assemblage UE",
+          "contactEmail": "b2b-sourcing@euromotion-hub.example",
+          "contactUrl": "https://euromotion-hub.example/l6e-alpin",
+          "moq": 2,
+          "leadTimeDays": 14
+        },
+        "gallery": [
+          "/src/assets/images/quad_urban_l6e_1795076866352.jpg",
+          "/src/assets/images/quad_touring_gt4_1795079604401.jpg",
+          "/src/assets/images/quad_cargo_utility_1795076866209.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_wallbox_charger_1795079604343.jpg",
+          "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg"
+        ],
+        "colorLabelFr": "Vert Forêt Métallisé",
+        "colorHex": "#003314",
+        "batteryLabelFr": "Pack Lithium LFP 7,2 kWh"
+      },
+      {
+        "id": "src-quad-cargo-02",
+        "sku": "LS-QUAD-CARGO-02",
+        "category": "quadricycles",
+        "name": {
+          "fr": "Veloce Utility Van L6e",
+          "de": "Veloce Utility Van L6e",
+          "en": "Veloce Utility Van L6e"
+        },
+        "subtitle": {
+          "fr": "Utilitaire compact sans permis · Coffre 850 L",
+          "de": "Utilitaire compact sans permis · Coffre 850 L",
+          "en": "Utilitaire compact sans permis · Coffre 850 L"
+        },
+        "description": {
+          "fr": "Quadricycle utilitaire conçu pour la livraison dernier kilomètre en ZFE, artisans et collectivités. Plateforme renforcée 300 kg de charge utile et recharge sur prise domestique standard.",
+          "de": "Quadricycle utilitaire conçu pour la livraison dernier kilomètre en ZFE, artisans et collectivités. Plateforme renforcée 300 kg de charge utile et recharge sur prise domestique standard.",
+          "en": "Quadricycle utilitaire conçu pour la livraison dernier kilomètre en ZFE, artisans et collectivités. Plateforme renforcée 300 kg de charge utile et recharge sur prise domestique standard."
+        },
+        "homologation": {
+          "fr": "CE L6e-BU · Utilitaire ZFE",
+          "de": "CE L6e-BU · Utilitaire ZFE",
+          "en": "CE L6e-BU · Utilitaire ZFE"
+        },
+        "weightKg": 465,
+        "wholesalePriceEur": 4980,
+        "suggestedRetailEur": 8690,
+        "estimatedMarginEur": 3710,
+        "estimatedMarginPercent": 43,
+        "profitabilityScore": 93,
+        "profitabilityRationale": "Forte demande B2B/artisans en zones ZFE avec faible concurrence directe et panier élevé.",
+        "highlights": {
+          "range": {
+            "fr": "130 km",
+            "de": "130 km",
+            "en": "130 km"
+          },
+          "maxSpeed": {
+            "fr": "45 km/h",
+            "de": "45 km/h",
+            "en": "45 km/h"
+          },
+          "power": {
+            "fr": "6 kW Couple Élevé",
+            "de": "6 kW Couple Élevé",
+            "en": "6 kW Couple Élevé"
+          },
+          "weight": {
+            "fr": "465 kg",
+            "de": "465 kg",
+            "en": "465 kg"
+          },
+          "chargingTime": {
+            "fr": "5h00 (220V)",
+            "de": "5h00 (220V)",
+            "en": "5h00 (220V)"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Volume utile",
+              "de": "Volume utile",
+              "en": "Volume utile"
+            },
+            "value": {
+              "fr": "850 litres sécurisés",
+              "de": "850 litres sécurisés",
+              "en": "850 litres sécurisés"
+            }
+          },
+          {
+            "label": {
+              "fr": "Charge utile",
+              "de": "Charge utile",
+              "en": "Charge utile"
+            },
+            "value": {
+              "fr": "300 kg hors conducteur",
+              "de": "300 kg hors conducteur",
+              "en": "300 kg hors conducteur"
+            }
+          },
+          {
+            "label": {
+              "fr": "Batterie",
+              "de": "Batterie",
+              "en": "Batterie"
+            },
+            "value": {
+              "fr": "72V 120Ah Lithium LiFePO4",
+              "de": "72V 120Ah Lithium LiFePO4",
+              "en": "72V 120Ah Lithium LiFePO4"
+            }
+          },
+          {
+            "label": {
+              "fr": "Pente franchissable",
+              "de": "Pente franchissable",
+              "en": "Pente franchissable"
+            },
+            "value": {
+              "fr": "22 % en charge",
+              "de": "22 % en charge",
+              "en": "22 % en charge"
+            }
+          },
+          {
+            "label": {
+              "fr": "Rayon de braquage",
+              "de": "Rayon de braquage",
+              "en": "Rayon de braquage"
+            },
+            "value": {
+              "fr": "3,8 m urbain",
+              "de": "3,8 m urbain",
+              "en": "3,8 m urbain"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "Kinetix Light EV Manufacturing",
+          "country": "Allemagne / Entrepôt Duisburg",
+          "contactEmail": "fleet@kinetix-ev.example",
+          "contactUrl": "https://kinetix-ev.example/utility-l6e",
+          "moq": 2,
+          "leadTimeDays": 18
+        },
+        "gallery": [
+          "/src/assets/images/quad_cargo_utility_1795076866209.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_wallbox_charger_1795079604343.jpg",
+          "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/quad_urban_l6e_1795076866352.jpg",
+          "/src/assets/images/quad_touring_gt4_1795079604401.jpg"
+        ],
+        "colorLabelFr": "Blanc Glacier Pro",
+        "colorHex": "#E2E8F0",
+        "batteryLabelFr": "LiFePO4 8,6 kWh Longue Durée"
+      }
+    ],
+    "ebikes": [
+      {
+        "id": "src-ebike-cargo-01",
+        "sku": "LS-VAE-CARGO-01",
+        "category": "ebikes",
+        "name": {
+          "fr": "Rhein Cargo Longtail Pro",
+          "de": "Rhein Cargo Longtail Pro",
+          "en": "Rhein Cargo Longtail Pro"
+        },
+        "subtitle": {
+          "fr": "Vélo cargo compact moteur central 85 Nm · 2 enfants",
+          "de": "Vélo cargo compact moteur central 85 Nm · 2 enfants",
+          "en": "Vélo cargo compact moteur central 85 Nm · 2 enfants"
+        },
+        "description": {
+          "fr": "Vélo électrique longtail homologué EN 15194 avec moteur pédalier couple 85 Nm, double porte-bagages renforcé 180 kg et freins hydrauliques 4 pistons.",
+          "de": "Vélo électrique longtail homologué EN 15194 avec moteur pédalier couple 85 Nm, double porte-bagages renforcé 180 kg et freins hydrauliques 4 pistons.",
+          "en": "Vélo électrique longtail homologué EN 15194 avec moteur pédalier couple 85 Nm, double porte-bagages renforcé 180 kg et freins hydrauliques 4 pistons."
+        },
+        "homologation": {
+          "fr": "CE EN 15194 · VAE 25 km/h",
+          "de": "CE EN 15194 · VAE 25 km/h",
+          "en": "CE EN 15194 · VAE 25 km/h"
+        },
+        "weightKg": 27.5,
+        "wholesalePriceEur": 1120,
+        "suggestedRetailEur": 2390,
+        "estimatedMarginEur": 1270,
+        "estimatedMarginPercent": 53,
+        "profitabilityScore": 97,
+        "profitabilityRationale": "Segment familial subventionné (bonus vélo cargo) offrant un volume de rotation rapide.",
+        "highlights": {
+          "range": {
+            "fr": "110 km",
+            "de": "110 km",
+            "en": "110 km"
+          },
+          "maxSpeed": {
+            "fr": "25 km/h",
+            "de": "25 km/h",
+            "en": "25 km/h"
+          },
+          "power": {
+            "fr": "250 W / 85 Nm",
+            "de": "250 W / 85 Nm",
+            "en": "250 W / 85 Nm"
+          },
+          "weight": {
+            "fr": "27,5 kg",
+            "de": "27,5 kg",
+            "en": "27,5 kg"
+          },
+          "chargingTime": {
+            "fr": "4h00",
+            "de": "4h00",
+            "en": "4h00"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Motorisation",
+              "de": "Motorisation",
+              "en": "Motorisation"
+            },
+            "value": {
+              "fr": "Moteur central capteur de couple 85 Nm",
+              "de": "Moteur central capteur de couple 85 Nm",
+              "en": "Moteur central capteur de couple 85 Nm"
+            }
+          },
+          {
+            "label": {
+              "fr": "Batterie",
+              "de": "Batterie",
+              "en": "Batterie"
+            },
+            "value": {
+              "fr": "48V 17,5Ah (840 Wh) cellules Samsung",
+              "de": "48V 17,5Ah (840 Wh) cellules Samsung",
+              "en": "48V 17,5Ah (840 Wh) cellules Samsung"
+            }
+          },
+          {
+            "label": {
+              "fr": "Transmission",
+              "de": "Transmission",
+              "en": "Transmission"
+            },
+            "value": {
+              "fr": "Shimano Deore 10 vitesses",
+              "de": "Shimano Deore 10 vitesses",
+              "en": "Shimano Deore 10 vitesses"
+            }
+          },
+          {
+            "label": {
+              "fr": "Freinage",
+              "de": "Freinage",
+              "en": "Freinage"
+            },
+            "value": {
+              "fr": "Disques hydrauliques 180 mm",
+              "de": "Disques hydrauliques 180 mm",
+              "en": "Disques hydrauliques 180 mm"
+            }
+          },
+          {
+            "label": {
+              "fr": "Charge totale max",
+              "de": "Charge totale max",
+              "en": "Charge totale max"
+            },
+            "value": {
+              "fr": "180 kg",
+              "de": "180 kg",
+              "en": "180 kg"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "Baltic E-Cycle Factory",
+          "country": "Pologne / UE",
+          "contactEmail": "export@baltic-ecycle.example",
+          "contactUrl": "https://baltic-ecycle.example/longtail-pro",
+          "moq": 5,
+          "leadTimeDays": 10
+        },
+        "gallery": [
+          "/src/assets/images/bike_cargo_compact_1795076865534.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+          "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/bike_urban_pro_1795076866358.jpg",
+          "/src/assets/images/bike_trekking_allroad_1795076865960.jpg"
+        ],
+        "colorLabelFr": "Gris Titane Satiné",
+        "colorHex": "#334155",
+        "batteryLabelFr": "Samsung 840 Wh Intégrée"
+      },
+      {
+        "id": "src-ebike-trek-02",
+        "sku": "LS-VAE-TREK-02",
+        "category": "ebikes",
+        "name": {
+          "fr": "Alsace Trekking Carbon X",
+          "de": "Alsace Trekking Carbon X",
+          "en": "Alsace Trekking Carbon X"
+        },
+        "subtitle": {
+          "fr": "VTC électrique tout-chemin · Fourche air & batterie 720 Wh",
+          "de": "VTC électrique tout-chemin · Fourche air & batterie 720 Wh",
+          "en": "VTC électrique tout-chemin · Fourche air & batterie 720 Wh"
+        },
+        "description": {
+          "fr": "Vélo polyvalent route et sentiers avec cadre aluminium hydroformé soudures lisses, capteur de couple haute précision et éclairage Busch+Müller intégré.",
+          "de": "Vélo polyvalent route et sentiers avec cadre aluminium hydroformé soudures lisses, capteur de couple haute précision et éclairage Busch+Müller intégré.",
+          "en": "Vélo polyvalent route et sentiers avec cadre aluminium hydroformé soudures lisses, capteur de couple haute précision et éclairage Busch+Müller intégré."
+        },
+        "homologation": {
+          "fr": "CE EN 15194 · VAE 25 km/h",
+          "de": "CE EN 15194 · VAE 25 km/h",
+          "en": "CE EN 15194 · VAE 25 km/h"
+        },
+        "weightKg": 22,
+        "wholesalePriceEur": 980,
+        "suggestedRetailEur": 1990,
+        "estimatedMarginEur": 1010,
+        "estimatedMarginPercent": 51,
+        "profitabilityScore": 97,
+        "profitabilityRationale": "Excellent ratio prix grossiste / valeur perçue pour clientèle loisir et vélotaf.",
+        "highlights": {
+          "range": {
+            "fr": "125 km",
+            "de": "125 km",
+            "en": "125 km"
+          },
+          "maxSpeed": {
+            "fr": "25 km/h",
+            "de": "25 km/h",
+            "en": "25 km/h"
+          },
+          "power": {
+            "fr": "250 W / 75 Nm",
+            "de": "250 W / 75 Nm",
+            "en": "250 W / 75 Nm"
+          },
+          "weight": {
+            "fr": "22,0 kg",
+            "de": "22,0 kg",
+            "en": "22,0 kg"
+          },
+          "chargingTime": {
+            "fr": "3h45",
+            "de": "3h45",
+            "en": "3h45"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Cadre",
+              "de": "Cadre",
+              "en": "Cadre"
+            },
+            "value": {
+              "fr": "Aluminium 6061 soudures polies",
+              "de": "Aluminium 6061 soudures polies",
+              "en": "Aluminium 6061 soudures polies"
+            }
+          },
+          {
+            "label": {
+              "fr": "Batterie",
+              "de": "Batterie",
+              "en": "Batterie"
+            },
+            "value": {
+              "fr": "36V 20Ah (720 Wh) amovible",
+              "de": "36V 20Ah (720 Wh) amovible",
+              "en": "36V 20Ah (720 Wh) amovible"
+            }
+          },
+          {
+            "label": {
+              "fr": "Suspension",
+              "de": "Suspension",
+              "en": "Suspension"
+            },
+            "value": {
+              "fr": "Fourche pneumatique blocable 100 mm",
+              "de": "Fourche pneumatique blocable 100 mm",
+              "en": "Fourche pneumatique blocable 100 mm"
+            }
+          },
+          {
+            "label": {
+              "fr": "Pneumatiques",
+              "de": "Pneumatiques",
+              "en": "Pneumatiques"
+            },
+            "value": {
+              "fr": "Anti-crevaison 29 x 2.15\"",
+              "de": "Anti-crevaison 29 x 2.15\"",
+              "en": "Anti-crevaison 29 x 2.15\""
+            }
+          },
+          {
+            "label": {
+              "fr": "Connectivité",
+              "de": "Connectivité",
+              "en": "Connectivité"
+            },
+            "value": {
+              "fr": "Écran TFT couleur + port USB-C",
+              "de": "Écran TFT couleur + port USB-C",
+              "en": "Écran TFT couleur + port USB-C"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "VeloTech Assembly GmbH",
+          "country": "Allemagne",
+          "contactEmail": "sales@velotech-assembly.example",
+          "contactUrl": "https://velotech-assembly.example/trekking-x",
+          "moq": 4,
+          "leadTimeDays": 7
+        },
+        "gallery": [
+          "/src/assets/images/bike_trekking_allroad_1795076865960.jpg",
+          "/src/assets/images/bike_cargo_compact_1795076865534.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+          "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/bike_urban_pro_1795076866358.jpg"
+        ],
+        "colorLabelFr": "Noir Onyx",
+        "colorHex": "#0F172A",
+        "batteryLabelFr": "LG 720 Wh Amovible"
+      }
+    ],
+    "scooters": [
+      {
+        "id": "src-scoot-urban-01",
+        "sku": "LS-TROT-EVO-01",
+        "category": "scooters",
+        "name": {
+          "fr": "Strass Glide Max S4",
+          "de": "Strass Glide Max S4",
+          "en": "Strass Glide Max S4"
+        },
+        "subtitle": {
+          "fr": "Trottinette urbaine étanche IPX6 · Clignotants & NFC",
+          "de": "Trottinette urbaine étanche IPX6 · Clignotants & NFC",
+          "en": "Trottinette urbaine étanche IPX6 · Clignotants & NFC"
+        },
+        "description": {
+          "fr": "Trottinette électrique certifiée EN 17128 pensée pour les trajets quotidiens sous la pluie : pneus 10\" auto-obturants sans chambre, déverrouillage NFC et double suspension.",
+          "de": "Trottinette électrique certifiée EN 17128 pensée pour les trajets quotidiens sous la pluie : pneus 10\" auto-obturants sans chambre, déverrouillage NFC et double suspension.",
+          "en": "Trottinette électrique certifiée EN 17128 pensée pour les trajets quotidiens sous la pluie : pneus 10\" auto-obturants sans chambre, déverrouillage NFC et double suspension."
+        },
+        "homologation": {
+          "fr": "CE EN 17128 · EDPM 25 km/h",
+          "de": "CE EN 17128 · EDPM 25 km/h",
+          "en": "CE EN 17128 · EDPM 25 km/h"
+        },
+        "weightKg": 17.8,
+        "wholesalePriceEur": 295,
+        "suggestedRetailEur": 649,
+        "estimatedMarginEur": 354,
+        "estimatedMarginPercent": 55,
+        "profitabilityScore": 97,
+        "profitabilityRationale": "Marge >54 % et taux de SAV minimal grâce aux pneus gel anti-crevaison.",
+        "highlights": {
+          "range": {
+            "fr": "65 km",
+            "de": "65 km",
+            "en": "65 km"
+          },
+          "maxSpeed": {
+            "fr": "25 km/h",
+            "de": "25 km/h",
+            "en": "25 km/h"
+          },
+          "power": {
+            "fr": "500 W Nominal",
+            "de": "500 W Nominal",
+            "en": "500 W Nominal"
+          },
+          "weight": {
+            "fr": "17,8 kg",
+            "de": "17,8 kg",
+            "en": "17,8 kg"
+          },
+          "chargingTime": {
+            "fr": "4h30",
+            "de": "4h30",
+            "en": "4h30"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Étanchéité",
+              "de": "Étanchéité",
+              "en": "Étanchéité"
+            },
+            "value": {
+              "fr": "Châssis IPX6 / Batterie IPX7",
+              "de": "Châssis IPX6 / Batterie IPX7",
+              "en": "Châssis IPX6 / Batterie IPX7"
+            }
+          },
+          {
+            "label": {
+              "fr": "Roues",
+              "de": "Roues",
+              "en": "Roues"
+            },
+            "value": {
+              "fr": "10 pouces Tubeless gel anti-crevaison",
+              "de": "10 pouces Tubeless gel anti-crevaison",
+              "en": "10 pouces Tubeless gel anti-crevaison"
+            }
+          },
+          {
+            "label": {
+              "fr": "Sécurité",
+              "de": "Sécurité",
+              "en": "Sécurité"
+            },
+            "value": {
+              "fr": "Clignotants guidon + antivol NFC",
+              "de": "Clignotants guidon + antivol NFC",
+              "en": "Clignotants guidon + antivol NFC"
+            }
+          },
+          {
+            "label": {
+              "fr": "Freinage",
+              "de": "Freinage",
+              "en": "Freinage"
+            },
+            "value": {
+              "fr": "Tambour avant + E-ABS régénératif",
+              "de": "Tambour avant + E-ABS régénératif",
+              "en": "Tambour avant + E-ABS régénératif"
+            }
+          },
+          {
+            "label": {
+              "fr": "Pliage",
+              "de": "Pliage",
+              "en": "Pliage"
+            },
+            "value": {
+              "fr": "Mécanisme sécurisé 3 secondes",
+              "de": "Mécanisme sécurisé 3 secondes",
+              "en": "Mécanisme sécurisé 3 secondes"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "Shenzhen MicroDrive EU Warehouse",
+          "country": "Entrepôt France / Roissy",
+          "contactEmail": "eu-orders@microdrive-mobility.example",
+          "contactUrl": "https://microdrive-mobility.example/glide-s4",
+          "moq": 10,
+          "leadTimeDays": 5
+        },
+        "gallery": [
+          "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+          "/src/assets/images/acc_wallbox_charger_1795079604343.jpg",
+          "/src/assets/images/scooter_pro_gt_1795950021676.jpg"
+        ],
+        "colorLabelFr": "Noir Carbone / Émeraude",
+        "colorHex": "#1E293B",
+        "batteryLabelFr": "48V 15Ah Haute Densité"
+      },
+      {
+        "id": "src-scoot-trail-02",
+        "sku": "LS-TROT-TRAIL-02",
+        "category": "scooters",
+        "name": {
+          "fr": "Vosges Dual-Suspension GT",
+          "de": "Vosges Dual-Suspension GT",
+          "en": "Vosges Dual-Suspension GT"
+        },
+        "subtitle": {
+          "fr": "Trottinette grand confort longue autonomie · Pneus 11\"",
+          "de": "Trottinette grand confort longue autonomie · Pneus 11\"",
+          "en": "Trottinette grand confort longue autonomie · Pneus 11\""
+        },
+        "description": {
+          "fr": "Modèle robuste avec bras oscillants hydrauliques avant/arrière, batterie 20Ah longue distance et freinage à disque ventilé pour trajets mixtes ville et chemins.",
+          "de": "Modèle robuste avec bras oscillants hydrauliques avant/arrière, batterie 20Ah longue distance et freinage à disque ventilé pour trajets mixtes ville et chemins.",
+          "en": "Modèle robuste avec bras oscillants hydrauliques avant/arrière, batterie 20Ah longue distance et freinage à disque ventilé pour trajets mixtes ville et chemins."
+        },
+        "homologation": {
+          "fr": "CE EN 17128 · Bridée 25 km/h",
+          "de": "CE EN 17128 · Bridée 25 km/h",
+          "en": "CE EN 17128 · Bridée 25 km/h"
+        },
+        "weightKg": 24.5,
+        "wholesalePriceEur": 460,
+        "suggestedRetailEur": 990,
+        "estimatedMarginEur": 530,
+        "estimatedMarginPercent": 54,
+        "profitabilityScore": 97,
+        "profitabilityRationale": "Très recherchée par les utilisateurs quotidiens exigeant confort et vraie autonomie >75 km.",
+        "highlights": {
+          "range": {
+            "fr": "85 km",
+            "de": "85 km",
+            "en": "85 km"
+          },
+          "maxSpeed": {
+            "fr": "25 km/h",
+            "de": "25 km/h",
+            "en": "25 km/h"
+          },
+          "power": {
+            "fr": "800 W Crête",
+            "de": "800 W Crête",
+            "en": "800 W Crête"
+          },
+          "weight": {
+            "fr": "24,5 kg",
+            "de": "24,5 kg",
+            "en": "24,5 kg"
+          },
+          "chargingTime": {
+            "fr": "5h30",
+            "de": "5h30",
+            "en": "5h30"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Suspensions",
+              "de": "Suspensions",
+              "en": "Suspensions"
+            },
+            "value": {
+              "fr": "Bras oscillants hydrauliques AV/AR",
+              "de": "Bras oscillants hydrauliques AV/AR",
+              "en": "Bras oscillants hydrauliques AV/AR"
+            }
+          },
+          {
+            "label": {
+              "fr": "Batterie",
+              "de": "Batterie",
+              "en": "Batterie"
+            },
+            "value": {
+              "fr": "52V 20,8Ah Cellules 21700",
+              "de": "52V 20,8Ah Cellules 21700",
+              "en": "52V 20,8Ah Cellules 21700"
+            }
+          },
+          {
+            "label": {
+              "fr": "Freinage",
+              "de": "Freinage",
+              "en": "Freinage"
+            },
+            "value": {
+              "fr": "Double disque hydraulique 160 mm",
+              "de": "Double disque hydraulique 160 mm",
+              "en": "Double disque hydraulique 160 mm"
+            }
+          },
+          {
+            "label": {
+              "fr": "Charge max",
+              "de": "Charge max",
+              "en": "Charge max"
+            },
+            "value": {
+              "fr": "130 kg",
+              "de": "130 kg",
+              "en": "130 kg"
+            }
+          },
+          {
+            "label": {
+              "fr": "Éclairage",
+              "de": "Éclairage",
+              "en": "Éclairage"
+            },
+            "value": {
+              "fr": "Projecteur LED 1200 lumens + feu stop",
+              "de": "Projecteur LED 1200 lumens + feu stop",
+              "en": "Projecteur LED 1200 lumens + feu stop"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "Apex Urban Tech Distribution",
+          "country": "Espagne / Entrepôt Barcelone",
+          "contactEmail": "wholesale@apex-urbantech.example",
+          "contactUrl": "https://apex-urbantech.example/vosges-gt",
+          "moq": 6,
+          "leadTimeDays": 6
+        },
+        "gallery": [
+          "/src/assets/images/scooter_pro_gt_1795950021676.jpg",
+          "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+          "/src/assets/images/acc_wallbox_charger_1795079604343.jpg"
+        ],
+        "colorLabelFr": "Anthracite Sport",
+        "colorHex": "#0F172A",
+        "batteryLabelFr": "52V 20,8Ah 21700"
+      }
+    ],
+    "evolutive": [
+      {
+        "id": "src-evol-6in1-01",
+        "sku": "LS-EVOL-6IN1-01",
+        "category": "evolutive",
+        "name": {
+          "fr": "ModulKid 6-en-1 Premium LED",
+          "de": "ModulKid 6-en-1 Premium LED",
+          "en": "ModulKid 6-en-1 Premium LED"
+        },
+        "subtitle": {
+          "fr": "Porteur, Draisienne & Trottinette évolutive sans outil",
+          "de": "Porteur, Draisienne & Trottinette évolutive sans outil",
+          "en": "Porteur, Draisienne & Trottinette évolutive sans outil"
+        },
+        "description": {
+          "fr": "Engin de déplacement évolutif 6 configurations (1 à 8 ans) à verrouillage mécanique sans outil, roues silencieuses PU à LED auto-alimentées et plateau antidérapant.",
+          "de": "Engin de déplacement évolutif 6 configurations (1 à 8 ans) à verrouillage mécanique sans outil, roues silencieuses PU à LED auto-alimentées et plateau antidérapant.",
+          "en": "Engin de déplacement évolutif 6 configurations (1 à 8 ans) à verrouillage mécanique sans outil, roues silencieuses PU à LED auto-alimentées et plateau antidérapant."
+        },
+        "homologation": {
+          "fr": "CE EN 71-1/2/3 · Sécurité Enfant",
+          "de": "CE EN 71-1/2/3 · Sécurité Enfant",
+          "en": "CE EN 71-1/2/3 · Sécurité Enfant"
+        },
+        "weightKg": 4.8,
+        "wholesalePriceEur": 42,
+        "suggestedRetailEur": 129,
+        "estimatedMarginEur": 87,
+        "estimatedMarginPercent": 67,
+        "profitabilityScore": 97,
+        "profitabilityRationale": "Produit d’appel à marge >67 % générant des achats cadeaux toute l’année avec expédition colis standard.",
+        "highlights": {
+          "range": {
+            "fr": "1 à 8 ans",
+            "de": "1 à 8 ans",
+            "en": "1 à 8 ans"
+          },
+          "maxSpeed": {
+            "fr": "Sans outil",
+            "de": "Sans outil",
+            "en": "Sans outil"
+          },
+          "power": {
+            "fr": "50 kg max",
+            "de": "50 kg max",
+            "en": "50 kg max"
+          },
+          "weight": {
+            "fr": "4,8 kg",
+            "de": "4,8 kg",
+            "en": "4,8 kg"
+          },
+          "chargingTime": {
+            "fr": "LED Dynamo",
+            "de": "LED Dynamo",
+            "en": "LED Dynamo"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Configurations",
+              "de": "Configurations",
+              "en": "Configurations"
+            },
+            "value": {
+              "fr": "6 modes évolutifs sans outil",
+              "de": "6 modes évolutifs sans outil",
+              "en": "6 modes évolutifs sans outil"
+            }
+          },
+          {
+            "label": {
+              "fr": "Norme sécurité",
+              "de": "Norme sécurité",
+              "en": "Norme sécurité"
+            },
+            "value": {
+              "fr": "EN 71 certifiée laboratoire UE",
+              "de": "EN 71 certifiée laboratoire UE",
+              "en": "EN 71 certifiée laboratoire UE"
+            }
+          },
+          {
+            "label": {
+              "fr": "Roues",
+              "de": "Roues",
+              "en": "Roues"
+            },
+            "value": {
+              "fr": "PU haute élasticité + LED dynamo",
+              "de": "PU haute élasticité + LED dynamo",
+              "en": "PU haute élasticité + LED dynamo"
+            }
+          },
+          {
+            "label": {
+              "fr": "Guidon",
+              "de": "Guidon",
+              "en": "Guidon"
+            },
+            "value": {
+              "fr": "Télescopique 4 hauteurs crantées",
+              "de": "Télescopique 4 hauteurs crantées",
+              "en": "Télescopique 4 hauteurs crantées"
+            }
+          },
+          {
+            "label": {
+              "fr": "Colisage",
+              "de": "Colisage",
+              "en": "Colisage"
+            },
+            "value": {
+              "fr": "Carton compact 62x28x18 cm",
+              "de": "Carton compact 62x28x18 cm",
+              "en": "Carton compact 62x28x18 cm"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "Nordic Play & Mobility Co.",
+          "country": "Danemark / Entrepôt Hambourg",
+          "contactEmail": "b2b@nordicplay-mobility.example",
+          "contactUrl": "https://nordicplay-mobility.example/modulkid-6in1",
+          "moq": 15,
+          "leadTimeDays": 4
+        },
+        "gallery": [
+          "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg",
+          "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+          "/src/assets/images/bike_cargo_compact_1795076865534.jpg"
+        ],
+        "colorLabelFr": "Vert Sauge & Noir",
+        "colorHex": "#059669",
+        "batteryLabelFr": "Sans batterie (Dynamo LED)"
+      },
+      {
+        "id": "src-evol-4in1-02",
+        "sku": "LS-EVOL-4IN1-02",
+        "category": "evolutive",
+        "name": {
+          "fr": "AeroTrike 4-en-1 Pliable",
+          "de": "AeroTrike 4-en-1 Pliable",
+          "en": "AeroTrike 4-en-1 Pliable"
+        },
+        "subtitle": {
+          "fr": "Tricycle compact canne parentale -> Trottinette urbaine",
+          "de": "Tricycle compact canne parentale -> Trottinette urbaine",
+          "en": "Tricycle compact canne parentale -> Trottinette urbaine"
+        },
+        "description": {
+          "fr": "Châssis aluminium ultraléger transformable d’un clic entre tricycle guidé, draisienne stable et trottinette 3 roues à direction inclinable.",
+          "de": "Châssis aluminium ultraléger transformable d’un clic entre tricycle guidé, draisienne stable et trottinette 3 roues à direction inclinable.",
+          "en": "Châssis aluminium ultraléger transformable d’un clic entre tricycle guidé, draisienne stable et trottinette 3 roues à direction inclinable."
+        },
+        "homologation": {
+          "fr": "CE EN 71 · Châssis Aluminium",
+          "de": "CE EN 71 · Châssis Aluminium",
+          "en": "CE EN 71 · Châssis Aluminium"
+        },
+        "weightKg": 5.1,
+        "wholesalePriceEur": 54,
+        "suggestedRetailEur": 159,
+        "estimatedMarginEur": 105,
+        "estimatedMarginPercent": 66,
+        "profitabilityScore": 97,
+        "profitabilityRationale": "Format compact facile à stocker en réserve avec panier moyen supérieur au jouet classique.",
+        "highlights": {
+          "range": {
+            "fr": "18 mois à 9 ans",
+            "de": "18 mois à 9 ans",
+            "en": "18 mois à 9 ans"
+          },
+          "maxSpeed": {
+            "fr": "Pliage 1 clic",
+            "de": "Pliage 1 clic",
+            "en": "Pliage 1 clic"
+          },
+          "power": {
+            "fr": "55 kg max",
+            "de": "55 kg max",
+            "en": "55 kg max"
+          },
+          "weight": {
+            "fr": "5,1 kg",
+            "de": "5,1 kg",
+            "en": "5,1 kg"
+          },
+          "chargingTime": {
+            "fr": "Mécanique",
+            "de": "Mécanique",
+            "en": "Mécanique"
+          }
+        },
+        "specs": [
+          {
+            "label": {
+              "fr": "Châssis",
+              "de": "Châssis",
+              "en": "Châssis"
+            },
+            "value": {
+              "fr": "Alliage aluminium aéronautique",
+              "de": "Alliage aluminium aéronautique",
+              "en": "Alliage aluminium aéronautique"
+            }
+          },
+          {
+            "label": {
+              "fr": "Canne parentale",
+              "de": "Canne parentale",
+              "en": "Canne parentale"
+            },
+            "value": {
+              "fr": "Direction assistée télescopique",
+              "de": "Direction assistée télescopique",
+              "en": "Direction assistée télescopique"
+            }
+          },
+          {
+            "label": {
+              "fr": "Roulements",
+              "de": "Roulements",
+              "en": "Roulements"
+            },
+            "value": {
+              "fr": "ABEC-7 haute fluidité",
+              "de": "ABEC-7 haute fluidité",
+              "en": "ABEC-7 haute fluidité"
+            }
+          },
+          {
+            "label": {
+              "fr": "Frein arrière",
+              "de": "Frein arrière",
+              "en": "Frein arrière"
+            },
+            "value": {
+              "fr": "Pédale enveloppante renforcée",
+              "de": "Pédale enveloppante renforcée",
+              "en": "Pédale enveloppante renforcée"
+            }
+          },
+          {
+            "label": {
+              "fr": "Poids",
+              "de": "Poids",
+              "en": "Poids"
+            },
+            "value": {
+              "fr": "5,1 kg tout équipé",
+              "de": "5,1 kg tout équipé",
+              "en": "5,1 kg tout équipé"
+            }
+          }
+        ],
+        "supplier": {
+          "name": "Lyon Junior Mobility Imports",
+          "country": "France",
+          "contactEmail": "pro@lyon-junior-mobility.example",
+          "contactUrl": "https://lyon-junior-mobility.example/aerotrike",
+          "moq": 10,
+          "leadTimeDays": 3
+        },
+        "gallery": [
+          "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg",
+          "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+          "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+          "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+          "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+          "/src/assets/images/bike_cargo_compact_1795076865534.jpg",
+          "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg"
+        ],
+        "colorLabelFr": "Bleu Nuit / Aluminium",
+        "colorHex": "#1E293B",
+        "batteryLabelFr": "100 % Mécanique Modulaire"
+      }
+    ]
+  },
+  "categoryUpdatedAt": {
+    "quadricycles": "2026-11-30T10:28:33.121Z",
+    "ebikes": "2026-11-30T10:28:33.124Z",
+    "scooters": "2026-11-30T10:28:33.125Z",
+    "evolutive": "2026-11-30T10:28:33.132Z"
+  },
+  "opportunities": [
+    {
+      "id": "opp-ebike-fold-01",
+      "sku": "LS-OPP-FOLD-01",
+      "category": "ebikes",
+      "name": {
+        "fr": "CompactFold 20\" Transmission Courroie",
+        "de": "CompactFold 20\" Transmission Courroie",
+        "en": "CompactFold 20\" Transmission Courroie"
+      },
+      "subtitle": {
+        "fr": "Vélo pliant urbain sans chaîne · Forte tension Europe (ciblage : Cargo L6e)",
+        "de": "Vélo pliant urbain sans chaîne · Forte tension Europe (ciblage : Cargo L6e)",
+        "en": "Vélo pliant urbain sans chaîne · Forte tension Europe (ciblage : Cargo L6e)"
+      },
+      "description": {
+        "fr": "Vélo électrique pliant 20 pouces à transmission par courroie carbone (zéro graisse, zéro entretien) très demandé par les usagers train + bureau en France et Allemagne.",
+        "de": "Vélo électrique pliant 20 pouces à transmission par courroie carbone (zéro graisse, zéro entretien) très demandé par les usagers train + bureau en France et Allemagne.",
+        "en": "Vélo électrique pliant 20 pouces à transmission par courroie carbone (zéro graisse, zéro entretien) très demandé par les usagers train + bureau en France et Allemagne."
+      },
+      "homologation": {
+        "fr": "CE EN 15194 · VAE Pliant",
+        "de": "CE EN 15194 · VAE Pliant",
+        "en": "CE EN 15194 · VAE Pliant"
+      },
+      "weightKg": 16.9,
+      "avgSupplierWholesaleEur": 1190,
+      "recommendedResaleEur": 2490,
+      "profitPotentialEur": 1300,
+      "profitPotentialPercent": 52,
+      "shortageSignal": "Ruptures fréquentes chez 4 distributeurs français sur les vélos pliants à courroie <17 kg.",
+      "trendRationale": "Croissance intermodale TER/Tramway + demande forte d’appareils propres pour appartements et coffres.",
+      "highlights": {
+        "range": {
+          "fr": "85 km",
+          "de": "85 km",
+          "en": "85 km"
+        },
+        "maxSpeed": {
+          "fr": "25 km/h",
+          "de": "25 km/h",
+          "en": "25 km/h"
+        },
+        "power": {
+          "fr": "250 W / Capteur couple",
+          "de": "250 W / Capteur couple",
+          "en": "250 W / Capteur couple"
+        },
+        "weight": {
+          "fr": "16,9 kg",
+          "de": "16,9 kg",
+          "en": "16,9 kg"
+        },
+        "chargingTime": {
+          "fr": "3h30",
+          "de": "3h30",
+          "en": "3h30"
+        }
+      },
+      "specs": [
+        {
+          "label": {
+            "fr": "Transmission",
+            "de": "Transmission",
+            "en": "Transmission"
+          },
+          "value": {
+            "fr": "Courroie carbone sans entretien",
+            "de": "Courroie carbone sans entretien",
+            "en": "Courroie carbone sans entretien"
+          }
+        },
+        {
+          "label": {
+            "fr": "Pliage",
+            "de": "Pliage",
+            "en": "Pliage"
+          },
+          "value": {
+            "fr": "Magnétique en 10 secondes",
+            "de": "Magnétique en 10 secondes",
+            "en": "Magnétique en 10 secondes"
+          }
+        },
+        {
+          "label": {
+            "fr": "Batterie",
+            "de": "Batterie",
+            "en": "Batterie"
+          },
+          "value": {
+            "fr": "Tige de selle intégrée 36V 14Ah",
+            "de": "Tige de selle intégrée 36V 14Ah",
+            "en": "Tige de selle intégrée 36V 14Ah"
+          }
+        },
+        {
+          "label": {
+            "fr": "Freins",
+            "de": "Freins",
+            "en": "Freins"
+          },
+          "value": {
+            "fr": "Disques hydrauliques 160 mm",
+            "de": "Disques hydrauliques 160 mm",
+            "en": "Disques hydrauliques 160 mm"
+          }
+        },
+        {
+          "label": {
+            "fr": "Garantie",
+            "de": "Garantie",
+            "en": "Garantie"
+          },
+          "value": {
+            "fr": "24 mois Europe",
+            "de": "24 mois Europe",
+            "en": "24 mois Europe"
+          }
+        }
+      ],
+      "supplier": {
+        "name": "Benelux Urban E-Mobility Supply",
+        "country": "Belgique / Entrepôt Anvers",
+        "contactEmail": "sourcing@benelux-emobility.example",
+        "contactUrl": "https://benelux-emobility.example/compactfold-belt",
+        "moq": 5,
+        "leadTimeDays": 8
+      },
+      "gallery": [
+        "/src/assets/images/bike_urban_pro_1795076866358.jpg",
+        "/src/assets/images/bike_trekking_allroad_1795076865960.jpg",
+        "/src/assets/images/bike_cargo_compact_1795076865534.jpg",
+        "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+        "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+        "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+        "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg"
+      ],
+      "colorLabelFr": "Sable Titane",
+      "colorHex": "#475569",
+      "batteryLabelFr": "Batterie Tige de Selle 504 Wh"
+    },
+    {
+      "id": "opp-quad-sun-02",
+      "sku": "LS-OPP-QUAD-02",
+      "category": "quadricycles",
+      "name": {
+        "fr": "MicroCar Solar-Roof L6e",
+        "de": "MicroCar Solar-Roof L6e",
+        "en": "MicroCar Solar-Roof L6e"
+      },
+      "subtitle": {
+        "fr": "Quadricycle sans permis avec panneau solaire de toit (ciblage : Cargo L6e)",
+        "de": "Quadricycle sans permis avec panneau solaire de toit (ciblage : Cargo L6e)",
+        "en": "Quadricycle sans permis avec panneau solaire de toit (ciblage : Cargo L6e)"
+      },
+      "description": {
+        "fr": "Quadricycle L6e équipé d’un panneau solaire intégré au pavillon offrant +15 à 20 km d’autonomie gratuite par jour en stationnement extérieur.",
+        "de": "Quadricycle L6e équipé d’un panneau solaire intégré au pavillon offrant +15 à 20 km d’autonomie gratuite par jour en stationnement extérieur.",
+        "en": "Quadricycle L6e équipé d’un panneau solaire intégré au pavillon offrant +15 à 20 km d’autonomie gratuite par jour en stationnement extérieur."
+      },
+      "homologation": {
+        "fr": "CE L6e-BP · Toit Solaire",
+        "de": "CE L6e-BP · Toit Solaire",
+        "en": "CE L6e-BP · Toit Solaire"
+      },
+      "weightKg": 430,
+      "avgSupplierWholesaleEur": 4650,
+      "recommendedResaleEur": 7990,
+      "profitPotentialEur": 3340,
+      "profitPotentialPercent": 42,
+      "shortageSignal": "Délais de livraison >10 semaines chez les marques historiques sur les versions L6e autonomie étendue.",
+      "trendRationale": "Fort attrait écologique et autonomie d’appoint idéale pour zones rurales et stations balnéaires.",
+      "highlights": {
+        "range": {
+          "fr": "160 km (+20 km solaire)",
+          "de": "160 km (+20 km solaire)",
+          "en": "160 km (+20 km solaire)"
+        },
+        "maxSpeed": {
+          "fr": "45 km/h",
+          "de": "45 km/h",
+          "en": "45 km/h"
+        },
+        "power": {
+          "fr": "6 kW",
+          "de": "6 kW",
+          "en": "6 kW"
+        },
+        "weight": {
+          "fr": "430 kg",
+          "de": "430 kg",
+          "en": "430 kg"
+        },
+        "chargingTime": {
+          "fr": "4h00 ou Solaire",
+          "de": "4h00 ou Solaire",
+          "en": "4h00 ou Solaire"
+        }
+      },
+      "specs": [
+        {
+          "label": {
+            "fr": "Panneau solaire",
+            "de": "Panneau solaire",
+            "en": "Panneau solaire"
+          },
+          "value": {
+            "fr": "Monocristallin 180W intégré",
+            "de": "Monocristallin 180W intégré",
+            "en": "Monocristallin 180W intégré"
+          }
+        },
+        {
+          "label": {
+            "fr": "Batterie",
+            "de": "Batterie",
+            "en": "Batterie"
+          },
+          "value": {
+            "fr": "72V 110Ah LFP",
+            "de": "72V 110Ah LFP",
+            "en": "72V 110Ah LFP"
+          }
+        },
+        {
+          "label": {
+            "fr": "Places",
+            "de": "Places",
+            "en": "Places"
+          },
+          "value": {
+            "fr": "2 adultes + coffre 320 L",
+            "de": "2 adultes + coffre 320 L",
+            "en": "2 adultes + coffre 320 L"
+          }
+        },
+        {
+          "label": {
+            "fr": "Vitrage",
+            "de": "Vitrage",
+            "en": "Vitrage"
+          },
+          "value": {
+            "fr": "Pare-brise feuilleté + essuie-glace",
+            "de": "Pare-brise feuilleté + essuie-glace",
+            "en": "Pare-brise feuilleté + essuie-glace"
+          }
+        },
+        {
+          "label": {
+            "fr": "Homologation",
+            "de": "Homologation",
+            "en": "Homologation"
+          },
+          "value": {
+            "fr": "COC L6e prêt immatriculation ANTS",
+            "de": "COC L6e prêt immatriculation ANTS",
+            "en": "COC L6e prêt immatriculation ANTS"
+          }
+        }
+      ],
+      "supplier": {
+        "name": "Mediterranean Light Vehicles S.L.",
+        "country": "Espagne / Entrepôt Valence",
+        "contactEmail": "dealers@med-lightvehicles.example",
+        "contactUrl": "https://med-lightvehicles.example/solar-l6e",
+        "moq": 2,
+        "leadTimeDays": 15
+      },
+      "gallery": [
+        "/src/assets/images/quad_touring_gt4_1795079604401.jpg",
+        "/src/assets/images/quad_cargo_utility_1795076866209.jpg",
+        "/src/assets/images/hero_coval_mobility_1795076865885.jpg",
+        "/src/assets/images/acc_wallbox_charger_1795079604343.jpg",
+        "/src/assets/images/acc_battery_pack_1795076866101.jpg",
+        "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+        "/src/assets/images/quad_urban_l6e_1795076866352.jpg"
+      ],
+      "colorLabelFr": "Vert Émeraude Solaire",
+      "colorHex": "#003314",
+      "batteryLabelFr": "LFP 7,9 kWh + Appoint Solaire"
+    }
+  ],
+  "opportunitySources": [
+    {
+      "title": "Structure prête pour Google Search Grounding / API Fournisseurs B2B",
+      "uri": "https://developers.google.com/custom-search/v1/overview"
+    }
+  ],
+  "opportunitiesUpdatedAt": "2026-11-30T10:28:33.144Z",
+  "connectorConfig": {
+    "mode": "algorithmic_mock",
+    "providerLabel": "Google Search / Flux Fournisseurs B2B (Connecteur prêt)",
+    "externalEndpointUrl": "",
+    "timeoutMs": 12000
+  }
+}

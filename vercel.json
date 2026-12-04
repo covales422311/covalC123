@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api?__vpath=/api/$1" },
+    { "source": "/uploads/(.*)", "destination": "/api?__vpath=/uploads/$1" },
+    { "source": "/((?!api/|uploads/|src/assets/|assets/|.*\\..*).*)", "destination": "/index.html" }
+  ]
+}

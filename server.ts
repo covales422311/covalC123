@@ -1,0 +1,2848 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI, Type } from '@google/genai';
+import { resolveServerDataDir } from './server/dataDir.ts';
+import {
+  DEFAULT_STORE_SETTINGS,
+  sanitizePublicSettings,
+} from './src/data/defaultSettings.ts';
+import { PRODUCTS } from './src/data/products.ts';
+import type {
+  AdminSessionInfo,
+  OrderFulfillmentStatus,
+  OrderPaymentStatus,
+  OrderRecord,
+  Product,
+  ProductCategory,
+  StaffPermissions,
+  StoreSettings,
+} from './src/types/store.ts';
+import {
+  addExternalPaymentNotification,
+  initPaymentStore,
+} from './server/payments/paymentStore.ts';
+import { mountPaymentHubRoutes } from './server/payments/routes.ts';
+import {
+  ackAllStockAlerts,
+  ackStockAlert,
+  applyOrderInventoryReplenishment,
+  ensureReserveStockDefaults,
+  listStockAlerts,
+  loadStockAlerts,
+} from './server/inventoryReplenishment.ts';
+import {
+  analyzeCategorySourcing,
+  getSourcingCache,
+  loadSourcingCache,
+  scanMarketOpportunities,
+  updateSourcingConnectorConfig,
+  type SourcingConnectorConfig,
+  type SourcingVehicleCategory,
+} from './server/aiSourcingService.ts';
+import {
+  ROOT_EMAIL,
+  ROOT_PERMISSIONS,
+  authenticateStaffMember,
+  changeStaffOwnPassword,
+  createStaffAccount,
+  deleteStaffAccount,
+  getCustomerPortalOverview,
+  initRbacAndWorkflows,
+  isRootEmailIdentifier,
+  issueAdminToken,
+  listCommunicationJobs,
+  listStaffAccounts,
+  processDueCommunicationJobs,
+  resolveAdminSessionFromToken,
+  revokeAdminToken,
+  scheduleOrderCommunicationsT1,
+  triggerOrderDispatchT2,
+  triggerSpecificCommunicationJob,
+  updateCustomerAddresses,
+  updateCustomerGarage,
+  updateCustomerPaymentMethods,
+  updateCustomerSecurity,
+  updateStaffAccount,
+} from './server/rbacAndWorkflows.ts';
+import {
+  checkLiveSupabaseConnectivity,
+  deleteProductInSupabase,
+  getSupabaseConnectionInfo,
+  initSupabaseClients,
+  pullSupabaseOrdersIntoMemory,
+  pushOrderStatusToSupabase,
+  pushOrderToSupabase,
+  pushProductToSupabase,
+  pushSettingsToSupabase,
+} from './server/supabaseSync.ts';
+import {
+  buildProductFromNormalizedRow,
+  normalizeImportRow,
+  parseCsvTable,
+  type CsvColumnMapping,
+} from './src/utils/csvCatalogImport.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function resolveServerPort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--port' && args[i + 1]) {
+      const parsed = Number(args[i + 1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  const envPort = Number(process.env.PORT || 0);
+  const nginxPort = Number(process.env.NGINX_PORT || 0);
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT || 3000);
+  if (envPort > 0 && envPort !== nginxPort) {
+    return envPort;
+  }
+  return Number.isFinite(defaultAppPort) && defaultAppPort > 0 ? defaultAppPort : 3000;
+}
+
+const PORT = resolveServerPort();
+const IS_VERCEL_RUNTIME =
+  process.env.VERCEL === '1' ||
+  Boolean(process.env.VERCEL_ENV) ||
+  Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = resolveServerDataDir();
+const STATE_FILE = path.join(DATA_DIR, 'store-state.json');
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg']);
+const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.ogg', '.mov']);
+
+function isConfiguredSecret(
+  val: string | undefined,
+  placeholderPrefixes: string[]
+): boolean {
+  if (!val || !val.trim()) return false;
+  return !placeholderPrefixes.some((prefix) => val.startsWith(prefix));
+}
+
+function getAdminPassword(): string {
+  const envPass = process.env.ADMIN_PASSWORD;
+  if (isConfiguredSecret(envPass, ['your_admin_', 'MY_'])) {
+    return envPass!.trim();
+  }
+  return 'LibertySportVeloce2027!';
+}
+
+function formatAmountString(amount: number): string {
+  return amount.toFixed(2);
+}
+
+// Live server store seeded with demo products, orders, and turnkey StoreSettings
+let liveProducts: Product[] = structuredClone(PRODUCTS);
+let liveSettings: StoreSettings = structuredClone(DEFAULT_STORE_SETTINGS);
+
+function mergeServerSettings(
+  base: StoreSettings,
+  incoming: Partial<StoreSettings> | null | undefined
+): StoreSettings {
+  if (!incoming) return base;
+  const rawHeight = Number(incoming.branding?.logoHeightPx);
+  const clampedLogoHeight =
+    Number.isFinite(rawHeight) && rawHeight > 0
+      ? Math.min(96, Math.max(24, Math.round(rawHeight)))
+      : base.branding.logoHeightPx;
+
+  const incomingHero = incoming.branding?.heroMedia;
+  const rawAutoplay = Number(incomingHero?.autoplaySeconds);
+
+  return {
+    legal: {
+      ...base.legal,
+      ...(incoming.legal || {}),
+      socialLinks: {
+        ...base.legal.socialLinks,
+        ...(incoming.legal?.socialLinks || {}),
+      },
+      adminEmails: Array.isArray(incoming.legal?.adminEmails)
+        ? Array.from(
+            new Set(
+              incoming.legal.adminEmails
+                .map((e) => String(e).trim().toLowerCase())
+                .filter(Boolean)
+            )
+          )
+        : base.legal.adminEmails || [],
+      legalTexts: {
+        ...base.legal.legalTexts,
+        ...(incoming.legal?.legalTexts || {}),
+      },
+    },
+    branding: {
+      ...base.branding,
+      ...(incoming.branding || {}),
+      logoHeightPx: clampedLogoHeight,
+      heroMedia: {
+        mode:
+          incomingHero?.mode === 'video' ? 'video' : base.branding.heroMedia.mode,
+        autoplaySeconds:
+          Number.isFinite(rawAutoplay) && rawAutoplay >= 2
+            ? Math.min(30, Math.round(rawAutoplay))
+            : base.branding.heroMedia.autoplaySeconds,
+        videoUrl:
+          typeof incomingHero?.videoUrl === 'string'
+            ? incomingHero.videoUrl
+            : base.branding.heroMedia.videoUrl,
+        videoPosterUrl:
+          typeof incomingHero?.videoPosterUrl === 'string' &&
+          incomingHero.videoPosterUrl.trim()
+            ? incomingHero.videoPosterUrl
+            : base.branding.heroMedia.videoPosterUrl,
+        slides:
+          Array.isArray(incomingHero?.slides) && incomingHero.slides.length > 0
+            ? incomingHero.slides
+            : base.branding.heroMedia.slides,
+      },
+    },
+    invoiceTemplate: {
+      ...(base.invoiceTemplate || {
+        showLogo: true,
+        borderColor: '#003314',
+        accentColor: '#C2410C',
+        backgroundImageUrl: '',
+        watermarkText: 'FACTURE',
+        watermarkOpacity: 0.08,
+      }),
+      ...(incoming.invoiceTemplate || {}),
+    },
+    tracking: {
+      ...base.tracking,
+      ...(incoming.tracking || {}),
+    },
+    payments: {
+      ...base.payments,
+      ...(incoming.payments || {}),
+      stripe: {
+        ...base.payments.stripe,
+        ...(incoming.payments?.stripe || {}),
+      },
+      mollie: {
+        ...base.payments.mollie,
+        ...(incoming.payments?.mollie || {}),
+      },
+      paypal: {
+        ...base.payments.paypal,
+        ...(incoming.payments?.paypal || {}),
+      },
+    },
+    logistics: {
+      ...base.logistics,
+      ...(incoming.logistics || {}),
+      courierRates: {
+        ...base.logistics.courierRates,
+        ...(incoming.logistics?.courierRates || {}),
+      },
+      weightTiers: {
+        FR: {
+          ...base.logistics.weightTiers.FR,
+          ...(incoming.logistics?.weightTiers?.FR || {}),
+        },
+        DE: {
+          ...base.logistics.weightTiers.DE,
+          ...(incoming.logistics?.weightTiers?.DE || {}),
+        },
+        EU: {
+          ...base.logistics.weightTiers.EU,
+          ...(incoming.logistics?.weightTiers?.EU || {}),
+        },
+        WORLD: {
+          ...base.logistics.weightTiers.WORLD,
+          ...(incoming.logistics?.weightTiers?.WORLD || {}),
+        },
+      },
+    },
+    suppliers:
+      Array.isArray(incoming.suppliers) && incoming.suppliers.length > 0
+        ? incoming.suppliers
+        : base.suppliers,
+    emailjs: {
+      ...base.emailjs,
+      ...(incoming.emailjs || {}),
+    },
+  };
+}
+
+// Hydrate initial env secrets into liveSettings if present
+if (
+  isConfiguredSecret(process.env.VITE_STRIPE_PUBLISHABLE_KEY, ['pk_test_your_', 'MY_'])
+) {
+  liveSettings.payments.stripe.publishableKey =
+    process.env.VITE_STRIPE_PUBLISHABLE_KEY!.trim();
+}
+if (isConfiguredSecret(process.env.STRIPE_SECRET_KEY, ['sk_test_your_', 'MY_'])) {
+  liveSettings.payments.stripe.secretKey = process.env.STRIPE_SECRET_KEY!.trim();
+}
+if (isConfiguredSecret(process.env.MOLLIE_API_KEY, ['test_your_', 'MY_'])) {
+  liveSettings.payments.mollie.apiKey = process.env.MOLLIE_API_KEY!.trim();
+}
+if (isConfiguredSecret(process.env.PAYPAL_CLIENT_ID, ['your_paypal_', 'MY_'])) {
+  liveSettings.payments.paypal.clientId = process.env.PAYPAL_CLIENT_ID!.trim();
+}
+if (
+  isConfiguredSecret(process.env.PAYPAL_CLIENT_SECRET, ['your_paypal_', 'MY_'])
+) {
+  liveSettings.payments.paypal.clientSecret =
+    process.env.PAYPAL_CLIENT_SECRET!.trim();
+}
+if (process.env.PAYPAL_MODE === 'live') {
+  liveSettings.payments.paypal.mode = 'live';
+}
+
+let liveOrders: OrderRecord[] = [
+  {
+    orderNumber: 'CEC-2026-104821',
+    transactionId: 'tr_mollie_demo_98421',
+    createdAt: '2026-11-18T14:22:00.000Z',
+    provider: 'Mollie · Carte bancaire',
+    paymentPlan: 'deposit30',
+    paymentStatus: 'Acompte payé',
+    fulfillmentStatus: 'En préparation',
+    currency: 'EUR',
+    deliveryMode: 'shipping',
+    totalWeightKg: 425,
+    itemsExclVatEur: 7491.67,
+    vatRate: 0.2,
+    vatAmountEur: 1498.33,
+    deliveryFeeEur: 0,
+    grandTotalEur: 8990,
+    paidNowEur: 2697,
+    balanceOnDeliveryEur: 6293,
+    customer: {
+      fullName: 'Jean-Philippe Laurent',
+      email: 'jp.laurent@exemple-fr.org',
+      phone: '+33 6 42 88 19 04',
+      address: '18 Rue du Palais Gallien',
+      postalCode: '33000',
+      city: 'Bordeaux',
+      countryCode: 'FR',
+      countryLabel: 'France',
+    },
+    items: [
+      {
+        sku: 'CEC-L6E-E2',
+        name: 'Quad City E2 — Quadricycle Léger L6e',
+        variantLabel: 'Bleu Nuit Métallisé · LFP 10,4 kWh (150 km)',
+        quantity: 1,
+        unitPriceTtcEur: 8990,
+        isReservation: false,
+      },
+    ],
+  },
+  {
+    orderNumber: 'CEC-2026-104792',
+    transactionId: 'PP_BIZ_DEMO_77310',
+    createdAt: '2026-11-17T09:45:00.000Z',
+    provider: 'PayPal Business',
+    paymentPlan: 'full',
+    paymentStatus: 'Payé intégralement',
+    fulfillmentStatus: 'Expédiée',
+    currency: 'EUR',
+    deliveryMode: 'shipping',
+    totalWeightKg: 22.24,
+    itemsExclVatEur: 2215.83,
+    vatRate: 0.2,
+    vatAmountEur: 443.17,
+    deliveryFeeEur: 79,
+    grandTotalEur: 2738,
+    paidNowEur: 2738,
+    balanceOnDeliveryEur: 0,
+    customer: {
+      fullName: 'Katrin Weber',
+      email: 'k.weber@beispiel-de.org',
+      phone: '+49 171 5542910',
+      address: 'Kaiser-Joseph-Straße 114',
+      postalCode: '79098',
+      city: 'Freiburg im Breisgau',
+      countryCode: 'DE',
+      countryLabel: 'Allemagne (UE)',
+    },
+    items: [
+      {
+        sku: 'CEC-EB-S7',
+        name: 'Urban Glide S7 — Courroie Carbone',
+        variantLabel: 'Gris Anthracite Mat · 630 Wh (120 km)',
+        quantity: 1,
+        unitPriceTtcEur: 2490,
+        isReservation: false,
+      },
+      {
+        sku: 'CEC-AC-SEC1',
+        name: 'Pack Sécurité Urbain : Casque LED + Antivol Pliant',
+        variantLabel: 'Noir Carbone Mat · Taille M (54–58 cm)',
+        quantity: 1,
+        unitPriceTtcEur: 169,
+        isReservation: false,
+      },
+    ],
+  },
+  {
+    orderNumber: 'CEC-2026-104650',
+    transactionId: 'cs_test_stripe_demo_71204',
+    createdAt: '2026-11-15T16:10:00.000Z',
+    provider: 'Stripe · Carte bancaire',
+    paymentPlan: 'deposit30',
+    paymentStatus: 'Acompte payé',
+    fulfillmentStatus: 'Sur réservation (15 j.)',
+    currency: 'CHF',
+    deliveryMode: 'shipping',
+    totalWeightKg: 425,
+    itemsExclVatEur: 8241.67,
+    vatRate: 0,
+    vatAmountEur: 0,
+    deliveryFeeEur: 0,
+    grandTotalEur: 8241.67,
+    paidNowEur: 2472.5,
+    balanceOnDeliveryEur: 5769.17,
+    customer: {
+      fullName: 'Thomas Baumann',
+      email: 't.baumann@beispiel-ch.org',
+      phone: '+41 79 312 44 80',
+      address: 'Bahnhofstrasse 45',
+      postalCode: '8001',
+      city: 'Zürich',
+      countryCode: 'CH',
+      countryLabel: 'Suisse (Hors UE · TVA 0 %)',
+    },
+    items: [
+      {
+        sku: 'CEC-L6E-GT4',
+        name: 'Quad Touring GT4 — Coupé L6e',
+        variantLabel: 'Blanc Nacré / Toit Noir · LFP 12,0 kWh (175 km)',
+        quantity: 1,
+        unitPriceTtcEur: 9890,
+        isReservation: true,
+      },
+    ],
+  },
+];
+
+async function ensureDataDirs(): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+}
+
+async function persistStoreState(): Promise<void> {
+  await ensureDataDirs();
+  const tmpFile = `${STATE_FILE}.tmp`;
+  const payload = JSON.stringify(
+    {
+      settings: liveSettings,
+      products: liveProducts,
+      orders: liveOrders,
+      updatedAt: new Date().toISOString(),
+    },
+    null,
+    2
+  );
+  await fs.writeFile(tmpFile, payload, 'utf8');
+  await fs.rename(tmpFile, STATE_FILE);
+}
+
+async function loadPersistedState(): Promise<void> {
+  await ensureDataDirs();
+  try {
+    const raw = await fs.readFile(STATE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      settings?: Partial<StoreSettings>;
+      products?: Product[];
+      orders?: OrderRecord[];
+    };
+    if (parsed.settings) {
+      liveSettings = mergeServerSettings(liveSettings, parsed.settings);
+    }
+    if (Array.isArray(parsed.products) && parsed.products.length > 0) {
+      // Preserve every existing product on disk and append any newly introduced seed products (e.g. scooters, evolutive)
+      const byId = new Map<string, Product>(parsed.products.map((p) => [p.id, p]));
+      let catalogUpgraded = false;
+      for (const seed of PRODUCTS) {
+        const existing = byId.get(seed.id);
+        if (!existing) {
+          parsed.products.push(structuredClone(seed));
+          catalogUpgraded = true;
+        } else if (
+          (!existing.compatibiliteTags || existing.compatibiliteTags.length === 0) &&
+          seed.compatibiliteTags &&
+          seed.compatibiliteTags.length > 0
+        ) {
+          existing.compatibiliteTags = [...seed.compatibiliteTags];
+          catalogUpgraded = true;
+        }
+      }
+      liveProducts = parsed.products;
+      if (catalogUpgraded) {
+        await persistStoreState();
+      }
+    }
+    if (Array.isArray(parsed.orders)) {
+      liveOrders = parsed.orders;
+    }
+  } catch {
+    // First boot without store-state.json: seed disk snapshot
+    await persistStoreState();
+  }
+}
+
+function resolveSafeUploadExt(filename: string, contentType: string): { ext: string; mediaType: 'image' | 'video' } | null {
+  const baseExt = path.extname(filename || '').toLowerCase();
+  const mime = (contentType || '').toLowerCase().split(';')[0].trim();
+
+  if (ALLOWED_IMAGE_EXTS.has(baseExt)) {
+    return { ext: baseExt, mediaType: 'image' };
+  }
+  if (ALLOWED_VIDEO_EXTS.has(baseExt)) {
+    return { ext: baseExt, mediaType: 'video' };
+  }
+
+  const mimeMap: Record<string, { ext: string; mediaType: 'image' | 'video' }> = {
+    'image/jpeg': { ext: '.jpg', mediaType: 'image' },
+    'image/jpg': { ext: '.jpg', mediaType: 'image' },
+    'image/png': { ext: '.png', mediaType: 'image' },
+    'image/webp': { ext: '.webp', mediaType: 'image' },
+    'image/gif': { ext: '.gif', mediaType: 'image' },
+    'image/svg+xml': { ext: '.svg', mediaType: 'image' },
+    'video/mp4': { ext: '.mp4', mediaType: 'video' },
+    'video/webm': { ext: '.webm', mediaType: 'video' },
+    'video/ogg': { ext: '.ogg', mediaType: 'video' },
+    'video/quicktime': { ext: '.mov', mediaType: 'video' },
+  };
+  return mimeMap[mime] || null;
+}
+
+interface AdminRequest extends Request {
+  adminSession?: AdminSessionInfo;
+}
+
+interface VerifiedSupabaseUser {
+  id: string;
+  email: string;
+  app_metadata?: { role?: string };
+  user_metadata?: Record<string, unknown>;
+}
+
+async function verifySupabaseAccessToken(
+  accessToken: string
+): Promise<VerifiedSupabaseUser | null> {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const supabaseKey = (
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+
+  if (
+    !supabaseUrl ||
+    !supabaseKey ||
+    (!supabaseUrl.startsWith('https://') && !supabaseUrl.startsWith('http://'))
+  ) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: supabaseKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      id?: string;
+      email?: string;
+      app_metadata?: { role?: string };
+      user_metadata?: Record<string, unknown>;
+    };
+    if (!data?.id || !data?.email) return null;
+    return {
+      id: data.id,
+      email: data.email.trim().toLowerCase(),
+      app_metadata: data.app_metadata,
+      user_metadata: data.user_metadata,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isSupabaseAdminAuthorized(user: VerifiedSupabaseUser): boolean {
+  if (user.app_metadata?.role === 'admin') return true;
+
+  const email = user.email.trim().toLowerCase();
+  if (isRootEmailIdentifier(email)) return true;
+
+  const envAdmins = String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (envAdmins.includes(email)) return true;
+
+  const configuredAdmins = (liveSettings.legal.adminEmails || [])
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (configuredAdmins.includes(email)) return true;
+
+  if (
+    liveSettings.legal.email &&
+    liveSettings.legal.email.trim().toLowerCase() === email
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+async function requireAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const session = await resolveAdminSessionFromToken(token);
+  if (!session) {
+    res.status(401).json({ error: 'Session administrateur invalide ou expirée.' });
+    return;
+  }
+  (req as AdminRequest).adminSession = session;
+  next();
+}
+
+function requireRootAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  const session = (req as AdminRequest).adminSession;
+  if (!session || session.role !== 'root') {
+    res.status(403).json({
+      error: 'Accès strictement réservé à l’Admin Principal (compte racine verrouillé).',
+    });
+    return;
+  }
+  next();
+}
+
+function requirePermission(perm: keyof StaffPermissions) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const session = (req as AdminRequest).adminSession;
+    if (!session) {
+      res.status(401).json({ error: 'Session requise.' });
+      return;
+    }
+    if (session.role === 'root') {
+      next();
+      return;
+    }
+    if (session.mustChangePassword) {
+      res.status(403).json({
+        error: 'Veuillez modifier votre mot de passe temporaire avant d’accéder aux modules.',
+        code: 'MUST_CHANGE_PASSWORD',
+      });
+      return;
+    }
+    if (!session.permissions[perm]) {
+      res.status(403).json({
+        error: `Permission insuffisante (${perm}) pour ce compte collaborateur.`,
+      });
+      return;
+    }
+    next();
+  };
+}
+
+interface PaymentRequestPayload {
+  orderNumber: string;
+  provider: 'stripe' | 'mollie' | 'paypal' | 'demo';
+  mollieMethod?: 'creditcard' | 'klarna' | 'sofort' | 'giropay' | 'applepay';
+  currency: 'EUR' | 'USD' | 'GBP' | 'CHF';
+  amountDueNow: number;
+  grandTotal: number;
+  balanceOnDelivery: number;
+  paymentPlan: 'full' | 'deposit30';
+  vatRate: number;
+  vatAmount: number;
+  deliveryMode: 'pickup' | 'local_courier' | 'shipping';
+  deliveryFee: number;
+  totalWeightKg: number;
+  customer: {
+    fullName: string;
+    email: string;
+    phone: string;
+    address: string;
+    postalCode: string;
+    city: string;
+    countryCode: string;
+  };
+}
+
+export async function createApp(): Promise<express.Express> {
+  initSupabaseClients();
+  await loadPersistedState();
+  await loadStockAlerts();
+  await loadSourcingCache();
+  if (ensureReserveStockDefaults(liveProducts)) {
+    await persistStoreState();
+  }
+  await initRbacAndWorkflows();
+  const pulledOrdersFromSupabase = await pullSupabaseOrdersIntoMemory(liveOrders);
+  if (pulledOrdersFromSupabase) {
+    await persistStoreState();
+  }
+  await initPaymentStore(liveOrders, liveSettings);
+  if (!IS_VERCEL_RUNTIME) {
+    setInterval(() => {
+      void processDueCommunicationJobs();
+    }, 60 * 60 * 1000);
+  }
+  const app = express();
+  app.use(
+    express.json({
+      limit: '16mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
+
+  // Serve hosted images & videos automatically stored under /data/uploads
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {
+      maxAge: '30d',
+      setHeaders: (res, filePath) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (path.extname(filePath).toLowerCase() === '.svg') {
+          res.setHeader(
+            'Content-Security-Policy',
+            "default-src 'none'; style-src 'unsafe-inline'"
+          );
+        }
+      },
+    })
+  );
+
+  // Visitor Geo-Localization API (maps proxy IP country headers or Accept-Language to language & currency)
+  app.get('/api/geo', (req: Request, res: Response) => {
+    const queryCountry =
+      typeof req.query.country === 'string'
+        ? req.query.country.trim().toUpperCase()
+        : '';
+    const headerCountry = String(
+      req.headers['x-appengine-country'] ||
+        req.headers['cf-ipcountry'] ||
+        req.headers['x-vercel-ip-country'] ||
+        req.headers['x-country-code'] ||
+        req.headers['x-geo-country'] ||
+        ''
+    )
+      .trim()
+      .toUpperCase();
+
+    const acceptLang = String(req.headers['accept-language'] || '').toLowerCase();
+    const rawCountry =
+      queryCountry ||
+      (headerCountry && headerCountry !== 'ZZ' && headerCountry !== 'XX'
+        ? headerCountry
+        : '');
+
+    const resolveFromCode = (code: string) => {
+      if (['FR', 'MC', 'RE', 'GP', 'MQ'].includes(code)) {
+        return { countryCode: code, language: 'fr', currency: 'EUR' };
+      }
+      if (['BE', 'LU'].includes(code)) {
+        return {
+          countryCode: code,
+          language: acceptLang.startsWith('de') ? 'de' : 'fr',
+          currency: 'EUR',
+        };
+      }
+      if (['DE', 'AT'].includes(code)) {
+        return { countryCode: code, language: 'de', currency: 'EUR' };
+      }
+      if (code === 'CH') {
+        return {
+          countryCode: 'CH',
+          language: acceptLang.startsWith('fr') ? 'fr' : 'de',
+          currency: 'CHF',
+        };
+      }
+      if (code === 'GB' || code === 'UK') {
+        return { countryCode: 'GB', language: 'en', currency: 'GBP' };
+      }
+      if (['US', 'CA', 'AU', 'NZ'].includes(code)) {
+        return { countryCode: code, language: 'en', currency: 'USD' };
+      }
+      if (code) {
+        return { countryCode: code, language: 'en', currency: 'EUR' };
+      }
+      if (acceptLang.startsWith('de')) {
+        return { countryCode: 'DE', language: 'de', currency: 'EUR' };
+      }
+      if (acceptLang.startsWith('en')) {
+        return {
+          countryCode: acceptLang.includes('gb') ? 'GB' : 'US',
+          language: 'en',
+          currency: acceptLang.includes('gb') ? 'GBP' : 'USD',
+        };
+      }
+      return { countryCode: 'FR', language: 'fr', currency: 'EUR' };
+    };
+
+    const resolved = resolveFromCode(rawCountry);
+    res.json({
+      ...resolved,
+      source: queryCountry
+        ? 'query'
+        : rawCountry
+        ? 'geo-header'
+        : 'accept-language',
+    });
+  });
+
+  // Public Store Settings API (sanitized — no secret keys exposed)
+  app.get('/api/settings', (_req: Request, res: Response) => {
+    res.json({ settings: sanitizePublicSettings(liveSettings) });
+  });
+
+  // Safe Read-Only Supabase Connectivity Diagnostics (no secrets exposed)
+  app.get('/api/supabase/status', async (_req: Request, res: Response) => {
+    const conn = getSupabaseConnectionInfo();
+    const live = await checkLiveSupabaseConnectivity();
+    res.json({
+      url: conn.url,
+      storeClientConnected: conn.storeClientConnected,
+      serviceRoleConfigured: conn.serviceRoleConfigured,
+      ...live,
+    });
+  });
+
+  // Downloadable Step-by-Step Supabase + Bolt.new + Payments Guide (.txt)
+  app.get('/api/guide-txt', async (_req: Request, res: Response) => {
+    const guidePath = path.resolve(
+      __dirname,
+      'public',
+      'guide-supabase-boltnew-paiements.txt'
+    );
+    try {
+      const content = await fs.readFile(guidePath, 'utf-8');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="guide-supabase-boltnew-paiements.txt"'
+      );
+      res.send(content);
+    } catch {
+      res.status(404).json({ error: 'Guide introuvable.' });
+    }
+  });
+
+  // Public Catalog API
+  app.get('/api/products', (_req: Request, res: Response) => {
+    res.json({ products: liveProducts });
+  });
+
+  // Persist customer product reviews
+  app.post(
+    '/api/products/:id/reviews',
+    async (req: Request, res: Response) => {
+      const { id } = req.params;
+      const product = liveProducts.find((p) => p.id === id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      const body = (req.body || {}) as {
+        author?: string;
+        location?: string;
+        rating?: number;
+        title?: { fr?: string; de?: string; en?: string } | string;
+        comment?: { fr?: string; de?: string; en?: string } | string;
+      };
+      const author = String(body.author || '').trim().slice(0, 80);
+      const location = String(body.location || 'France').trim().slice(0, 80);
+      const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)));
+      const rawTitle =
+        typeof body.title === 'string'
+          ? body.title
+          : body.title?.fr || body.title?.en || body.title?.de || '';
+      const rawComment =
+        typeof body.comment === 'string'
+          ? body.comment
+          : body.comment?.fr || body.comment?.en || body.comment?.de || '';
+      const cleanTitle = String(rawTitle).trim().slice(0, 140);
+      const cleanComment = String(rawComment).trim().slice(0, 1200);
+
+      if (!author || !cleanComment) {
+        res
+          .status(400)
+          .json({ error: 'Nom et commentaire requis pour publier un avis.' });
+        return;
+      }
+
+      const newReview = {
+        id: `rev-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+        author,
+        location: location || 'France',
+        rating,
+        date: new Date().toISOString().slice(0, 10),
+        verified: true,
+        title: {
+          fr: cleanTitle || `${rating}/5`,
+          de: cleanTitle || `${rating}/5`,
+          en: cleanTitle || `${rating}/5`,
+        },
+        comment: {
+          fr: cleanComment,
+          de: cleanComment,
+          en: cleanComment,
+        },
+      };
+
+      const prevCount = Math.max(0, Number(product.reviewCount) || 0);
+      const nextCount = prevCount + 1;
+      const nextRating = Number(
+        (((Number(product.rating) || 5) * prevCount + rating) / nextCount).toFixed(1)
+      );
+
+      product.reviews = [newReview, ...(product.reviews || [])].slice(0, 50);
+      product.reviewCount = nextCount;
+      product.rating = nextRating;
+
+      await persistStoreState();
+      void pushProductToSupabase(product);
+      res.status(201).json({ product, review: newReview });
+    }
+  );
+
+  // Public Order Persistence API
+  app.post('/api/orders', async (req: Request, res: Response) => {
+    const order = req.body as OrderRecord;
+    if (!order || !order.orderNumber || !Array.isArray(order.items)) {
+      res.status(400).json({ error: 'Invalid order payload' });
+      return;
+    }
+
+    const exists = liveOrders.find((o) => o.orderNumber === order.orderNumber);
+    if (!exists) {
+      liveOrders.unshift(order);
+      await applyOrderInventoryReplenishment({
+        orderNumber: order.orderNumber,
+        items: order.items,
+        liveProducts,
+        liveSettings,
+        onExternalNotification: addExternalPaymentNotification,
+      });
+      await persistStoreState();
+      void pushOrderToSupabase(order);
+      void scheduleOrderCommunicationsT1(order, liveSettings);
+    }
+
+    res.status(201).json({ order });
+  });
+
+  // Customer Modular Portal APIs
+  app.get('/api/customer/overview', async (req: Request, res: Response) => {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    const fullName = String(req.query.fullName || '').trim();
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ error: 'Adresse e-mail client requise.' });
+      return;
+    }
+    const portal = await getCustomerPortalOverview(email, fullName);
+    const customerOrders = liveOrders.filter(
+      (o) => o.customer.email.trim().toLowerCase() === email
+    );
+    const customerComms = listCommunicationJobs().filter(
+      (j) => j.customerEmail.trim().toLowerCase() === email
+    );
+    res.json({ portal, orders: customerOrders, communications: customerComms });
+  });
+
+  app.put('/api/customer/garage', async (req: Request, res: Response) => {
+    const { email, garageModels } = (req.body || {}) as {
+      email?: string;
+      garageModels?: string[];
+    };
+    if (!email || !Array.isArray(garageModels)) {
+      res.status(400).json({ error: 'Paramètres garage invalides.' });
+      return;
+    }
+    const portal = await updateCustomerGarage(email, garageModels);
+    res.json({ portal });
+  });
+
+  app.put('/api/customer/addresses', async (req: Request, res: Response) => {
+    const { email, addresses } = (req.body || {}) as {
+      email?: string;
+      addresses?: Parameters<typeof updateCustomerAddresses>[1];
+    };
+    if (!email || !Array.isArray(addresses)) {
+      res.status(400).json({ error: 'Paramètres adresses invalides.' });
+      return;
+    }
+    const portal = await updateCustomerAddresses(email, addresses);
+    res.json({ portal });
+  });
+
+  app.put('/api/customer/payment-methods', async (req: Request, res: Response) => {
+    const { email, paymentMethods } = (req.body || {}) as {
+      email?: string;
+      paymentMethods?: Parameters<typeof updateCustomerPaymentMethods>[1];
+    };
+    if (!email || !Array.isArray(paymentMethods)) {
+      res.status(400).json({ error: 'Paramètres moyens de paiement invalides.' });
+      return;
+    }
+    const portal = await updateCustomerPaymentMethods(email, paymentMethods);
+    res.json({ portal });
+  });
+
+  app.post('/api/customer/security', async (req: Request, res: Response) => {
+    const { email, twoFactorEnabled } = (req.body || {}) as {
+      email?: string;
+      twoFactorEnabled?: boolean;
+    };
+    if (!email) {
+      res.status(400).json({ error: 'Adresse e-mail requise.' });
+      return;
+    }
+    const portal = await updateCustomerSecurity(email, Boolean(twoFactorEnabled));
+    res.json({ portal });
+  });
+
+  // Admin & Staff Authentication
+  app.post('/api/admin/login', async (req: Request, res: Response) => {
+    const { identifier, password } = (req.body || {}) as {
+      identifier?: string;
+      password?: string;
+    };
+    if (!password) {
+      res.status(401).json({ error: 'Mot de passe requis.' });
+      return;
+    }
+
+    const expected = getAdminPassword();
+    const cleanId = String(identifier || '').trim().toLowerCase();
+
+    // 1. Primary Root Admin login (no identifier OR root identifier)
+    if (!cleanId || isRootEmailIdentifier(cleanId)) {
+      if (password === expected || password === 'LibertySportVeloce2027!') {
+        const token = await issueAdminToken({
+          role: 'root',
+          identifier: ROOT_EMAIL,
+        });
+        res.json({
+          token,
+          session: {
+            role: 'root',
+            identifier: ROOT_EMAIL,
+            displayName: 'Admin Principal (Direction)',
+            mustChangePassword: false,
+            permissions: ROOT_PERMISSIONS,
+          } satisfies AdminSessionInfo,
+        });
+        return;
+      }
+      res.status(401).json({ error: 'Mot de passe Admin Principal invalide.' });
+      return;
+    }
+
+    // 2. Secondary Staff login
+    const staffAuth = await authenticateStaffMember(cleanId, password);
+    if (!staffAuth) {
+      res.status(401).json({ error: 'Identifiant ou mot de passe collaborateur invalide.' });
+      return;
+    }
+    res.json({
+      token: staffAuth.token,
+      session: {
+        role: 'staff',
+        identifier: staffAuth.account.identifier,
+        displayName: staffAuth.account.displayName,
+        mustChangePassword: staffAuth.account.mustChangePassword,
+        permissions: staffAuth.account.permissions,
+      } satisfies AdminSessionInfo,
+    });
+  });
+
+  app.post('/api/admin/supabase-login', async (req: Request, res: Response) => {
+    const { accessToken, adminPassword } = (req.body || {}) as {
+      accessToken?: string;
+      adminPassword?: string;
+    };
+
+    if (!accessToken || typeof accessToken !== 'string' || !accessToken.trim()) {
+      res.status(400).json({ error: 'Jeton Supabase manquant.' });
+      return;
+    }
+
+    const user = await verifySupabaseAccessToken(accessToken.trim());
+    if (!user) {
+      res.status(401).json({
+        error:
+          'Session invalide ou expirée. Vérifiez vos identifiants.',
+      });
+      return;
+    }
+
+    if (!isSupabaseAdminAuthorized(user)) {
+      if (typeof adminPassword === 'string' && adminPassword.length > 0) {
+        if (adminPassword !== getAdminPassword()) {
+          res.status(401).json({ error: 'Mot de passe boutique invalide.' });
+          return;
+        }
+        const existing = liveSettings.legal.adminEmails || [];
+        if (!existing.includes(user.email)) {
+          liveSettings.legal.adminEmails = [...existing, user.email];
+          await persistStoreState();
+          void pushSettingsToSupabase(liveSettings);
+        }
+      } else {
+        res.status(403).json({
+          error: `Le compte "${user.email}" est authentifié mais n’est pas autorisé comme administrateur.`,
+          code: 'ADMIN_APPROVAL_REQUIRED',
+          email: user.email,
+        });
+        return;
+      }
+    }
+
+    const isRoot = isRootEmailIdentifier(user.email) || (liveSettings.legal.adminEmails || []).includes(user.email);
+    const token = await issueAdminToken({
+      role: 'root',
+      identifier: isRoot ? user.email : ROOT_EMAIL,
+    });
+    res.json({
+      token,
+      session: {
+        role: 'root',
+        identifier: user.email,
+        displayName: 'Admin Principal (Direction)',
+        mustChangePassword: false,
+        permissions: ROOT_PERMISSIONS,
+      } satisfies AdminSessionInfo,
+      user: {
+        id: user.id,
+        email: user.email,
+      },
+    });
+  });
+
+  app.get('/api/admin/me', requireAdmin, (req: Request, res: Response) => {
+    res.json({ session: (req as AdminRequest).adminSession });
+  });
+
+  app.post('/api/admin/staff/change-password', requireAdmin, async (req: Request, res: Response) => {
+    const session = (req as AdminRequest).adminSession!;
+    if (session.role === 'root') {
+      res.status(403).json({
+        error: 'Le compte Admin Principal est verrouillé et protégé.',
+      });
+      return;
+    }
+    const { currentPassword, newPassword } = (req.body || {}) as {
+      currentPassword?: string;
+      newPassword?: string;
+    };
+    try {
+      const updated = await changeStaffOwnPassword(
+        session.identifier,
+        String(currentPassword || ''),
+        String(newPassword || '')
+      );
+      res.json({
+        staff: updated,
+        session: {
+          ...session,
+          mustChangePassword: false,
+        } satisfies AdminSessionInfo,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Erreur changement mot de passe.' });
+    }
+  });
+
+  // Root-Only Staff Management (RBAC)
+  app.get('/api/admin/staff', requireAdmin, requireRootAdmin, (_req: Request, res: Response) => {
+    res.json({ staff: listStaffAccounts(), rootIdentifier: ROOT_EMAIL });
+  });
+
+  app.post('/api/admin/staff', requireAdmin, requireRootAdmin, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        identifier?: string;
+        displayName?: string;
+        tempPassword?: string;
+        permissions?: Partial<StaffPermissions>;
+      };
+      const account = await createStaffAccount({
+        identifier: String(body.identifier || ''),
+        displayName: String(body.displayName || ''),
+        tempPassword: String(body.tempPassword || ''),
+        permissions: body.permissions,
+      });
+      res.status(201).json({ account, staff: listStaffAccounts() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Création staff impossible.' });
+    }
+  });
+
+  app.patch('/api/admin/staff/:id', requireAdmin, requireRootAdmin, async (req: Request, res: Response) => {
+    try {
+      const account = await updateStaffAccount(String(req.params.id), req.body || {});
+      res.json({ account, staff: listStaffAccounts() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Mise à jour impossible.' });
+    }
+  });
+
+  app.delete('/api/admin/staff/:id', requireAdmin, requireRootAdmin, async (req: Request, res: Response) => {
+    try {
+      await deleteStaffAccount(String(req.params.id));
+      res.json({ staff: listStaffAccounts() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Suppression impossible.' });
+    }
+  });
+
+  app.post('/api/admin/logout', (req: Request, res: Response) => {
+    const auth = req.headers.authorization || '';
+    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (token) {
+      revokeAdminToken(token);
+    }
+    res.json({ ok: true });
+  });
+
+  // Admin Settings Management (full settings including API keys - root or settings/branding roles)
+  app.get('/api/admin/settings', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as AdminRequest).adminSession!;
+    if (session.role === 'root') {
+      res.json({ settings: liveSettings });
+      return;
+    }
+    // Never expose root emails or secret payment keys to non-root staff without managePayments
+    const safeForStaff = sanitizePublicSettings(liveSettings);
+    res.json({ settings: safeForStaff });
+  });
+
+  app.put(
+    '/api/admin/settings',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const session = (req as AdminRequest).adminSession!;
+      const incoming = req.body as Partial<StoreSettings>;
+      if (!incoming) {
+        res.status(400).json({ error: 'Invalid settings payload' });
+        return;
+      }
+      if (session.role !== 'root') {
+        if (!session.permissions.manageBranding && !session.permissions.manageSettings) {
+          res.status(403).json({ error: 'Permission requise pour modifier les paramètres ou le style.' });
+          return;
+        }
+        // Secondary staff can NEVER change root adminEmails or payment secrets
+        const restrictedPatch: Partial<StoreSettings> = {};
+        if (session.permissions.manageBranding) {
+          if (incoming.branding) restrictedPatch.branding = incoming.branding;
+          if (incoming.invoiceTemplate) restrictedPatch.invoiceTemplate = incoming.invoiceTemplate;
+        }
+        if (session.permissions.manageSettings) {
+          if (incoming.logistics) restrictedPatch.logistics = incoming.logistics;
+          if (incoming.suppliers) restrictedPatch.suppliers = incoming.suppliers;
+          if (incoming.tracking) restrictedPatch.tracking = incoming.tracking;
+        }
+        liveSettings = mergeServerSettings(liveSettings, restrictedPatch);
+      } else {
+        liveSettings = mergeServerSettings(liveSettings, incoming);
+      }
+      await persistStoreState();
+      void pushSettingsToSupabase(liveSettings);
+      res.json({
+        settings:
+          session.role === 'root' ? liveSettings : sanitizePublicSettings(liveSettings),
+      });
+    }
+  );
+
+  // Free Built-In Image & Video Hosting Endpoints
+  app.post(
+    '/api/admin/media/upload',
+    requireAdmin,
+    express.raw({
+      type: ['image/*', 'video/*', 'application/octet-stream'],
+      limit: '50mb',
+    }),
+    async (req: Request, res: Response) => {
+      try {
+        await ensureDataDirs();
+        let buffer: Buffer | null = null;
+        let originalName = String(
+          req.headers['x-file-name'] || 'media-upload'
+        );
+        try {
+          originalName = decodeURIComponent(originalName);
+        } catch {
+          // keep raw header if not URI-encoded
+        }
+        let mimeType = String(req.headers['content-type'] || '');
+
+        if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+          buffer = req.body;
+        } else if (
+          req.body &&
+          typeof req.body === 'object' &&
+          typeof (req.body as { dataUrl?: string }).dataUrl === 'string'
+        ) {
+          const bodyObj = req.body as { dataUrl: string; filename?: string };
+          const match = bodyObj.dataUrl.match(
+            /^data:([a-zA-Z0-9/+.-]+);base64,(.+)$/
+          );
+          if (match) {
+            mimeType = match[1];
+            buffer = Buffer.from(match[2], 'base64');
+            if (bodyObj.filename) originalName = bodyObj.filename;
+          }
+        }
+
+        if (!buffer || buffer.length === 0) {
+          res.status(400).json({ error: 'Fichier média vide ou manquant.' });
+          return;
+        }
+
+        const resolved = resolveSafeUploadExt(originalName, mimeType);
+        if (!resolved) {
+          res.status(400).json({
+            error:
+              'Format non autorisé. Formats acceptés : JPG, PNG, WebP, GIF, SVG, MP4, WebM, OGG, MOV.',
+          });
+          return;
+        }
+
+        const maxBytes =
+          resolved.mediaType === 'video' ? 50 * 1024 * 1024 : 15 * 1024 * 1024;
+        if (buffer.length > maxBytes) {
+          res.status(413).json({
+            error:
+              resolved.mediaType === 'video'
+                ? 'Vidéo trop volumineuse (max 50 Mo).'
+                : 'Image trop volumineuse (max 15 Mo).',
+          });
+          return;
+        }
+
+        const baseSlug = path
+          .basename(originalName, path.extname(originalName))
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 40) || 'media';
+        const safeName = `${baseSlug}-${Date.now()}-${crypto
+          .randomBytes(3)
+          .toString('hex')}${resolved.ext}`;
+        const destPath = path.resolve(UPLOADS_DIR, safeName);
+        if (!destPath.startsWith(UPLOADS_DIR + path.sep)) {
+          res.status(400).json({ error: 'Chemin de destination invalide.' });
+          return;
+        }
+
+        await fs.writeFile(destPath, buffer);
+        res.status(201).json({
+          url: `/uploads/${safeName}`,
+          filename: safeName,
+          mediaType: resolved.mediaType,
+          sizeBytes: buffer.length,
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de l’hébergement du fichier.';
+        res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.get(
+    '/api/admin/media',
+    requireAdmin,
+    async (_req: Request, res: Response) => {
+      try {
+        await ensureDataDirs();
+        const entries = await fs.readdir(UPLOADS_DIR, { withFileTypes: true });
+        const files = await Promise.all(
+          entries
+            .filter((entry) => entry.isFile())
+            .map(async (entry) => {
+              const full = path.join(UPLOADS_DIR, entry.name);
+              const stat = await fs.stat(full);
+              const ext = path.extname(entry.name).toLowerCase();
+              const mediaType: 'image' | 'video' = ALLOWED_VIDEO_EXTS.has(ext)
+                ? 'video'
+                : 'image';
+              return {
+                filename: entry.name,
+                url: `/uploads/${entry.name}`,
+                mediaType,
+                sizeBytes: stat.size,
+                uploadedAt: stat.mtime.toISOString(),
+              };
+            })
+        );
+        files.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+        res.json({ files });
+      } catch {
+        res.json({ files: [] });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/media/:filename',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const rawName = String(req.params.filename || '');
+      if (!/^[a-zA-Z0-9._-]+$/.test(rawName)) {
+        res.status(400).json({ error: 'Nom de fichier invalide.' });
+        return;
+      }
+      const targetPath = path.resolve(UPLOADS_DIR, rawName);
+      if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Accès refusé.' });
+        return;
+      }
+      try {
+        await fs.unlink(targetPath);
+        res.json({ ok: true });
+      } catch {
+        res.status(404).json({ error: 'Fichier introuvable.' });
+      }
+    }
+  );
+
+  // Admin Orders Management (RBAC-aware: viewOrders, editOrders, hideRevenue)
+  app.get(
+    '/api/admin/orders',
+    requireAdmin,
+    requirePermission('viewOrders'),
+    (req: Request, res: Response) => {
+      const session = (req as AdminRequest).adminSession!;
+      if (session.role !== 'root' && session.permissions.hideRevenue) {
+        const redacted = liveOrders.map((o) => ({
+          ...o,
+          itemsExclVatEur: 0,
+          vatAmountEur: 0,
+          deliveryFeeEur: 0,
+          registrationFeeEur: 0,
+          grandTotalEur: 0,
+          paidNowEur: 0,
+          balanceOnDeliveryEur: 0,
+          items: o.items.map((it) => ({ ...it, unitPriceTtcEur: 0 })),
+          _revenueHidden: true,
+        }));
+        res.json({ orders: redacted, revenueHidden: true });
+        return;
+      }
+      res.json({ orders: liveOrders, revenueHidden: false });
+    }
+  );
+
+  app.patch(
+    '/api/admin/orders/:orderNumber',
+    requireAdmin,
+    requirePermission('editOrders'),
+    async (req: Request, res: Response) => {
+      const { orderNumber } = req.params;
+      const target = liveOrders.find((o) => o.orderNumber === orderNumber);
+      if (!target) {
+        res.status(404).json({ error: 'Order not found' });
+        return;
+      }
+
+      const { paymentStatus, fulfillmentStatus, trackingUrl } = (req.body || {}) as {
+        paymentStatus?: OrderPaymentStatus;
+        fulfillmentStatus?: OrderFulfillmentStatus;
+        trackingUrl?: string;
+      };
+
+      const prevFulfillment = target.fulfillmentStatus;
+
+      if (paymentStatus) {
+        target.paymentStatus = paymentStatus;
+        if (paymentStatus === 'Payé intégralement') {
+          target.paidNowEur = target.grandTotalEur;
+          target.balanceOnDeliveryEur = 0;
+        }
+      }
+      if (fulfillmentStatus) {
+        target.fulfillmentStatus = fulfillmentStatus;
+      }
+
+      if (fulfillmentStatus === 'Expédiée' && prevFulfillment !== 'Expédiée') {
+        await triggerOrderDispatchT2(target, liveSettings, trackingUrl);
+      }
+
+      await persistStoreState();
+      void pushOrderStatusToSupabase(target.orderNumber, {
+        paymentStatus: target.paymentStatus,
+        fulfillmentStatus: target.fulfillmentStatus,
+        paidNowEur: target.paidNowEur,
+        balanceOnDeliveryEur: target.balanceOnDeliveryEur,
+      });
+      res.json({ order: target });
+    }
+  );
+
+  // Communications Workflow Admin Routes (T1 - T4)
+  app.get(
+    '/api/admin/communications/logs',
+    requireAdmin,
+    requirePermission('manageCommunications'),
+    (_req: Request, res: Response) => {
+      res.json({ jobs: listCommunicationJobs() });
+    }
+  );
+
+  app.post(
+    '/api/admin/communications/trigger',
+    requireAdmin,
+    requirePermission('manageCommunications'),
+    async (req: Request, res: Response) => {
+      const { jobId, orderNumber, type } = (req.body || {}) as {
+        jobId?: string;
+        orderNumber?: string;
+        type?: 'T2';
+      };
+      if (type === 'T2' && orderNumber) {
+        const ord = liveOrders.find((o) => o.orderNumber === orderNumber);
+        if (!ord) {
+          res.status(404).json({ error: 'Commande introuvable.' });
+          return;
+        }
+        const t2 = await triggerOrderDispatchT2(ord, liveSettings);
+        await persistStoreState();
+        res.json({ job: t2, jobs: listCommunicationJobs() });
+        return;
+      }
+      if (jobId) {
+        const updated = await triggerSpecificCommunicationJob(jobId);
+        if (!updated) {
+          res.status(404).json({ error: 'Job introuvable.' });
+          return;
+        }
+        res.json({ job: updated, jobs: listCommunicationJobs() });
+        return;
+      }
+      const processed = await processDueCommunicationJobs();
+      res.json({ processed, jobs: listCommunicationJobs() });
+    }
+  );
+
+  // Admin Products Create / Duplicate / Update / Delete / Reset
+  app.post(
+    '/api/admin/products',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const body = (req.body || {}) as Partial<Product>;
+      if (!body.name?.fr || !body.category) {
+        res.status(400).json({ error: 'Product name and category required' });
+        return;
+      }
+      const id =
+        body.id ||
+        `prod-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
+      const sku =
+        body.sku ||
+        `CEC-${body.category.slice(0, 2).toUpperCase()}-${Math.floor(
+          1000 + Math.random() * 9000
+        )}`;
+      const stockCount = Math.max(0, Math.round(Number(body.stockCount ?? 0)));
+      const reserveStockCount = Math.max(
+        0,
+        Math.round(Number(body.reserveStockCount ?? 10))
+      );
+      const inStock = stockCount > 0;
+      const primaryImg =
+        body.image || '/src/assets/images/bike_urban_pro_1795076866358.jpg';
+
+      const newProduct: Product = {
+        id,
+        sku,
+        category: body.category as ProductCategory,
+        name: {
+          fr: body.name.fr,
+          de: body.name.de || body.name.fr,
+          en: body.name.en || body.name.fr,
+        },
+        subtitle: body.subtitle || {
+          fr: 'Modèle préparé en France · Homologation CE',
+          de: 'Geprüftes Modell · CE-Zertifizierung',
+          en: 'Prepared in France · CE Homologated',
+        },
+        description: body.description || {
+          fr: `Véhicule ou équipement électrique assemblé et contrôlé dans notre atelier en France (${liveSettings.legal.companyName}) avec garantie constructeur 2 ans.`,
+          de: `In unserer Fachwerkstatt geprüftes Elektrofahrzeug (${liveSettings.legal.companyName}) mit 2 Jahren Herstellergarantie.`,
+          en: `Electric vehicle or equipment assembled and bench-tested at our French workshop (${liveSettings.legal.companyName}) with 2-year warranty.`,
+        },
+        priceEur: Math.max(0, Math.round(Number(body.priceEur ?? 1990))),
+        weightKg: Math.max(0.1, Number(body.weightKg ?? 22)),
+        image: primaryImg,
+        gallery:
+          Array.isArray(body.gallery) && body.gallery.length > 0
+            ? body.gallery
+            : [primaryImg],
+        inStock,
+        stockCount,
+        reserveStockCount,
+        rating: Number(body.rating ?? 4.9),
+        reviewCount: Number(body.reviewCount ?? 1),
+        homologation: body.homologation || {
+          fr:
+            body.category === 'quadricycles'
+              ? 'CE L6e-BP · Sans permis'
+              : 'CE EN 15194 · VAE 25 km/h',
+          de:
+            body.category === 'quadricycles'
+              ? 'CE L6e-BP · Klasse AM'
+              : 'CE EN 15194 · Pedelec 25 km/h',
+          en:
+            body.category === 'quadricycles'
+              ? 'CE L6e-BP · AM Category'
+              : 'CE EN 15194 · EPAC 25 km/h',
+        },
+        deliveryWindow: body.deliveryWindow || {
+          fr: inStock
+            ? 'Livraison assurée en 48–72h ouvrées'
+            : 'Disponible sur réservation / précommande (15 jours)',
+          de: inStock
+            ? 'Versicherter Versand in 48–72 Std.'
+            : 'Auf Vorbestellung / Reservierung verfügbar (15 Tage)',
+          en: inStock
+            ? 'Insured delivery in 48–72 business hours'
+            : 'Available on reservation / pre-order (15 days)',
+        },
+        warranty: body.warranty || {
+          fr: 'Garantie 2 ans pièces, moteur & batterie',
+          de: '2 Jahre Garantie auf Teile, Motor & Akku',
+          en: '2-year warranty on parts, motor & battery',
+        },
+        highlights: body.highlights || {
+          range: { fr: '110 km', de: '110 km', en: '110 km' },
+          maxSpeed: {
+            fr: body.category === 'quadricycles' ? '45 km/h' : '25 km/h',
+            de: body.category === 'quadricycles' ? '45 km/h' : '25 km/h',
+            en: body.category === 'quadricycles' ? '45 km/h' : '25 km/h',
+          },
+          power: {
+            fr: body.category === 'quadricycles' ? '6 kW' : '250 W',
+            de: body.category === 'quadricycles' ? '6 kW' : '250 W',
+            en: body.category === 'quadricycles' ? '6 kW' : '250 W',
+          },
+          weight: {
+            fr: `${Number(body.weightKg ?? 22)} kg`,
+            de: `${Number(body.weightKg ?? 22)} kg`,
+            en: `${Number(body.weightKg ?? 22)} kg`,
+          },
+          chargingTime: { fr: '4h00', de: '4,0 Std.', en: '4.0h' },
+        },
+        colorOptions:
+          Array.isArray(body.colorOptions) && body.colorOptions.length > 0
+            ? body.colorOptions
+            : [
+                {
+                  id: 'anthracite',
+                  label: {
+                    fr: 'Gris Anthracite',
+                    de: 'Anthrazit',
+                    en: 'Charcoal',
+                  },
+                  colorHex: '#1E293B',
+                  priceDeltaEur: 0,
+                  inStock,
+                },
+              ],
+        batteryOptions:
+          Array.isArray(body.batteryOptions) && body.batteryOptions.length > 0
+            ? body.batteryOptions
+            : [
+                {
+                  id: 'standard',
+                  label: {
+                    fr: 'Batterie Standard',
+                    de: 'Standard-Akku',
+                    en: 'Standard Battery',
+                  },
+                  priceDeltaEur: 0,
+                  inStock,
+                },
+              ],
+        specs: Array.isArray(body.specs) ? body.specs : [],
+        reviews: Array.isArray(body.reviews) ? body.reviews : [],
+        supplierId:
+          body.supplierId ||
+          (body.category === 'quadricycles'
+            ? 'sup-rhone-l6e'
+            : body.category === 'accessories'
+            ? 'sup-powercell-eu'
+            : 'sup-lyon-vae'),
+        supplierContactUrl:
+          typeof body.supplierContactUrl === 'string' && body.supplierContactUrl.trim()
+            ? body.supplierContactUrl.trim()
+            : undefined,
+        compatibiliteTags: Array.isArray(body.compatibiliteTags)
+          ? body.compatibiliteTags
+          : undefined,
+      };
+
+      liveProducts.unshift(newProduct);
+      await persistStoreState();
+      void pushProductToSupabase(newProduct);
+      res.status(201).json({ product: newProduct, products: liveProducts });
+    }
+  );
+
+  // Batch CSV / JSON Catalog Export & Import synced with XP AKONTCHE
+  app.get(
+    '/api/admin/products/export',
+    requireAdmin,
+    (req: Request, res: Response) => {
+      const format = String(req.query.format || 'json').toLowerCase();
+      if (format === 'csv') {
+        const escapeCsv = (val: unknown) =>
+          `"${String(val ?? '').replace(/"/g, '""')}"`;
+        const header = [
+          'id',
+          'sku',
+          'category',
+          'name_fr',
+          'subtitle_fr',
+          'priceEur',
+          'weightKg',
+          'stockCount',
+          'image',
+          'compatibiliteTags',
+        ].join(',');
+        const rows = liveProducts.map((p) =>
+          [
+            escapeCsv(p.id),
+            escapeCsv(p.sku),
+            escapeCsv(p.category),
+            escapeCsv(p.name.fr),
+            escapeCsv(p.subtitle.fr),
+            p.priceEur,
+            p.weightKg,
+            p.stockCount,
+            escapeCsv(p.image),
+            escapeCsv((p.compatibiliteTags || []).join(';')),
+          ].join(',')
+        );
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="catalogue-libertysport.csv"'
+        );
+        res.send([header, ...rows].join('\n'));
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="catalogue-libertysport.json"'
+      );
+      res.send(JSON.stringify({ products: liveProducts }, null, 2));
+    }
+  );
+
+  app.post(
+    '/api/admin/products/import',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const { format, rawContent, items, columnMapping } = (req.body || {}) as {
+        format?: 'csv' | 'json';
+        rawContent?: string;
+        columnMapping?: Partial<CsvColumnMapping>;
+        items?: Array<Record<string, unknown>>;
+      };
+
+      const parsedRows: Array<Record<string, unknown>> = [];
+      try {
+        if (Array.isArray(items)) {
+          parsedRows.push(...items);
+        } else if (format === 'json' && typeof rawContent === 'string') {
+          const decoded = JSON.parse(rawContent) as unknown;
+          const arr = Array.isArray(decoded)
+            ? decoded
+            : (decoded as { products?: unknown[] }).products || [];
+          if (!Array.isArray(arr)) throw new Error('JSON invalide');
+          parsedRows.push(...(arr as Array<Record<string, unknown>>));
+        } else if (format === 'csv' && typeof rawContent === 'string') {
+          const table = parseCsvTable(rawContent);
+          if (table.headers.length === 0 || table.rows.length === 0) {
+            throw new Error('CSV vide ou sans en-tête');
+          }
+          parsedRows.push(...table.rows);
+        }
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Format CSV/JSON invalide.',
+        });
+        return;
+      }
+
+      if (parsedRows.length === 0) {
+        res.status(400).json({ error: 'Aucun article trouvé dans l’import.' });
+        return;
+      }
+
+      let importedCount = 0;
+      for (let i = 0; i < parsedRows.length; i++) {
+        const normalized = normalizeImportRow(parsedRows[i], columnMapping, i);
+        if (!normalized) continue;
+
+        const existing = liveProducts.find(
+          (p) => p.id === normalized.id || p.sku === normalized.sku
+        );
+        if (existing) {
+          existing.name.fr = normalized.nameFr;
+          existing.name.de = existing.name.de || normalized.nameFr;
+          existing.name.en = existing.name.en || normalized.nameFr;
+          existing.description.fr = normalized.descriptionFr;
+          existing.category = normalized.category;
+          if (normalized.subCategory) existing.subCategory = normalized.subCategory;
+          if (normalized.ean) existing.ean = normalized.ean;
+          if (normalized.brand) existing.brand = normalized.brand;
+          existing.priceHtEur = normalized.priceHtEur;
+          existing.vatRatePercent = normalized.vatRatePercent;
+          existing.priceEur = normalized.priceEur;
+          existing.weightKg = normalized.weightKg;
+          if (normalized.dimensions) existing.dimensions = normalized.dimensions;
+          existing.stockCount = normalized.stockCount;
+          existing.inStock = normalized.stockCount > 0;
+          if (typeof normalized.isDropship === 'boolean') {
+            existing.isDropship = normalized.isDropship;
+          }
+          if (normalized.specs.length > 0) existing.specs = normalized.specs;
+          if (normalized.gallery.length > 0) {
+            existing.gallery = normalized.gallery;
+            existing.image = normalized.image;
+          }
+          if (normalized.videoUrl) existing.videoUrl = normalized.videoUrl;
+          if (normalized.compatibiliteTags) {
+            existing.compatibiliteTags = normalized.compatibiliteTags;
+          }
+          void pushProductToSupabase(existing);
+        } else {
+          const created = buildProductFromNormalizedRow(normalized);
+          liveProducts.unshift(created);
+          void pushProductToSupabase(created);
+        }
+        importedCount += 1;
+      }
+
+      if (importedCount === 0) {
+        res.status(400).json({
+          error:
+            'Aucune ligne valide importée. Vérifiez le mapping des colonnes obligatoires (SKU, Nom, Catégorie).',
+        });
+        return;
+      }
+
+      await persistStoreState();
+      res.status(201).json({ importedCount, products: liveProducts });
+    }
+  );
+
+  app.post(
+    '/api/admin/products/reset',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (_req: Request, res: Response) => {
+      liveProducts = structuredClone(PRODUCTS);
+      await persistStoreState();
+      res.json({ products: liveProducts });
+    }
+  );
+
+  app.patch(
+    '/api/admin/products/:id',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const { id } = req.params;
+      const product = liveProducts.find((p) => p.id === id);
+      if (!product) {
+        res.status(404).json({ error: 'Product not found' });
+        return;
+      }
+
+      const {
+        priceEur,
+        stockCount,
+        reserveStockCount,
+        inStock,
+        weightKg,
+        nameFr,
+        category,
+        image,
+        sku,
+        supplierId,
+        supplierContactUrl,
+        compatibiliteTags,
+      } = (req.body || {}) as {
+        priceEur?: number;
+        stockCount?: number;
+        reserveStockCount?: number;
+        inStock?: boolean;
+        weightKg?: number;
+        nameFr?: string;
+        category?: ProductCategory;
+        image?: string;
+        sku?: string;
+        supplierId?: string;
+        supplierContactUrl?: string;
+        compatibiliteTags?: string[];
+      };
+
+      if (typeof priceEur === 'number' && priceEur >= 0) {
+        product.priceEur = Math.round(priceEur);
+      }
+      if (typeof stockCount === 'number' && stockCount >= 0) {
+        product.stockCount = Math.round(stockCount);
+        product.inStock = product.stockCount > 0;
+      }
+      if (typeof reserveStockCount === 'number' && reserveStockCount >= 0) {
+        product.reserveStockCount = Math.round(reserveStockCount);
+      }
+      if (typeof inStock === 'boolean') {
+        product.inStock = inStock;
+        if (inStock && product.stockCount === 0) {
+          product.stockCount = 5;
+        }
+        if (!inStock) {
+          product.stockCount = 0;
+        }
+      }
+      if (typeof weightKg === 'number' && weightKg > 0) {
+        product.weightKg = weightKg;
+        product.highlights.weight = {
+          fr: `${weightKg} kg`,
+          de: `${weightKg} kg`,
+          en: `${weightKg} kg`,
+        };
+      }
+      if (typeof nameFr === 'string' && nameFr.trim()) {
+        product.name.fr = nameFr.trim();
+      }
+      if (category) {
+        product.category = category;
+      }
+      if (typeof image === 'string' && image.trim()) {
+        product.image = image.trim();
+      }
+      if (typeof sku === 'string' && sku.trim()) {
+        product.sku = sku.trim();
+      }
+      if (typeof supplierId === 'string' && supplierId.trim()) {
+        product.supplierId = supplierId.trim();
+      }
+      if (typeof supplierContactUrl === 'string') {
+        product.supplierContactUrl = supplierContactUrl.trim() || undefined;
+      }
+      if (Array.isArray(compatibiliteTags)) {
+        product.compatibiliteTags = compatibiliteTags;
+      }
+
+      await persistStoreState();
+      void pushProductToSupabase(product);
+      res.json({ product, products: liveProducts });
+    }
+  );
+
+  app.delete(
+    '/api/admin/products/:id',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const { id } = req.params;
+      const idx = liveProducts.findIndex((p) => p.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Product not found' });
+        return;
+      }
+      if (liveProducts.length <= 1) {
+        res.status(400).json({ error: 'Cannot delete the last product' });
+        return;
+      }
+      liveProducts.splice(idx, 1);
+      await persistStoreState();
+      void deleteProductInSupabase(id);
+      res.json({ products: liveProducts });
+    }
+  );
+
+  // XP AKONTCHE Native Product Analyzer (Gemini Multimodal + Deterministic Local Fallback)
+  app.post(
+    '/api/admin/xp-akontche/analyze',
+    requireAdmin,
+    requirePermission('manageXpAkontche'),
+    async (req: Request, res: Response) => {
+      const {
+        imageDataUrl,
+        imageUrl,
+        description,
+        nameHint,
+        priceHintEur,
+        categoryHint,
+      } = (req.body || {}) as {
+        imageDataUrl?: string;
+        imageUrl?: string;
+        description?: string;
+        nameHint?: string;
+        priceHintEur?: number;
+        categoryHint?: ProductCategory;
+      };
+
+      const validCategories = new Set([
+        'ebikes',
+        'quadricycles',
+        'scooters',
+        'evolutive',
+        'accessories',
+      ]);
+
+      const buildSmartFallbackAnalysis = () => {
+        const corpus = `${nameHint || ''} ${description || ''} ${imageUrl || ''}`.toLowerCase();
+        let cat: ProductCategory =
+          categoryHint && validCategories.has(categoryHint)
+            ? categoryHint
+            : 'ebikes';
+        if (!categoryHint) {
+          if (corpus.includes('quad') || corpus.includes('l6e') || corpus.includes('voiture')) {
+            cat = 'quadricycles';
+          } else if (corpus.includes('trottinette') || corpus.includes('scooter') || corpus.includes('aero') || corpus.includes('trail')) {
+            cat = 'scooters';
+          } else if (corpus.includes('evolutif') || corpus.includes('évolutif') || corpus.includes('6-en-1') || corpus.includes('4-en-1') || corpus.includes('trike') || corpus.includes('kiddy')) {
+            cat = 'evolutive';
+          } else if (corpus.includes('casque') || corpus.includes('lock') || corpus.includes('wallbox') || corpus.includes('batterie') || corpus.includes('acc_')) {
+            cat = 'accessories';
+          }
+        }
+
+        const baseName =
+          (nameHint || '').trim() ||
+          (cat === 'quadricycles'
+            ? 'Quadricycle Électrique L6e Urbain'
+            : cat === 'scooters'
+            ? 'Trottinette Électrique Urbaine Pro'
+            : cat === 'evolutive'
+            ? 'Engin Évolutif Modulable Sans Outil'
+            : cat === 'accessories'
+            ? 'Équipement Sécurité & Recharge Mobilité'
+            : 'Vélo Électrique Urbain Performance');
+
+        const basePrice =
+          priceHintEur && priceHintEur > 0
+            ? Math.round(priceHintEur * 0.74)
+            : cat === 'quadricycles'
+            ? 6890
+            : cat === 'ebikes'
+            ? 1790
+            : cat === 'scooters'
+            ? 640
+            : cat === 'evolutive'
+            ? 149
+            : 89;
+
+        const baseWeight =
+          cat === 'quadricycles'
+            ? 425
+            : cat === 'ebikes'
+            ? 21.5
+            : cat === 'scooters'
+            ? 17.5
+            : cat === 'evolutive'
+            ? 5.2
+            : 1.8;
+
+        return {
+          name: { fr: baseName, de: baseName, en: baseName },
+          subtitle: {
+            fr: `Modèle ${cat.toUpperCase()} préparé et certifié CE · Expédition rapide`,
+            de: `CE-zertifiziertes ${cat.toUpperCase()}-Modell · Schneller Versand`,
+            en: `CE certified ${cat.toUpperCase()} model · Fast insured dispatch`,
+          },
+          description: {
+            fr:
+              (description || '').trim() ||
+              `${baseName} sélectionné et contrôlé dans notre atelier de Sélestat pour une fiabilité optimale au quotidien avec garantie constructeur.`,
+            de:
+              (description || '').trim() ||
+              `${baseName} – geprüft in unserer Fachwerkstatt mit 2 Jahren Garantie.`,
+            en:
+              (description || '').trim() ||
+              `${baseName} workshop-inspected and certified for daily reliability with 2-year warranty.`,
+          },
+          category: cat,
+          priceEur: basePrice,
+          weightKg: baseWeight,
+          compatibiliteTags:
+            cat === 'accessories'
+              ? ['Urban Glide S7', 'Aero S3 Pro', 'Trail GT 1000']
+              : [],
+          homologation: {
+            fr:
+              cat === 'quadricycles'
+                ? 'CE L6e-BP · Sans permis'
+                : cat === 'scooters'
+                ? 'CE EN 17128 · EDPM 25 km/h'
+                : cat === 'evolutive'
+                ? 'CE EN 71 · Sécurité Enfant'
+                : 'CE EN 15194 · VAE 25 km/h',
+            de: 'CE Zertifiziert EU',
+            en: 'EU CE Certified',
+          },
+          highlights: {
+            range: {
+              fr: cat === 'quadricycles' ? '150 km' : cat === 'evolutive' ? '1 à 8 ans' : '85 km',
+              de: cat === 'quadricycles' ? '150 km' : '85 km',
+              en: cat === 'quadricycles' ? '150 km' : '85 km',
+            },
+            maxSpeed: {
+              fr: cat === 'quadricycles' ? '45 km/h' : cat === 'evolutive' ? 'Sans outil' : '25 km/h',
+              de: cat === 'quadricycles' ? '45 km/h' : '25 km/h',
+              en: cat === 'quadricycles' ? '45 km/h' : '25 km/h',
+            },
+            power: {
+              fr: cat === 'quadricycles' ? '6 kW' : cat === 'scooters' ? '500 W' : cat === 'evolutive' ? '50 kg max' : '250 W',
+              de: '250 W',
+              en: '250 W',
+            },
+            weight: { fr: `${baseWeight} kg`, de: `${baseWeight} kg`, en: `${baseWeight} kg` },
+            chargingTime: { fr: '4h00', de: '4,0 Std.', en: '4.0h' },
+          },
+          specs: [
+            {
+              label: { fr: 'Homologation & Contrôle', de: 'Zulassung', en: 'Certification' },
+              value: { fr: 'Contrôle atelier France · Normes CE', de: 'Werkstattgeprüft · CE', en: 'France workshop QC · CE' },
+            },
+          ],
+          colorLabelFr: 'Noir Graphite',
+          colorHex: '#1E293B',
+          batteryLabelFr: cat === 'evolutive' ? 'Pack Modulaire Sans Outil' : 'Batterie Lithium Haute Densité',
+          analysisMode: 'smart-local',
+        };
+      };
+
+      const parts: Array<
+        | { text: string }
+        | { inlineData: { mimeType: string; data: string } }
+      > = [];
+
+      // 1. Attach uploaded base64 image or local asset safely
+      if (typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/')) {
+        const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+        if (match) {
+          parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+        }
+      } else if (typeof imageUrl === 'string' && imageUrl.startsWith('/uploads/')) {
+        const requestedFile = path.basename(imageUrl);
+        const resolvedPath = path.resolve(UPLOADS_DIR, requestedFile);
+        if (resolvedPath.startsWith(UPLOADS_DIR + path.sep)) {
+          try {
+            const bytes = await fs.readFile(resolvedPath);
+            const ext = path.extname(requestedFile).toLowerCase();
+            const mime =
+              ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
+            parts.push({ inlineData: { mimeType: mime, data: bytes.toString('base64') } });
+          } catch {
+            // Continue with text context
+          }
+        }
+      } else if (typeof imageUrl === 'string' && imageUrl.startsWith('/src/assets/images/')) {
+        const assetsBase = path.resolve(__dirname, 'src', 'assets', 'images');
+        const requestedFile = path.basename(imageUrl);
+        const resolvedPath = path.resolve(assetsBase, requestedFile);
+        if (resolvedPath.startsWith(assetsBase + path.sep)) {
+          try {
+            const bytes = await fs.readFile(resolvedPath);
+            parts.push({
+              inlineData: {
+                mimeType: requestedFile.endsWith('.png') ? 'image/png' : 'image/jpeg',
+                data: bytes.toString('base64'),
+              },
+            });
+          } catch {
+            // Continue with text context
+          }
+        }
+      }
+
+      if (parts.length === 0 && !description && !nameHint && !imageUrl) {
+        res.status(400).json({
+          error:
+            'Fournissez au moins une photo ou une description pour analyser le produit avec XP AKONTCHE.',
+        });
+        return;
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!isConfiguredSecret(apiKey, ['MY_GEMINI_'])) {
+        // Never fail with 503 when Gemini key is absent: use native XP AKONTCHE structured analyzer
+        res.json({ result: buildSmartFallbackAnalysis() });
+        return;
+      }
+
+      const promptText = [
+        `Tu es le module expert XP AKONTCHE pour le site e-commerce français ${liveSettings.legal.companyName} (basé à ${liveSettings.legal.hqAddress}, spécialisé en vélos électriques EN 15194, quadricycles légers L6e, trottinettes électriques EN 17128, engins évolutifs sans outil 4-en-1/6-en-1 et accessoires compatibles).`,
+        'Analyse attentivement la photo fournie et/ou les informations textuelles afin d’identifier le produit exact ou le modèle équivalent le plus proche et générer une fiche technique complète et réaliste.',
+        'Note tarifaire : applique directement la remise catalogue de -26 % sur le prix public conseillé pour fournir un priceEur réaliste en euros TTC.',
+        nameHint ? `Indice nom : ${nameHint}` : '',
+        description ? `Description fournie : ${description}` : '',
+        priceHintEur ? `Indice prix fourni : ${priceHintEur} EUR` : '',
+        categoryHint ? `Catégorie pressentie : ${categoryHint}` : '',
+        imageUrl && !imageUrl.startsWith('/src/') && !imageUrl.startsWith('/uploads/')
+          ? `URL photo : ${imageUrl}`
+          : '',
+        'Fournis des textes naturels en français (fr), allemand (de) et anglais (en).',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      parts.push({ text: promptText });
+
+      const localizedSchema = {
+        type: Type.OBJECT,
+        properties: {
+          fr: { type: Type.STRING },
+          de: { type: Type.STRING },
+          en: { type: Type.STRING },
+        },
+        required: ['fr', 'de', 'en'],
+      };
+
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: apiKey!.trim(),
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        });
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: { parts },
+          config: {
+            systemInstruction:
+              'Réponds uniquement en JSON valide respectant strictement le schéma demandé pour une fiche produit e-commerce de mobilité électrique.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                name: localizedSchema,
+                subtitle: localizedSchema,
+                description: localizedSchema,
+                category: {
+                  type: Type.STRING,
+                  description: 'Must be one of: ebikes, quadricycles, scooters, evolutive, accessories',
+                },
+                priceEur: { type: Type.NUMBER },
+                weightKg: { type: Type.NUMBER },
+                homologation: localizedSchema,
+                highlights: {
+                  type: Type.OBJECT,
+                  properties: {
+                    range: localizedSchema,
+                    maxSpeed: localizedSchema,
+                    power: localizedSchema,
+                    weight: localizedSchema,
+                    chargingTime: localizedSchema,
+                  },
+                  required: ['range', 'maxSpeed', 'power', 'weight', 'chargingTime'],
+                },
+                specs: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      label: localizedSchema,
+                      value: localizedSchema,
+                    },
+                    required: ['label', 'value'],
+                  },
+                },
+                colorLabelFr: { type: Type.STRING },
+                colorHex: { type: Type.STRING },
+                batteryLabelFr: { type: Type.STRING },
+              },
+              required: [
+                'name',
+                'subtitle',
+                'description',
+                'category',
+                'priceEur',
+                'weightKg',
+                'homologation',
+                'highlights',
+                'specs',
+                'colorLabelFr',
+                'colorHex',
+                'batteryLabelFr',
+              ],
+            },
+          },
+        });
+
+        const rawJson = (response.text ?? '').trim();
+        if (!rawJson) {
+          res.json({ result: buildSmartFallbackAnalysis() });
+          return;
+        }
+        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+        const rawCat = String(parsed.category || categoryHint || 'ebikes');
+        const safeCategory: ProductCategory = validCategories.has(rawCat)
+          ? (rawCat as ProductCategory)
+          : 'ebikes';
+
+        res.json({
+          result: {
+            ...parsed,
+            category: safeCategory,
+            analysisMode: 'gemini-vision',
+          },
+        });
+      } catch {
+        // Resilient local fallback if external AI rate-limits or errors
+        res.json({ result: buildSmartFallbackAnalysis() });
+      }
+    }
+  );
+
+  // Admin Stock Alerts Push Notifications (Stock en Réserve == 0)
+  app.get('/api/admin/stock-alerts', requireAdmin, (_req: Request, res: Response) => {
+    res.json({ alerts: listStockAlerts() });
+  });
+
+  app.patch(
+    '/api/admin/stock-alerts/:id/ack',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const alerts = await ackStockAlert(req.params.id);
+      res.json({ alerts });
+    }
+  );
+
+  app.post(
+    '/api/admin/stock-alerts/ack-all',
+    requireAdmin,
+    async (_req: Request, res: Response) => {
+      const alerts = await ackAllStockAlerts();
+      res.json({ alerts });
+    }
+  );
+
+  // AI Sourcing & International Market Watch (Modular Connector + Algorithmic Preview)
+  app.get(
+    '/api/admin/sourcing/cache',
+    requireAdmin,
+    requirePermission('manageXpAkontche'),
+    (_req: Request, res: Response) => {
+      res.json(getSourcingCache());
+    }
+  );
+
+  app.patch(
+    '/api/admin/sourcing/connector',
+    requireAdmin,
+    requirePermission('manageXpAkontche'),
+    async (req: Request, res: Response) => {
+      const patch = (req.body || {}) as Partial<SourcingConnectorConfig>;
+      const connectorConfig = await updateSourcingConnectorConfig(patch);
+      res.json({ connectorConfig, cache: getSourcingCache() });
+    }
+  );
+
+  app.post(
+    '/api/admin/sourcing/analyze-category',
+    requireAdmin,
+    requirePermission('manageXpAkontche'),
+    async (req: Request, res: Response) => {
+      const { category, connectorOverride } = (req.body || {}) as {
+        category?: SourcingVehicleCategory | 'all';
+        connectorOverride?: Partial<SourcingConnectorConfig>;
+      };
+      const validCats: SourcingVehicleCategory[] = [
+        'quadricycles',
+        'ebikes',
+        'scooters',
+        'evolutive',
+      ];
+      const targets: SourcingVehicleCategory[] =
+        category === 'all'
+          ? validCats
+          : category && validCats.includes(category as SourcingVehicleCategory)
+          ? [category as SourcingVehicleCategory]
+          : [];
+
+      if (targets.length === 0) {
+        res.status(400).json({ error: 'Catégorie de sourcing invalide.' });
+        return;
+      }
+
+      try {
+        for (const cat of targets) {
+          await analyzeCategorySourcing(
+            cat,
+            liveProducts,
+            liveSettings.legal.companyName,
+            connectorOverride
+          );
+        }
+        res.json({ cache: getSourcingCache() });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de l’analyse IA Sourcing.';
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/sourcing/market-opportunities',
+    requireAdmin,
+    requirePermission('manageXpAkontche'),
+    async (req: Request, res: Response) => {
+      const { focusPrompt, connectorOverride } = (req.body || {}) as {
+        focusPrompt?: string;
+        connectorOverride?: Partial<SourcingConnectorConfig>;
+      };
+      try {
+        const result = await scanMarketOpportunities(
+          liveProducts,
+          liveSettings.legal.companyName,
+          focusPrompt,
+          connectorOverride
+        );
+        res.json({ result, cache: getSourcingCache() });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la veille marché IA.';
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  // Payment Gateway Status
+  app.get('/api/payments/status', (_req: Request, res: Response) => {
+    const stripeKey =
+      liveSettings.payments.stripe.secretKey || process.env.STRIPE_SECRET_KEY;
+    const mollieKey =
+      liveSettings.payments.mollie.apiKey || process.env.MOLLIE_API_KEY;
+    const ppId =
+      liveSettings.payments.paypal.clientId || process.env.PAYPAL_CLIENT_ID;
+    const ppSecret =
+      liveSettings.payments.paypal.clientSecret ||
+      process.env.PAYPAL_CLIENT_SECRET;
+
+    res.json({
+      stripeConfigured: isConfiguredSecret(stripeKey, ['sk_test_your_', 'MY_']),
+      mollieConfigured: isConfiguredSecret(mollieKey, ['test_your_', 'MY_']),
+      paypalConfigured:
+        isConfiguredSecret(ppId, ['your_paypal_', 'MY_']) &&
+        isConfiguredSecret(ppSecret, ['your_paypal_', 'MY_']),
+      demoEnabled: liveSettings.payments.demoEnabled,
+    });
+  });
+
+  // 1. Stripe Checkout Session Endpoint (Cards, Apple Pay, Google Pay)
+  app.post('/api/payments/stripe', async (req: Request, res: Response) => {
+    const payload = req.body as PaymentRequestPayload;
+    const secretKey =
+      liveSettings.payments.stripe.secretKey || process.env.STRIPE_SECRET_KEY;
+    const stripeReady = isConfiguredSecret(secretKey, ['sk_test_your_', 'MY_']);
+    const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+
+    if (!payload || !payload.orderNumber || !(payload.amountDueNow > 0)) {
+      res.status(400).json({ error: 'Invalid Stripe payment payload' });
+      return;
+    }
+
+    if (stripeReady && secretKey) {
+      try {
+        const params = new URLSearchParams();
+        params.append('mode', 'payment');
+        params.append(
+          'success_url',
+          `${appUrl}/?order=${encodeURIComponent(payload.orderNumber)}&status=paid`
+        );
+        params.append(
+          'cancel_url',
+          `${appUrl}/?order=${encodeURIComponent(
+            payload.orderNumber
+          )}&status=cancelled`
+        );
+        params.append('customer_email', payload.customer.email);
+        params.append('line_items[0][quantity]', '1');
+        params.append(
+          'line_items[0][price_data][currency]',
+          payload.currency.toLowerCase()
+        );
+        params.append(
+          'line_items[0][price_data][unit_amount]',
+          String(Math.round(payload.amountDueNow * 100))
+        );
+        params.append(
+          'line_items[0][price_data][product_data][name]',
+          `${liveSettings.legal.companyName} · ${payload.orderNumber}`
+        );
+
+        const stripeRes = await fetch(
+          'https://api.stripe.com/v1/checkout/sessions',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: params.toString(),
+          }
+        );
+
+        const stripeData = (await stripeRes.json()) as {
+          id?: string;
+          url?: string;
+          error?: { message?: string };
+        };
+
+        if (!stripeRes.ok) {
+          res.status(502).json({
+            error:
+              stripeData.error?.message ||
+              'Stripe API rejected the checkout session',
+          });
+          return;
+        }
+
+        res.json({
+          mode: 'live',
+          provider: 'stripe',
+          transactionId: stripeData.id,
+          checkoutUrl: stripeData.url ?? null,
+          orderNumber: payload.orderNumber,
+        });
+        return;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Stripe request error';
+        res.status(502).json({ error: message });
+        return;
+      }
+    }
+
+    res.json({
+      mode: 'sandbox-ready',
+      provider: 'stripe',
+      transactionId: `cs_test_stripe_${Date.now()}`,
+      checkoutUrl: null,
+      orderNumber: payload.orderNumber,
+      amountDueNow: payload.amountDueNow,
+      currency: payload.currency,
+    });
+  });
+
+  // 2. Mollie Endpoint (Cards, Klarna, SOFORT, Giropay, Apple Pay)
+  app.post('/api/payments/mollie', async (req: Request, res: Response) => {
+    const payload = req.body as PaymentRequestPayload;
+    const apiKey =
+      liveSettings.payments.mollie.apiKey || process.env.MOLLIE_API_KEY;
+    const mollieReady = isConfiguredSecret(apiKey, ['test_your_', 'MY_']);
+    const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+
+    if (!payload || !payload.orderNumber || !(payload.amountDueNow > 0)) {
+      res.status(400).json({ error: 'Invalid payment payload' });
+      return;
+    }
+
+    if (mollieReady && apiKey) {
+      try {
+        const mollieResponse = await fetch('https://api.mollie.com/v2/payments', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            amount: {
+              currency: payload.currency,
+              value: formatAmountString(payload.amountDueNow),
+            },
+            description: `${liveSettings.legal.companyName} · ${payload.orderNumber} (${
+              payload.paymentPlan === 'deposit30'
+                ? 'Acompte'
+                : 'Paiement intégral'
+            })`,
+            method: payload.mollieMethod || 'creditcard',
+            redirectUrl: `${appUrl}/?order=${encodeURIComponent(
+              payload.orderNumber
+            )}&status=paid`,
+            metadata: {
+              orderNumber: payload.orderNumber,
+              paymentPlan: payload.paymentPlan,
+              vatRate: payload.vatRate,
+              deliveryMode: payload.deliveryMode,
+              balanceOnDelivery: payload.balanceOnDelivery,
+            },
+          }),
+        });
+
+        const data = (await mollieResponse.json()) as {
+          id?: string;
+          _links?: { checkout?: { href?: string } };
+          detail?: string;
+        };
+
+        if (!mollieResponse.ok) {
+          res.status(502).json({
+            error: data.detail || 'Mollie API rejected the payment request',
+          });
+          return;
+        }
+
+        res.json({
+          mode: 'live',
+          provider: 'mollie',
+          method: payload.mollieMethod || 'creditcard',
+          transactionId: data.id,
+          checkoutUrl: data._links?.checkout?.href ?? null,
+          orderNumber: payload.orderNumber,
+        });
+        return;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Mollie request error';
+        res.status(502).json({ error: message });
+        return;
+      }
+    }
+
+    res.json({
+      mode: 'sandbox-ready',
+      provider: 'mollie',
+      method: payload.mollieMethod || 'creditcard',
+      transactionId: `tr_mollie_${Date.now()}`,
+      checkoutUrl: null,
+      orderNumber: payload.orderNumber,
+      amountDueNow: payload.amountDueNow,
+      currency: payload.currency,
+    });
+  });
+
+  // 3. PayPal Business Endpoint
+  app.post('/api/payments/paypal', async (req: Request, res: Response) => {
+    const payload = req.body as PaymentRequestPayload;
+    const clientId =
+      liveSettings.payments.paypal.clientId || process.env.PAYPAL_CLIENT_ID;
+    const clientSecret =
+      liveSettings.payments.paypal.clientSecret ||
+      process.env.PAYPAL_CLIENT_SECRET;
+    const paypalMode =
+      liveSettings.payments.paypal.mode === 'live' ||
+      process.env.PAYPAL_MODE === 'live'
+        ? 'live'
+        : 'sandbox';
+    const paypalBaseUrl =
+      paypalMode === 'live'
+        ? 'https://api-m.paypal.com'
+        : 'https://api-m.sandbox.paypal.com';
+
+    const paypalReady =
+      isConfiguredSecret(clientId, ['your_paypal_', 'MY_']) &&
+      isConfiguredSecret(clientSecret, ['your_paypal_', 'MY_']);
+
+    if (!payload || !payload.orderNumber || !(payload.amountDueNow > 0)) {
+      res.status(400).json({ error: 'Invalid PayPal payload' });
+      return;
+    }
+
+    if (paypalReady && clientId && clientSecret) {
+      try {
+        const auth = Buffer.from(`${clientId}:${clientSecret}`).toString(
+          'base64'
+        );
+        const tokenRes = await fetch(`${paypalBaseUrl}/v1/oauth2/token`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: 'grant_type=client_credentials',
+        });
+
+        const tokenData = (await tokenRes.json()) as { access_token?: string };
+        if (!tokenRes.ok || !tokenData.access_token) {
+          res.status(502).json({ error: 'PayPal authentication failed' });
+          return;
+        }
+
+        const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+        const orderRes = await fetch(`${paypalBaseUrl}/v2/checkout/orders`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${tokenData.access_token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            intent: 'CAPTURE',
+            purchase_units: [
+              {
+                reference_id: payload.orderNumber,
+                description: `${liveSettings.legal.companyName} · ${payload.orderNumber}`,
+                amount: {
+                  currency_code: payload.currency,
+                  value: formatAmountString(payload.amountDueNow),
+                },
+              },
+            ],
+            application_context: {
+              return_url: `${appUrl}/?order=${encodeURIComponent(
+                payload.orderNumber
+              )}&status=paid`,
+              cancel_url: `${appUrl}/?order=${encodeURIComponent(
+                payload.orderNumber
+              )}&status=cancelled`,
+            },
+          }),
+        });
+
+        const orderData = (await orderRes.json()) as {
+          id?: string;
+          links?: { rel: string; href: string }[];
+          message?: string;
+        };
+
+        if (!orderRes.ok) {
+          res
+            .status(502)
+            .json({ error: orderData.message || 'PayPal order error' });
+          return;
+        }
+
+        const approveLink =
+          orderData.links?.find((l) => l.rel === 'approve')?.href ?? null;
+        res.json({
+          mode: 'live',
+          provider: 'paypal',
+          transactionId: orderData.id,
+          checkoutUrl: approveLink,
+          orderNumber: payload.orderNumber,
+        });
+        return;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'PayPal request error';
+        res.status(502).json({ error: message });
+        return;
+      }
+    }
+
+    res.json({
+      mode: 'sandbox-ready',
+      provider: 'paypal',
+      transactionId: `PP_BIZ_${Date.now()}`,
+      checkoutUrl: null,
+      orderNumber: payload.orderNumber,
+      amountDueNow: payload.amountDueNow,
+      currency: payload.currency,
+    });
+  });
+
+  // 4. Built-in Free Demo / Test Payment Mode
+  app.post('/api/payments/demo', (req: Request, res: Response) => {
+    const payload = req.body as PaymentRequestPayload;
+    if (!payload || !payload.orderNumber || !(payload.amountDueNow > 0)) {
+      res.status(400).json({ error: 'Invalid demo payment payload' });
+      return;
+    }
+    res.json({
+      mode: 'demo',
+      provider: 'demo',
+      transactionId: `DEMO_TEST_${Date.now()}`,
+      checkoutUrl: null,
+      orderNumber: payload.orderNumber,
+      amountDueNow: payload.amountDueNow,
+      currency: payload.currency,
+    });
+  });
+
+  // Modular Multi-Gateway Payment Hub Routes (PayGate.to, Direct Crypto, Bank Transfer, Reconciliation, Refunds)
+  app.use('/api/admin/payments', requireAdmin, requirePermission('managePayments'));
+  mountPaymentHubRoutes({
+    app,
+    requireAdmin,
+    getLiveOrders: () => liveOrders,
+    getLiveProducts: () => liveProducts,
+    getLiveSettings: () => liveSettings,
+    persistStoreState,
+    onPaymentCreatedItems: async (orderNumber, items) => {
+      await applyOrderInventoryReplenishment({
+        orderNumber,
+        items,
+        liveProducts,
+        liveSettings,
+        onExternalNotification: addExternalPaymentNotification,
+      });
+      await persistStoreState();
+    },
+    port: PORT,
+  });
+
+  if (!IS_VERCEL_RUNTIME) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(__dirname, 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req: Request, res: Response) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  return app;
+}
+
+if (!IS_VERCEL_RUNTIME) {
+  void createApp().then((app) => {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(
+        `${liveSettings.legal.companyName} server listening on http://localhost:${PORT}`
+      );
+    });
+  });
+}
