@@ -37,6 +37,10 @@ import {
   UserCog,
   BellRing,
   Globe,
+  ImagePlus,
+  Video,
+  Star,
+  X,
 } from 'lucide-react';
 import type {
   AdminSessionInfo,
@@ -93,6 +97,8 @@ import { StaffRbacPanel } from './admin/StaffRbacPanel';
 import { CustomizationStudioPanel } from './admin/CustomizationStudioPanel';
 import { CommunicationsWorkflowPanel } from './admin/CommunicationsWorkflowPanel';
 import { AiSourcingPanel } from './admin/AiSourcingPanel';
+import { MediaUploadProgress } from './admin/MediaUploadProgress';
+import { parseSafeVideoSource } from '../utils/videoUrl';
 import {
   authenticateLocalStaff,
   changeLocalStaffPassword,
@@ -292,12 +298,27 @@ export function AdminPage({
   // Media hosting & hero editor states
   const [hostedMedia, setHostedMedia] = useState<HostedMediaItem[]>([]);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [logoUploadProgress, setLogoUploadProgress] = useState<number | null>(null);
   const [isUploadingHeroSlide, setIsUploadingHeroSlide] = useState(false);
+  const [heroSlideUploadProgress, setHeroSlideUploadProgress] = useState<number | null>(null);
   const [isUploadingHeroVideo, setIsUploadingHeroVideo] = useState(false);
+  const [heroVideoUploadProgress, setHeroVideoUploadProgress] = useState<number | null>(null);
   const [isUploadingHeroPoster, setIsUploadingHeroPoster] = useState(false);
+  const [heroPosterUploadProgress, setHeroPosterUploadProgress] = useState<number | null>(null);
   const [heroSlideUrlInput, setHeroSlideUrlInput] = useState('');
   const [heroSlideCaptionInput, setHeroSlideCaptionInput] = useState('');
   const [showHostedLibrary, setShowHostedLibrary] = useState(false);
+
+  // Existing product media editor modal states
+  const [editingMediaProductId, setEditingMediaProductId] = useState<string | null>(null);
+  const [editingGallery, setEditingGallery] = useState<string[]>([]);
+  const [editingGalleryUrlInput, setEditingGalleryUrlInput] = useState('');
+  const [editingVideoUrl, setEditingVideoUrl] = useState('');
+  const [isUploadingProductPhotos, setIsUploadingProductPhotos] = useState(false);
+  const [productPhotosProgress, setProductPhotosProgress] = useState<number | null>(null);
+  const [isUploadingProductVideo, setIsUploadingProductVideo] = useState(false);
+  const [productVideoProgress, setProductVideoProgress] = useState<number | null>(null);
+  const [isSavingProductMedia, setIsSavingProductMedia] = useState(false);
 
   // Suppliers & EmailJS logs states
   const [newSupplier, setNewSupplier] = useState<{
@@ -808,9 +829,11 @@ export function AdminPage({
     const file = e.target.files?.[0];
     if (!file || !token) return;
     setIsUploadingLogo(true);
+    setLogoUploadProgress(5);
     try {
       const uploaded = await uploadAdminMediaFile(file, token, {
         optimizeImageFallback: true,
+        onProgress: (p) => setLogoUploadProgress(p),
       });
       setSettingsDraft((prev) => ({
         ...prev,
@@ -820,7 +843,11 @@ export function AdminPage({
           logoAlt: prev.branding.logoAlt || prev.legal.companyName,
         },
       }));
-      if (uploaded.hosted) {
+      if (uploaded.provider === 'cloudinary') {
+        notifySaved(
+          'Logo optimisé sur Cloudinary (WebP/AVIF) ! Cliquez sur "Enregistrer" pour le sauvegarder dans Supabase.'
+        );
+      } else if (uploaded.hosted) {
         await refreshMediaLibrary();
         notifySaved(
           'Logo hébergé automatiquement (/uploads) ! Cliquez sur "Enregistrer" pour le publier.'
@@ -838,6 +865,7 @@ export function AdminPage({
       );
     } finally {
       setIsUploadingLogo(false);
+      window.setTimeout(() => setLogoUploadProgress(null), 900);
       e.target.value = '';
     }
   };
@@ -845,13 +873,24 @@ export function AdminPage({
   const handleHeroSlideUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0 || !token) return;
+    const fileList = Array.from(files).slice(0, 8);
     setIsUploadingHeroSlide(true);
+    setHeroSlideUploadProgress(5);
     try {
       const addedSlides: HeroSlide[] = [];
-      for (const file of Array.from(files).slice(0, 8)) {
+      let cloudinaryCount = 0;
+      for (let i = 0; i < fileList.length; i += 1) {
+        const file = fileList[i];
         const res = await uploadAdminMediaFile(file, token, {
           optimizeImageFallback: true,
+          onProgress: (filePct) => {
+            const overall = Math.round(
+              ((i + filePct / 100) / fileList.length) * 100
+            );
+            setHeroSlideUploadProgress(overall);
+          },
         });
+        if (res.provider === 'cloudinary') cloudinaryCount += 1;
         addedSlides.push({
           id: `slide-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
           url: res.url,
@@ -871,16 +910,65 @@ export function AdminPage({
       }));
       await refreshMediaLibrary();
       notifySaved(
-        `${addedSlides.length} photo(s) ajoutée(s) au carrousel et hébergée(s). Cliquez sur "Enregistrer".`
+        cloudinaryCount > 0
+          ? `${addedSlides.length} bannière(s) optimisée(s) sur Cloudinary (f_auto,q_auto). Cliquez sur "Enregistrer" pour sauvegarder dans Supabase.`
+          : `${addedSlides.length} photo(s) ajoutée(s) au carrousel. Cliquez sur "Enregistrer".`
       );
     } catch (err) {
       notifyError(
         err instanceof Error
           ? err.message
-          : 'Erreur lors de l’hébergement des photos du carrousel.'
+          : 'Erreur lors de l’hébergement des bannières du carrousel.'
       );
     } finally {
       setIsUploadingHeroSlide(false);
+      window.setTimeout(() => setHeroSlideUploadProgress(null), 900);
+      e.target.value = '';
+    }
+  };
+
+  const handleReplaceSingleSlideUpload = async (
+    slideIndex: number,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setIsUploadingHeroSlide(true);
+    setHeroSlideUploadProgress(5);
+    try {
+      const res = await uploadAdminMediaFile(file, token, {
+        optimizeImageFallback: true,
+        onProgress: (pct) => setHeroSlideUploadProgress(pct),
+      });
+      setSettingsDraft((prev) => ({
+        ...prev,
+        branding: {
+          ...prev.branding,
+          heroMedia: {
+            ...prev.branding.heroMedia,
+            slides: prev.branding.heroMedia.slides.map((s, i) =>
+              i === slideIndex ? { ...s, url: res.url } : s
+            ),
+          },
+        },
+      }));
+      if (res.provider !== 'cloudinary') {
+        await refreshMediaLibrary();
+      }
+      notifySaved(
+        res.provider === 'cloudinary'
+          ? 'Bannière remplacée et optimisée sur Cloudinary ! Cliquez sur "Enregistrer".'
+          : 'Bannière remplacée ! Cliquez sur "Enregistrer".'
+      );
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors du remplacement de la bannière.'
+      );
+    } finally {
+      setIsUploadingHeroSlide(false);
+      window.setTimeout(() => setHeroSlideUploadProgress(null), 900);
       e.target.value = '';
     }
   };
@@ -889,9 +977,11 @@ export function AdminPage({
     const file = e.target.files?.[0];
     if (!file || !token) return;
     setIsUploadingHeroVideo(true);
+    setHeroVideoUploadProgress(5);
     try {
       const uploaded = await uploadAdminMediaFile(file, token, {
         optimizeImageFallback: false,
+        onProgress: (pct) => setHeroVideoUploadProgress(pct),
       });
       setSettingsDraft((prev) => ({
         ...prev,
@@ -904,18 +994,23 @@ export function AdminPage({
           },
         },
       }));
-      await refreshMediaLibrary();
+      if (uploaded.provider !== 'cloudinary') {
+        await refreshMediaLibrary();
+      }
       notifySaved(
-        'Vidéo hébergée gratuitement (/uploads) et activée ! Cliquez sur "Enregistrer".'
+        uploaded.provider === 'cloudinary'
+          ? 'Vidéo Hero importée sur Cloudinary ! Cliquez sur "Enregistrer" pour publier dans Supabase.'
+          : 'Vidéo hébergée (/uploads) et activée ! Cliquez sur "Enregistrer".'
       );
     } catch (err) {
       notifyError(
         err instanceof Error
           ? err.message
-          : 'Erreur lors de l’hébergement de la vidéo.'
+          : 'Erreur lors de l’envoi de la vidéo.'
       );
     } finally {
       setIsUploadingHeroVideo(false);
+      window.setTimeout(() => setHeroVideoUploadProgress(null), 900);
       e.target.value = '';
     }
   };
@@ -924,9 +1019,11 @@ export function AdminPage({
     const file = e.target.files?.[0];
     if (!file || !token) return;
     setIsUploadingHeroPoster(true);
+    setHeroPosterUploadProgress(5);
     try {
       const uploaded = await uploadAdminMediaFile(file, token, {
         optimizeImageFallback: true,
+        onProgress: (pct) => setHeroPosterUploadProgress(pct),
       });
       setSettingsDraft((prev) => ({
         ...prev,
@@ -938,8 +1035,14 @@ export function AdminPage({
           },
         },
       }));
-      await refreshMediaLibrary();
-      notifySaved('Image de couverture vidéo hébergée !');
+      if (uploaded.provider !== 'cloudinary') {
+        await refreshMediaLibrary();
+      }
+      notifySaved(
+        uploaded.provider === 'cloudinary'
+          ? 'Miniature vidéo optimisée sur Cloudinary (WebP/AVIF) !'
+          : 'Image de couverture vidéo hébergée !'
+      );
     } catch (err) {
       notifyError(
         err instanceof Error
@@ -948,6 +1051,7 @@ export function AdminPage({
       );
     } finally {
       setIsUploadingHeroPoster(false);
+      window.setTimeout(() => setHeroPosterUploadProgress(null), 900);
       e.target.value = '';
     }
   };
@@ -1130,6 +1234,178 @@ export function AdminPage({
     window.setTimeout(() => {
       setSavedProductId((curr) => (curr === productId ? null : curr));
     }, 1500);
+  };
+
+  const openProductMediaEditor = (product: Product) => {
+    const initialGallery =
+      Array.isArray(product.gallery) && product.gallery.length > 0
+        ? product.gallery.filter((u) => Boolean(u && u.trim()))
+        : product.image
+          ? [product.image]
+          : [];
+    setEditingMediaProductId(product.id);
+    setEditingGallery(initialGallery);
+    setEditingGalleryUrlInput('');
+    setEditingVideoUrl(product.videoUrl || '');
+    setProductPhotosProgress(null);
+    setProductVideoProgress(null);
+  };
+
+  const handleExistingProductPhotosUpload = async (
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !token) return;
+    const selected = Array.from(files).slice(0, 12);
+    setIsUploadingProductPhotos(true);
+    setProductPhotosProgress(5);
+    try {
+      const addedImages: string[] = [];
+      let assignedVideo = '';
+      for (let i = 0; i < selected.length; i += 1) {
+        const file = selected[i];
+        const uploaded = await uploadAdminMediaFile(file, token, {
+          optimizeImageFallback: true,
+          onProgress: (filePct) => {
+            const overall = Math.round(
+              ((i + filePct / 100) / selected.length) * 100
+            );
+            setProductPhotosProgress(overall);
+          },
+        });
+        if (uploaded.mediaType === 'video') {
+          assignedVideo = uploaded.url;
+        } else {
+          addedImages.push(uploaded.url);
+        }
+      }
+      if (addedImages.length > 0) {
+        setEditingGallery((prev) => Array.from(new Set([...prev, ...addedImages])));
+      }
+      if (assignedVideo) {
+        setEditingVideoUrl(assignedVideo);
+      }
+      notifySaved(
+        assignedVideo && addedImages.length === 0
+          ? 'Vidéo produit importée ! Cliquez sur "Enregistrer les médias" pour valider.'
+          : `${addedImages.length} photo(s) ajoutée(s). Cliquez sur "Enregistrer les médias" pour sauvegarder dans Supabase.`
+      );
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de l’envoi des médias produit.'
+      );
+    } finally {
+      setIsUploadingProductPhotos(false);
+      window.setTimeout(() => setProductPhotosProgress(null), 900);
+      e.target.value = '';
+    }
+  };
+
+  const handleExistingProductVideoUpload = async (
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setIsUploadingProductVideo(true);
+    setProductVideoProgress(5);
+    try {
+      const uploaded = await uploadAdminMediaFile(file, token, {
+        optimizeImageFallback: false,
+        onProgress: (pct) => setProductVideoProgress(pct),
+      });
+      setEditingVideoUrl(uploaded.url);
+      notifySaved(
+        uploaded.provider === 'cloudinary'
+          ? 'Vidéo produit uploadée sur Cloudinary ! Cliquez sur "Enregistrer les médias".'
+          : 'Vidéo produit hébergée ! Cliquez sur "Enregistrer les médias".'
+      );
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de l’upload de la vidéo produit.'
+      );
+    } finally {
+      setIsUploadingProductVideo(false);
+      window.setTimeout(() => setProductVideoProgress(null), 900);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveProductMedia = async () => {
+    if (!token || !editingMediaProductId) return;
+    const cleanGallery = editingGallery
+      .map((u) => u.trim())
+      .filter(Boolean);
+    const primaryImage =
+      cleanGallery[0] ||
+      products.find((p) => p.id === editingMediaProductId)?.image ||
+      '/placeholder-bike.jpg';
+    const normalizedGallery =
+      cleanGallery.length > 0 ? cleanGallery : [primaryImage];
+    const normalizedVideo = editingVideoUrl.trim();
+
+    setIsSavingProductMedia(true);
+    try {
+      if (token !== 'local-admin-session') {
+        const res = await fetch(
+          `/api/admin/products/${encodeURIComponent(editingMediaProductId)}`,
+          {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              image: primaryImage,
+              gallery: normalizedGallery,
+              videoUrl: normalizedVideo || null,
+            }),
+          }
+        );
+        const parsed = await safeParseJson<{
+          product: Product;
+          products: Product[];
+        }>(res);
+        if (parsed.ok && parsed.data?.products && parsed.data?.product) {
+          setProducts(parsed.data.products);
+          onProductsUpdated(parsed.data.products);
+          saveLocalProductsSnapshot(parsed.data.products);
+          await syncProductToSupabase(parsed.data.product);
+          setEditingMediaProductId(null);
+          notifySaved(
+            'Photos et vidéo produit enregistrées et synchronisées dans Supabase !'
+          );
+          return;
+        }
+      }
+
+      const updatedLocal = products.map((p) =>
+        p.id === editingMediaProductId
+          ? {
+              ...p,
+              image: primaryImage,
+              gallery: normalizedGallery,
+              videoUrl: normalizedVideo || undefined,
+            }
+          : p
+      );
+      setProducts(updatedLocal);
+      onProductsUpdated(updatedLocal);
+      saveLocalProductsSnapshot(updatedLocal);
+      const updatedItem = updatedLocal.find((p) => p.id === editingMediaProductId);
+      if (updatedItem) {
+        await syncProductToSupabase(updatedItem);
+      }
+      setEditingMediaProductId(null);
+      notifySaved('Médias produit mis à jour et synchronisés dans Supabase !');
+    } catch {
+      notifyError('Erreur lors de la sauvegarde des médias produit.');
+    } finally {
+      setIsSavingProductMedia(false);
+    }
   };
 
   const handleDeleteProduct = async (product: Product) => {
@@ -2014,12 +2290,12 @@ export function AdminPage({
                           )}
                           <span>
                             {isUploadingLogo
-                              ? 'Hébergement du logo...'
-                              : 'Importer & héberger un logo'}
+                              ? 'Envoi du logo...'
+                              : 'Importer un logo (PC / Mobile)'}
                           </span>
                           <input
                             type="file"
-                            accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+                            accept="image/*,video/*"
                             disabled={isUploadingLogo}
                             onChange={handleLogoUpload}
                             className="sr-only"
@@ -2040,6 +2316,10 @@ export function AdminPage({
                           </button>
                         )}
                       </div>
+                      <MediaUploadProgress
+                        percent={logoUploadProgress}
+                        label="Envoi & optimisation du logo..."
+                      />
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
@@ -2366,12 +2646,12 @@ export function AdminPage({
                           )}
                           <span>
                             {isUploadingHeroSlide
-                              ? 'Hébergement en cours...'
-                              : 'Importer & héberger une ou plusieurs photos'}
+                              ? 'Envoi des bannières...'
+                              : 'Importer des bannières (PC / Mobile)'}
                           </span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/*,video/*"
                             multiple
                             disabled={isUploadingHeroSlide}
                             onChange={handleHeroSlideUpload}
@@ -2411,6 +2691,11 @@ export function AdminPage({
                           />
                         </div>
                       </div>
+
+                      <MediaUploadProgress
+                        percent={heroSlideUploadProgress}
+                        label="Envoi des bannières vers Cloudinary..."
+                      />
 
                       {/* Add slide by URL */}
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -2523,6 +2808,21 @@ export function AdminPage({
                                 />
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
+                                <label
+                                  title="Remplacer cette bannière depuis votre appareil"
+                                  className="p-1.5 rounded border border-emerald-200 bg-emerald-50 text-[#059669] hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <input
+                                    type="file"
+                                    accept="image/*,video/*"
+                                    disabled={isUploadingHeroSlide}
+                                    onChange={(e) =>
+                                      void handleReplaceSingleSlideUpload(idx, e)
+                                    }
+                                    className="sr-only"
+                                  />
+                                </label>
                                 <button
                                   type="button"
                                   disabled={idx === 0}
@@ -2633,12 +2933,12 @@ export function AdminPage({
                           )}
                           <span>
                             {isUploadingHeroVideo
-                              ? 'Hébergement vidéo...'
-                              : 'Importer & héberger une vidéo (MP4 / WebM · max 50 Mo)'}
+                              ? 'Envoi de la vidéo...'
+                              : 'Importer une vidéo (PC / Téléphone · max 100 Mo)'}
                           </span>
                           <input
                             type="file"
-                            accept="video/mp4,video/webm,video/ogg,video/quicktime"
+                            accept="image/*,video/*"
                             disabled={isUploadingHeroVideo}
                             onChange={handleHeroVideoUpload}
                             className="sr-only"
@@ -2654,7 +2954,7 @@ export function AdminPage({
                           <span>Image de couverture (poster)</span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/*,video/*"
                             disabled={isUploadingHeroPoster}
                             onChange={handleHeroPosterUpload}
                             className="sr-only"
@@ -2662,10 +2962,19 @@ export function AdminPage({
                         </label>
                       </div>
 
+                      <MediaUploadProgress
+                        percent={heroVideoUploadProgress}
+                        label="Envoi de la vidéo d’accueil..."
+                      />
+                      <MediaUploadProgress
+                        percent={heroPosterUploadProgress}
+                        label="Envoi de l’image de couverture..."
+                      />
+
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            URL vidéo MP4 (/uploads/...) ou lien YouTube gratuit (https://youtube.com/...)
+                            URL Cloudinary générée ou lien YouTube manuel (optionnel)
                           </label>
                           <input
                             type="text"
@@ -2682,7 +2991,7 @@ export function AdminPage({
                                 },
                               }))
                             }
-                            placeholder="/uploads/showroom.mp4 ou https://www.youtube.com/watch?v=..."
+                            placeholder="https://res.cloudinary.com/... ou https://www.youtube.com/watch?v=..."
                             className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                           />
                         </div>
@@ -2710,19 +3019,50 @@ export function AdminPage({
                         </div>
                       </div>
 
-                      {settingsDraft.branding.heroMedia.videoUrl.trim() && (
-                        <div className="rounded-lg overflow-hidden border border-slate-300 bg-black max-w-md">
-                          <video
-                            src={settingsDraft.branding.heroMedia.videoUrl}
-                            poster={settingsDraft.branding.heroMedia.videoPosterUrl}
-                            muted
-                            loop
-                            controls
-                            playsInline
-                            className="w-full max-h-56 object-cover"
-                          />
-                        </div>
-                      )}
+                      <div className="flex flex-wrap items-start gap-4">
+                        {(() => {
+                          const parsedHeroVideo = parseSafeVideoSource(
+                            settingsDraft.branding.heroMedia.videoUrl
+                          );
+                          if (!parsedHeroVideo) return null;
+                          return parsedHeroVideo.kind === 'youtube' ? (
+                            <div className="rounded-lg overflow-hidden border border-slate-300 bg-black w-full max-w-md aspect-video">
+                              <iframe
+                                src={parsedHeroVideo.src}
+                                title="Aperçu vidéo d’accueil YouTube"
+                                className="w-full h-full border-0"
+                                allow="autoplay; encrypted-media; picture-in-picture"
+                                allowFullScreen
+                              />
+                            </div>
+                          ) : (
+                            <div className="rounded-lg overflow-hidden border border-slate-300 bg-black w-full max-w-md">
+                              <video
+                                src={parsedHeroVideo.src}
+                                poster={settingsDraft.branding.heroMedia.videoPosterUrl}
+                                muted
+                                loop
+                                controls
+                                playsInline
+                                className="w-full max-h-56 object-cover"
+                              />
+                            </div>
+                          );
+                        })()}
+
+                        {(settingsDraft.branding.heroMedia.videoPosterUrl || '').trim() && (
+                          <div className="space-y-1">
+                            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                              Aperçu miniature poster
+                            </span>
+                            <img
+                              src={settingsDraft.branding.heroMedia.videoPosterUrl}
+                              alt="Miniature vidéo d’accueil"
+                              className="w-36 h-24 object-cover rounded-lg border border-slate-300 bg-white"
+                            />
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -2893,6 +3233,7 @@ export function AdminPage({
                 setSettingsDraft={setSettingsDraft}
                 isSavingSettings={isSavingSettings}
                 isUploadingLogo={isUploadingLogo}
+                logoUploadProgress={logoUploadProgress}
                 onLogoUpload={handleLogoUpload}
                 onSaveSettings={handleSaveSettings}
                 onNotify={notifySaved}
@@ -4225,6 +4566,22 @@ export function AdminPage({
                                         </button>
                                         <button
                                           type="button"
+                                          title="Modifier photos et vidéo du produit"
+                                          onClick={() =>
+                                            openProductMediaEditor(product)
+                                          }
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#059669] text-xs font-semibold cursor-pointer"
+                                        >
+                                          <ImagePlus className="w-3.5 h-3.5" />
+                                          <span>
+                                            Médias (
+                                            {product.gallery?.length || 1}
+                                            {product.videoUrl ? ' + Vidéo' : ''}
+                                            )
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
                                           title="Dupliquer ce modèle"
                                           onClick={() =>
                                             handleDuplicateProduct(product)
@@ -4257,6 +4614,274 @@ export function AdminPage({
                           </tbody>
                         </table>
                       </div>
+
+                      {/* Product Media Editor Modal (Photos & Video Upload + YouTube fallback) */}
+                      {editingMediaProductId && (() => {
+                        const targetProduct = products.find(
+                          (p) => p.id === editingMediaProductId
+                        );
+                        if (!targetProduct) return null;
+                        const parsedProductVideo =
+                          parseSafeVideoSource(editingVideoUrl);
+                        return (
+                          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+                            <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-3xl p-5 sm:p-6 space-y-5 my-6">
+                              <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                                <div>
+                                  <h3 className="text-base font-bold text-[#1E293B]">
+                                    Médias produit : {targetProduct.name.fr}
+                                  </h3>
+                                  <p className="text-xs text-slate-500 font-mono">
+                                    SKU : {targetProduct.sku} · Upload direct
+                                    PC / Mobile &amp; optimisation WebP/AVIF
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMediaProductId(null)}
+                                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </div>
+
+                              {/* Product Photos Section */}
+                              <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-[#1E293B]">
+                                    Photos du produit ({editingGallery.length})
+                                  </span>
+                                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1E293B] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                                    {isUploadingProductPhotos ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
+                                    ) : (
+                                      <Upload className="w-3.5 h-3.5 text-[#10B981]" />
+                                    )}
+                                    <span>
+                                      {isUploadingProductPhotos
+                                        ? 'Envoi en cours...'
+                                        : 'Importer des photos (PC / Mobile)'}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept="image/*,video/*"
+                                      multiple
+                                      disabled={isUploadingProductPhotos}
+                                      onChange={handleExistingProductPhotosUpload}
+                                      className="sr-only"
+                                    />
+                                  </label>
+                                </div>
+
+                                <MediaUploadProgress
+                                  percent={productPhotosProgress}
+                                  label="Envoi & optimisation des photos..."
+                                />
+
+                                <div className="flex gap-2">
+                                  <input
+                                    type="url"
+                                    value={editingGalleryUrlInput}
+                                    onChange={(e) =>
+                                      setEditingGalleryUrlInput(e.target.value)
+                                    }
+                                    placeholder="Ou coller une URL image (https://...)"
+                                    className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const trimmed =
+                                        editingGalleryUrlInput.trim();
+                                      if (!trimmed) return;
+                                      setEditingGallery((prev) =>
+                                        Array.from(new Set([...prev, trimmed]))
+                                      );
+                                      setEditingGalleryUrlInput('');
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-[#1E293B] cursor-pointer"
+                                  >
+                                    + Ajouter URL
+                                  </button>
+                                </div>
+
+                                {editingGallery.length > 0 && (
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                                    {editingGallery.map((url, idx) => (
+                                      <div
+                                        key={`${url}-${idx}`}
+                                        className={`relative rounded-xl overflow-hidden border bg-white ${
+                                          idx === 0
+                                            ? 'border-[#059669] ring-2 ring-[#059669]/25'
+                                            : 'border-slate-200'
+                                        }`}
+                                      >
+                                        <img
+                                          src={url}
+                                          alt={`Photo ${idx + 1}`}
+                                          className="w-full h-24 object-cover bg-slate-100"
+                                        />
+                                        <div className="p-1.5 flex items-center justify-between gap-1 bg-white border-t border-slate-100">
+                                          {idx === 0 ? (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#059669]">
+                                              <Star className="w-3 h-3 fill-current" />
+                                              Principale
+                                            </span>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setEditingGallery((prev) => [
+                                                  url,
+                                                  ...prev.filter(
+                                                    (_, i) => i !== idx
+                                                  ),
+                                                ])
+                                              }
+                                              className="text-[10px] font-semibold text-slate-600 hover:text-[#059669] cursor-pointer"
+                                            >
+                                              Mettre en 1ère
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            disabled={editingGallery.length <= 1}
+                                            onClick={() =>
+                                              setEditingGallery((prev) =>
+                                                prev.filter((_, i) => i !== idx)
+                                              )
+                                            }
+                                            className="p-1 text-rose-600 hover:bg-rose-50 rounded disabled:opacity-30 cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Product Video Section */}
+                              <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-[#1E293B] inline-flex items-center gap-1.5">
+                                    <Video className="w-3.5 h-3.5 text-[#059669]" />
+                                    Vidéo du produit (optionnelle)
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1E293B] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                                      {isUploadingProductVideo ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
+                                      ) : (
+                                        <Upload className="w-3.5 h-3.5 text-[#10B981]" />
+                                      )}
+                                      <span>
+                                        {isUploadingProductVideo
+                                          ? 'Envoi vidéo...'
+                                          : 'Importer une vidéo (PC / Mobile)'}
+                                      </span>
+                                      <input
+                                        type="file"
+                                        accept="image/*,video/*"
+                                        disabled={isUploadingProductVideo}
+                                        onChange={
+                                          handleExistingProductVideoUpload
+                                        }
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                    {editingVideoUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingVideoUrl('')}
+                                        className="px-2.5 py-2 rounded-lg border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                                      >
+                                        Retirer
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <MediaUploadProgress
+                                  percent={productVideoProgress}
+                                  label="Envoi de la vidéo produit..."
+                                />
+
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Ou coller manuellement un lien YouTube (champ
+                                    secondaire)
+                                  </label>
+                                  <input
+                                    type="url"
+                                    value={editingVideoUrl}
+                                    onChange={(e) =>
+                                      setEditingVideoUrl(e.target.value)
+                                    }
+                                    placeholder="https://www.youtube.com/watch?v=... ou URL Cloudinary MP4"
+                                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                                  />
+                                </div>
+
+                                {parsedProductVideo && (
+                                  <div className="rounded-lg overflow-hidden border border-slate-300 bg-black max-w-md">
+                                    {parsedProductVideo.kind === 'youtube' ? (
+                                      <div className="aspect-video w-full">
+                                        <iframe
+                                          src={parsedProductVideo.src}
+                                          title="Aperçu vidéo produit YouTube"
+                                          className="w-full h-full border-0"
+                                          allow="autoplay; encrypted-media; picture-in-picture"
+                                          allowFullScreen
+                                        />
+                                      </div>
+                                    ) : (
+                                      <video
+                                        src={parsedProductVideo.src}
+                                        controls
+                                        muted
+                                        playsInline
+                                        className="w-full max-h-48 object-cover"
+                                      />
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMediaProductId(null)}
+                                  className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                                >
+                                  Annuler
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    isSavingProductMedia ||
+                                    isUploadingProductPhotos ||
+                                    isUploadingProductVideo
+                                  }
+                                  onClick={() => void handleSaveProductMedia()}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {isSavingProductMedia ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Save className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>
+                                    Enregistrer les médias (Supabase &amp;
+                                    Boutique)
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 

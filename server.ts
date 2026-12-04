@@ -1900,6 +1900,8 @@ export async function createApp(): Promise<express.Express> {
         nameFr,
         category,
         image,
+        gallery,
+        videoUrl,
         sku,
         supplierId,
         supplierContactUrl,
@@ -1913,6 +1915,8 @@ export async function createApp(): Promise<express.Express> {
         nameFr?: string;
         category?: ProductCategory;
         image?: string;
+        gallery?: string[];
+        videoUrl?: string | null;
         sku?: string;
         supplierId?: string;
         supplierContactUrl?: string;
@@ -1954,6 +1958,19 @@ export async function createApp(): Promise<express.Express> {
       }
       if (typeof image === 'string' && image.trim()) {
         product.image = image.trim();
+      }
+      if (Array.isArray(gallery)) {
+        const cleanedGallery = gallery
+          .map((u) => String(u || '').trim())
+          .filter(Boolean);
+        if (cleanedGallery.length > 0) {
+          product.gallery = cleanedGallery;
+          if (!image) product.image = cleanedGallery[0];
+        }
+      }
+      if (videoUrl !== undefined) {
+        const trimmedVideo = typeof videoUrl === 'string' ? videoUrl.trim() : '';
+        product.videoUrl = trimmedVideo || undefined;
       }
       if (typeof sku === 'string' && sku.trim()) {
         product.sku = sku.trim();

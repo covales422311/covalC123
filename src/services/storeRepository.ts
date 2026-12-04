@@ -208,6 +208,29 @@ export async function syncProductToSupabase(product: Product): Promise<void> {
   if (!supabase) return;
   try {
     await supabase.from('products').upsert(mapProductToSupabaseRow(product));
+    const extendedPatch: Record<string, unknown> = {};
+    if (product.ean) extendedPatch.ean = product.ean;
+    if (product.brand) extendedPatch.brand = product.brand;
+    if (product.subCategory) extendedPatch.sub_category = product.subCategory;
+    if (typeof product.priceHtEur === 'number') {
+      extendedPatch.price_ht_eur = product.priceHtEur;
+    }
+    if (typeof product.vatRatePercent === 'number') {
+      extendedPatch.vat_rate_percent = product.vatRatePercent;
+    }
+    if (product.dimensions) extendedPatch.dimensions = product.dimensions;
+    if (product.videoUrl !== undefined) {
+      extendedPatch.video_url = product.videoUrl || null;
+    }
+    if (typeof product.isDropship === 'boolean') {
+      extendedPatch.is_dropship = product.isDropship;
+    }
+    if (Object.keys(extendedPatch).length > 0) {
+      await supabase
+        .from('products')
+        .update(extendedPatch)
+        .eq('id', product.id);
+    }
   } catch {
     // Keep resilient when offline
   }
@@ -426,14 +449,31 @@ export async function fetchCatalogProducts(): Promise<Product[]> {
           data.map((row: Record<string, unknown>) => ({
             id: String(row.id),
             sku: String(row.sku),
+            ean: row.ean ? String(row.ean) : undefined,
+            brand: row.brand ? String(row.brand) : undefined,
             category: row.category as Product['category'],
+            subCategory: row.sub_category ? String(row.sub_category) : undefined,
             name: row.name as Product['name'],
             subtitle: row.subtitle as Product['subtitle'],
             description: row.description as Product['description'],
             priceEur: Number(row.price_eur),
+            priceHtEur:
+              typeof row.price_ht_eur === 'number'
+                ? Number(row.price_ht_eur)
+                : undefined,
+            vatRatePercent:
+              typeof row.vat_rate_percent === 'number'
+                ? Number(row.vat_rate_percent)
+                : undefined,
             weightKg: Number(row.weight_kg),
+            dimensions: row.dimensions ? String(row.dimensions) : undefined,
             image: String(row.image),
             gallery: (row.gallery as string[]) || [String(row.image)],
+            videoUrl: row.video_url ? String(row.video_url) : undefined,
+            isDropship:
+              typeof row.is_dropship === 'boolean'
+                ? Boolean(row.is_dropship)
+                : undefined,
             inStock: Boolean(row.in_stock),
             stockCount: Number(row.stock_count),
             rating: Number(row.rating),

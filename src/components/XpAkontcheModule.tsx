@@ -14,6 +14,7 @@ import {
   Download,
   FileSpreadsheet,
   Tags,
+  Film,
 } from 'lucide-react';
 import type {
   Product,
@@ -36,6 +37,8 @@ import {
   parseCsvTable,
   type CsvColumnMapping,
 } from '../utils/csvCatalogImport';
+import { parseSafeVideoSource } from '../utils/videoUrl';
+import { MediaUploadProgress } from './admin/MediaUploadProgress';
 
 interface XpAkontcheModuleProps {
   token: string;
@@ -104,11 +107,12 @@ export function XpAkontcheModule({
   );
   const [compatibiliteTagsRaw, setCompatibiliteTagsRaw] = useState<string>('');
 
-  // Multi-photo gallery
+  // Multi-photo gallery & video
   const [photos, setPhotos] = useState<string[]>([
     imagePresets[0]?.url || DEFAULT_IMAGE,
   ]);
   const [urlInput, setUrlInput] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
 
   // Enriched specs & highlights
   const [rangeText, setRangeText] = useState('120 km');
@@ -131,6 +135,9 @@ export function XpAkontcheModule({
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+  const [photoUploadProgress, setPhotoUploadProgress] = useState<number | null>(null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -149,35 +156,86 @@ export function XpAkontcheModule({
     setAiError(null);
     setAiStatus(null);
     setIsUploadingPhotos(true);
+    setPhotoUploadProgress(0);
     try {
       const uploadedUrls: string[] = [];
       let hostedCount = 0;
-      for (const file of Array.from(files).slice(0, 6)) {
+      let cloudinaryCount = 0;
+      const list = Array.from(files).slice(0, 7);
+      for (let i = 0; i < list.length; i++) {
+        const file = list[i];
         const res = await uploadAdminMediaFile(file, token, {
           optimizeImageFallback: true,
+          onProgress: (pct) => {
+            const overall = Math.round(((i + pct / 100) / list.length) * 100);
+            setPhotoUploadProgress(overall);
+          },
         });
-        uploadedUrls.push(res.url);
+        if (res.mediaType === 'video') {
+          setVideoUrl(res.url);
+        } else {
+          uploadedUrls.push(res.url);
+        }
         if (res.hosted) hostedCount += 1;
+        if (res.provider === 'cloudinary') cloudinaryCount += 1;
       }
-      setPhotos((prev) => {
-        const cleaned = prev.filter((p) => p.trim().length > 0);
-        const wasOnlyDefault =
-          cleaned.length === 1 && cleaned[0] === imagePresets[0]?.url;
-        return wasOnlyDefault ? uploadedUrls : [...uploadedUrls, ...cleaned];
-      });
-      if (hostedCount > 0) {
+      if (uploadedUrls.length > 0) {
+        setPhotos((prev) => {
+          const cleaned = prev.filter((p) => p.trim().length > 0);
+          const wasOnlyDefault =
+            cleaned.length === 1 && cleaned[0] === imagePresets[0]?.url;
+          return wasOnlyDefault ? uploadedUrls : [...uploadedUrls, ...cleaned];
+        });
+      }
+      if (cloudinaryCount > 0) {
         setAiStatus(
-          `${hostedCount} photo(s) hébergée(s) automatiquement sur le serveur (/uploads).`
+          `${cloudinaryCount} média(s) envoyé(s) sur Cloudinary (f_auto,q_auto WebP/AVIF).`
+        );
+      } else if (hostedCount > 0) {
+        setAiStatus(
+          `${hostedCount} média(s) hébergé(s) automatiquement (/uploads).`
         );
       }
     } catch (err) {
       setAiError(
         err instanceof Error
           ? err.message
-          : 'Erreur lors du chargement des photos.'
+          : 'Erreur lors du chargement des médias.'
       );
     } finally {
       setIsUploadingPhotos(false);
+      window.setTimeout(() => setPhotoUploadProgress(null), 900);
+      e.target.value = '';
+    }
+  };
+
+  const handleProductVideoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAiError(null);
+    setAiStatus(null);
+    setIsUploadingVideo(true);
+    setVideoUploadProgress(0);
+    try {
+      const res = await uploadAdminMediaFile(file, token, {
+        optimizeImageFallback: false,
+        onProgress: (pct) => setVideoUploadProgress(pct),
+      });
+      setVideoUrl(res.url);
+      setAiStatus(
+        res.provider === 'cloudinary'
+          ? 'Vidéo produit importée sur Cloudinary ! Aperçu prêt ci-dessous.'
+          : 'Vidéo produit hébergée (/uploads) ! Aperçu prêt ci-dessous.'
+      );
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors du téléversement de la vidéo.'
+      );
+    } finally {
+      setIsUploadingVideo(false);
+      window.setTimeout(() => setVideoUploadProgress(null), 900);
       e.target.value = '';
     }
   };
@@ -624,6 +682,7 @@ export function XpAkontcheModule({
       weightKg: weightNum,
       image: mainImg,
       gallery: gallery.length > 0 ? gallery : [mainImg],
+      videoUrl: videoUrl.trim() || undefined,
       inStock: stockNum > 0,
       stockCount: stockNum,
       rating: 4.9,
@@ -1090,7 +1149,7 @@ export function XpAkontcheModule({
                 </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   multiple
                   disabled={isUploadingPhotos}
                   onChange={handlePhotoFilesUpload}
@@ -1098,6 +1157,11 @@ export function XpAkontcheModule({
                 />
               </label>
             </div>
+
+            <MediaUploadProgress
+              percent={photoUploadProgress}
+              label="Envoi des médias produit vers Cloudinary..."
+            />
 
             {/* Add URL or pick preset */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -1197,6 +1261,85 @@ export function XpAkontcheModule({
                 ))}
               </div>
             )}
+
+            {/* Product Video Upload (Cloudinary) + Secondary YouTube Link */}
+            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#1E293B] flex items-center gap-1.5">
+                  <Film className="w-4 h-4 text-[#059669]" />
+                  <span>Vidéo de démonstration produit (Cloudinary ou YouTube)</span>
+                </div>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                  {isUploadingVideo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5 text-[#10B981]" />
+                  )}
+                  <span>
+                    {isUploadingVideo
+                      ? 'Envoi vidéo...'
+                      : 'Importer une vidéo (PC / Téléphone)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    disabled={isUploadingVideo}
+                    onChange={handleProductVideoUpload}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              <MediaUploadProgress
+                percent={videoUploadProgress}
+                label="Envoi de la vidéo produit..."
+              />
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={videoUrl}
+                  onChange={(e) => setVideoUrl(e.target.value)}
+                  placeholder="Ou coller manuellement un lien YouTube (https://www.youtube.com/watch?v=...) ou URL vidéo"
+                  className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                />
+                {videoUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setVideoUrl('')}
+                    className="px-3 py-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                  >
+                    Retirer
+                  </button>
+                )}
+              </div>
+
+              {(() => {
+                const parsedVid = parseSafeVideoSource(videoUrl);
+                if (!parsedVid) return null;
+                return (
+                  <div className="rounded-lg overflow-hidden border border-slate-300 bg-black max-w-sm">
+                    {parsedVid.kind === 'youtube' ? (
+                      <iframe
+                        src={parsedVid.src}
+                        title="Aperçu vidéo produit"
+                        className="w-full aspect-video border-0"
+                        allow="autoplay; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                      />
+                    ) : (
+                      <video
+                        src={parsedVid.src}
+                        controls
+                        muted
+                        playsInline
+                        className="w-full max-h-48 object-cover"
+                      />
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
 
             {/* Smart AI Trigger Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">

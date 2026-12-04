@@ -21,6 +21,7 @@ import type { OrderRecord, StoreSettings } from '../../types/store';
 import { THEME_PRESETS, GOOGLE_FONTS_OPTIONS } from '../../utils/theme';
 import { uploadAdminMediaFile } from '../../services/mediaUploadService';
 import { downloadFrenchInvoicePdf } from '../../utils/invoicePdf';
+import { MediaUploadProgress } from './MediaUploadProgress';
 
 interface CustomizationStudioPanelProps {
   token: string;
@@ -28,6 +29,7 @@ interface CustomizationStudioPanelProps {
   setSettingsDraft: Dispatch<SetStateAction<StoreSettings>>;
   isSavingSettings: boolean;
   isUploadingLogo: boolean;
+  logoUploadProgress?: number | null;
   onLogoUpload: (e: ChangeEvent<HTMLInputElement>) => void;
   onSaveSettings: (e: FormEvent) => Promise<void> | void;
   onNotify: (msg: string) => void;
@@ -81,12 +83,14 @@ export function CustomizationStudioPanel({
   setSettingsDraft,
   isSavingSettings,
   isUploadingLogo,
+  logoUploadProgress = null,
   onLogoUpload,
   onSaveSettings,
   onNotify,
   onError,
 }: CustomizationStudioPanelProps) {
   const [isUploadingInvoiceBg, setIsUploadingInvoiceBg] = useState(false);
+  const [invoiceBgProgress, setInvoiceBgProgress] = useState<number | null>(null);
 
   const tpl = settingsDraft.invoiceTemplate || {
     showLogo: true,
@@ -111,13 +115,17 @@ export function CustomizationStudioPanel({
     const file = e.target.files?.[0];
     if (!file || !token) return;
     setIsUploadingInvoiceBg(true);
+    setInvoiceBgProgress(0);
     try {
       const uploaded = await uploadAdminMediaFile(file, token, {
         optimizeImageFallback: true,
+        onProgress: (pct) => setInvoiceBgProgress(pct),
       });
       updateTemplate({ backgroundImageUrl: uploaded.url });
       onNotify(
-        'Image de fond facture importée ! Cliquez sur "Enregistrer le Studio" pour publier.'
+        uploaded.provider === 'cloudinary'
+          ? 'Image de fond importée sur Cloudinary (WebP/AVIF auto) ! Cliquez sur "Enregistrer le Studio".'
+          : 'Image de fond facture importée ! Cliquez sur "Enregistrer le Studio" pour publier.'
       );
     } catch (err) {
       onError(
@@ -127,6 +135,7 @@ export function CustomizationStudioPanel({
       );
     } finally {
       setIsUploadingInvoiceBg(false);
+      window.setTimeout(() => setInvoiceBgProgress(null), 900);
       e.target.value = '';
     }
   };
@@ -186,7 +195,7 @@ export function CustomizationStudioPanel({
                 </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   disabled={isUploadingLogo}
                   onChange={onLogoUpload}
                   className="sr-only"
@@ -208,6 +217,11 @@ export function CustomizationStudioPanel({
                 </button>
               )}
             </div>
+
+            <MediaUploadProgress
+              percent={logoUploadProgress}
+              label="Envoi du logo..."
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -692,7 +706,7 @@ export function CustomizationStudioPanel({
                   <span>Importer</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/*,video/*"
                     disabled={isUploadingInvoiceBg}
                     onChange={handleInvoiceBgUpload}
                     className="sr-only"
@@ -708,6 +722,10 @@ export function CustomizationStudioPanel({
                   </button>
                 )}
               </div>
+              <MediaUploadProgress
+                percent={invoiceBgProgress}
+                label="Envoi de l’arrière-plan facture..."
+              />
             </div>
           </div>
 
