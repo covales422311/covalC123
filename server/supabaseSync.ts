@@ -214,10 +214,10 @@ export async function pullSupabaseOrdersIntoMemory(
   }
 }
 
-export async function pushOrderToSupabase(order: OrderRecord): Promise<void> {
-  if (!publicClient) return;
+export async function pushOrderToSupabase(order: OrderRecord): Promise<boolean> {
+  if (!publicClient) return false;
   try {
-    await publicClient.from('orders').upsert({
+    const { error } = await publicClient.from('orders').upsert({
       order_number: order.orderNumber,
       transaction_id: order.transactionId,
       created_at: order.createdAt,
@@ -237,8 +237,32 @@ export async function pushOrderToSupabase(order: OrderRecord): Promise<void> {
       balance_on_delivery_eur: order.balanceOnDeliveryEur,
       customer: order.customer,
     });
+
+    if (!error && Array.isArray(order.items) && order.items.length > 0) {
+      const { data: existingItems } = await publicClient
+        .from('order_items')
+        .select('id')
+        .eq('order_number', order.orderNumber)
+        .limit(1);
+      if (!existingItems || existingItems.length === 0) {
+        await publicClient.from('order_items').insert(
+          order.items.map((item) => ({
+            order_number: order.orderNumber,
+            sku: item.sku,
+            name: item.name,
+            variant_label: item.variantLabel,
+            quantity: item.quantity,
+            unit_price_ttc_eur: item.unitPriceTtcEur,
+            is_reservation: item.isReservation,
+            supplier_id: item.supplierId ?? null,
+          }))
+        );
+      }
+    }
+
+    return !error;
   } catch {
-    // Non-blocking
+    return false;
   }
 }
 
@@ -388,9 +412,17 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
     }
     if (product.dimensions) extendedPatch.dimensions = product.dimensions;
     if (product.videoUrl) extendedPatch.video_url = product.videoUrl;
-    if (typeof product.isDropship === 'boolean') {
-      extendedPatch.is_dropship = product.isDropship;
-    }
+    const resolvedMode =
+      product.modeExpedition === 'dropshipping' || product.isDropship
+        ? 'dropshipping'
+        : 'stock_propre';
+    extendedPatch.is_dropship = resolvedMode === 'dropshipping';
+    extendedPatch.mode_expedition = resolvedMode;
+    extendedPatch.email_fabricant =
+      resolvedMode === 'dropshipping' && product.emailFabricant?.trim()
+        ? product.emailFabricant.trim()
+        : null;
+
     if (Object.keys(extendedPatch).length > 0) {
       await publicClient
         .from('products')

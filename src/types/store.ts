@@ -66,6 +66,8 @@ export interface Product {
   gallery?: string[];
   videoUrl?: string;
   isDropship?: boolean;
+  modeExpedition?: ExpeditionMode;
+  emailFabricant?: string;
   inStock: boolean;
   stockCount: number;
   reserveStockCount?: number;
@@ -115,8 +117,11 @@ export interface SupplierPartner {
   active: boolean;
 }
 
+export type ExpeditionMode = 'stock_propre' | 'dropshipping';
+
 export interface EmailJsConfig {
   enabled: boolean;
+  zohoReplyToEmail?: string;
   serviceId: string;
   publicKey: string;
   customerTemplateId: string;
@@ -126,7 +131,7 @@ export interface EmailJsConfig {
 export interface EmailDispatchLog {
   id: string;
   orderNumber: string;
-  recipientType: 'customer' | 'supplier';
+  recipientType: 'customer' | 'supplier' | 'contact';
   recipientEmail: string;
   recipientName: string;
   subject: string;
@@ -163,6 +168,8 @@ export interface OrderLineItem {
   unitPriceTtcEur: number;
   isReservation: boolean;
   supplierId?: string;
+  modeExpedition?: ExpeditionMode;
+  emailFabricant?: string;
 }
 
 export interface ShippingBreakdown {

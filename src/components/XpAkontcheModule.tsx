@@ -17,6 +17,7 @@ import {
   Film,
 } from 'lucide-react';
 import type {
+  ExpeditionMode,
   Product,
   ProductCategory,
   ProductSpec,
@@ -106,6 +107,9 @@ export function XpAkontcheModule({
   const [supplierId, setSupplierId] = useState<string>(
     suppliers[0]?.id || 'sup-lyon-vae'
   );
+  const [modeExpedition, setModeExpedition] =
+    useState<ExpeditionMode>('stock_propre');
+  const [emailFabricant, setEmailFabricant] = useState<string>('');
   const [compatibiliteTagsRaw, setCompatibiliteTagsRaw] = useState<string>('');
 
   // Multi-photo gallery & video
@@ -785,6 +789,12 @@ export function XpAkontcheModule({
             ],
       reviews: [],
       supplierId,
+      modeExpedition,
+      isDropship: modeExpedition === 'dropshipping',
+      emailFabricant:
+        modeExpedition === 'dropshipping' && emailFabricant.trim()
+          ? emailFabricant.trim()
+          : undefined,
       compatibiliteTags: parsedTags.length > 0 ? parsedTags : undefined,
     };
 
@@ -1499,6 +1509,43 @@ export function XpAkontcheModule({
                   ))}
                 </select>
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mode d&apos;expédition *
+                </label>
+                <select
+                  value={modeExpedition}
+                  onChange={(e) => {
+                    const next = e.target.value as ExpeditionMode;
+                    setModeExpedition(next);
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white font-semibold text-[#1E293B]"
+                >
+                  <option value="stock_propre">
+                    stock_propre (Stock propre entrepôt)
+                  </option>
+                  <option value="dropshipping">
+                    dropshipping (Expédition fabricant)
+                  </option>
+                </select>
+              </div>
+
+              {modeExpedition === 'dropshipping' && (
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    E-mail du fabricant (Dropshipping) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={emailFabricant}
+                    onChange={(e) => setEmailFabricant(e.target.value)}
+                    placeholder="expedition@fabricant-partenaire.com"
+                    className="w-full px-3 py-2 text-xs border border-emerald-300 rounded-lg bg-emerald-50/40 font-mono"
+                  />
+                </div>
+              )}
 
               <div className="sm:col-span-2 lg:col-span-4">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

@@ -152,10 +152,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   ],
   emailjs: {
     enabled: true,
+    zohoReplyToEmail: 'mondovelo.selestat@orange.fr',
     serviceId: '',
     publicKey: '',
-    customerTemplateId: 'template_order_confirmation',
-    supplierTemplateId: 'template_supplier_dispatch',
+    customerTemplateId: '',
+    supplierTemplateId: '',
   },
 };
 

@@ -138,6 +138,8 @@ CREATE TABLE IF NOT EXISTS public.products (
   gallery JSONB NOT NULL DEFAULT '[]'::jsonb,
   video_url TEXT,
   is_dropship BOOLEAN NOT NULL DEFAULT FALSE,
+  mode_expedition TEXT NOT NULL DEFAULT 'stock_propre' CHECK (mode_expedition IN ('stock_propre', 'dropshipping')),
+  email_fabricant TEXT,
   in_stock BOOLEAN NOT NULL DEFAULT TRUE,
   stock_count INTEGER NOT NULL DEFAULT 0,
   reserve_stock_count INTEGER NOT NULL DEFAULT 10,
@@ -171,6 +173,8 @@ ALTER TABLE public.products ADD COLUMN IF NOT EXISTS vat_rate_percent NUMERIC(5,
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS dimensions TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS video_url TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS is_dropship BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS mode_expedition TEXT NOT NULL DEFAULT 'stock_propre';
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS email_fabricant TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS reserve_stock_count INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS compatibilite_tags JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS supplier_id TEXT;

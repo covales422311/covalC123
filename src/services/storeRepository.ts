@@ -234,9 +234,17 @@ export async function syncProductToSupabase(product: Product): Promise<void> {
     if (product.videoUrl !== undefined) {
       extendedPatch.video_url = product.videoUrl || null;
     }
-    if (typeof product.isDropship === 'boolean') {
-      extendedPatch.is_dropship = product.isDropship;
-    }
+    const resolvedMode =
+      product.modeExpedition === 'dropshipping' || product.isDropship
+        ? 'dropshipping'
+        : 'stock_propre';
+    extendedPatch.is_dropship = resolvedMode === 'dropshipping';
+    extendedPatch.mode_expedition = resolvedMode;
+    extendedPatch.email_fabricant =
+      resolvedMode === 'dropshipping' && product.emailFabricant?.trim()
+        ? product.emailFabricant.trim()
+        : null;
+
     if (Object.keys(extendedPatch).length > 0) {
       await supabase
         .from('products')
@@ -482,9 +490,15 @@ function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
       gallery: (row.gallery as string[]) || [String(row.image)],
       videoUrl: row.video_url ? String(row.video_url) : undefined,
       isDropship:
-        typeof row.is_dropship === 'boolean'
-          ? Boolean(row.is_dropship)
-          : undefined,
+        row.mode_expedition === 'dropshipping' ||
+        (typeof row.is_dropship === 'boolean' ? Boolean(row.is_dropship) : false),
+      modeExpedition:
+        row.mode_expedition === 'dropshipping' || Boolean(row.is_dropship)
+          ? 'dropshipping'
+          : 'stock_propre',
+      emailFabricant: row.email_fabricant
+        ? String(row.email_fabricant)
+        : undefined,
       inStock: Boolean(row.in_stock),
       stockCount: Number(row.stock_count),
       rating: Number(row.rating),

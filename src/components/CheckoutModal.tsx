@@ -482,6 +482,16 @@ export function CheckoutModal({
               !(col?.inStock ?? true) ||
               !(bat?.inStock ?? true),
             supplierId: resolveProductSupplierId(item.product),
+            modeExpedition:
+              item.product.modeExpedition === 'dropshipping' ||
+              item.product.isDropship
+                ? 'dropshipping'
+                : 'stock_propre',
+            emailFabricant:
+              item.product.modeExpedition === 'dropshipping' ||
+              item.product.isDropship
+                ? item.product.emailFabricant
+                : undefined,
           };
         }),
       };
@@ -621,11 +631,22 @@ export function CheckoutModal({
               !(col?.inStock ?? true) ||
               !(bat?.inStock ?? true),
             supplierId: resolveProductSupplierId(item.product),
+            modeExpedition:
+              item.product.modeExpedition === 'dropshipping' ||
+              item.product.isDropship
+                ? 'dropshipping'
+                : 'stock_propre',
+            emailFabricant:
+              item.product.modeExpedition === 'dropshipping' ||
+              item.product.isDropship
+                ? item.product.emailFabricant
+                : undefined,
           };
         }),
       };
 
       await persistOrderRecord(orderRecord);
+      void dispatchOrderEmails(orderRecord, allProducts, settings);
 
       if (transaction.checkoutUrl) {
         window.location.assign(transaction.checkoutUrl);
@@ -1036,7 +1057,7 @@ export function CheckoutModal({
                 <div className="flex items-center gap-2 text-xs font-bold text-[#1E293B]">
                   <Mail className="w-4 h-4 text-[#059669] shrink-0" />
                   <span>
-                    Notifications EmailJS automatisées (Client &amp; Fournisseur)
+                    Confirmation e-mail (Resend) &amp; Logistique (Make.com)
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -1070,11 +1091,11 @@ export function CheckoutModal({
                           </button>
                         </div>
                         {isOpenPreview && (
-                          <div
-                            className="mt-3 p-3 bg-white border border-slate-200 rounded-lg overflow-x-auto text-xs"
-                            dangerouslySetInnerHTML={{
-                              __html: log.htmlPreview,
-                            }}
+                          <iframe
+                            srcDoc={log.htmlPreview}
+                            sandbox=""
+                            title={log.subject}
+                            className="mt-3 w-full h-72 bg-white border border-slate-200 rounded-lg"
                           />
                         )}
                       </div>

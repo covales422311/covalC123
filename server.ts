@@ -87,6 +87,12 @@ import {
   parseCsvTable,
   type CsvColumnMapping,
 } from './src/utils/csvCatalogImport.ts';
+import {
+  dispatchContactEmail,
+  dispatchOrderConfirmationEmail,
+  getNotificationsServerStatus,
+  triggerMakeOrderWebhook,
+} from './server/notifications.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -969,6 +975,64 @@ export async function createApp(): Promise<express.Express> {
     }
   );
 
+  // Transactional Emails via Resend (Contact form & Order confirmation)
+  app.post('/api/send-email', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      type?: string;
+      kind?: string;
+      order?: OrderRecord;
+      name?: string;
+      email?: string;
+      phone?: string;
+      subject?: string;
+      message?: string;
+    };
+    const emailType = (body.type || body.kind || '').trim();
+
+    try {
+      if (emailType === 'contact') {
+        const result = await dispatchContactEmail(body, liveSettings);
+        res.status(200).json(result);
+        return;
+      }
+
+      if (emailType === 'order_confirmation') {
+        if (!body.order || !body.order.orderNumber) {
+          res.status(400).json({ error: 'Données de commande manquantes.' });
+          return;
+        }
+        const storedOrder =
+          liveOrders.find((o) => o.orderNumber === body.order?.orderNumber) ||
+          body.order;
+        const result = await dispatchOrderConfirmationEmail(
+          storedOrder,
+          liveSettings
+        );
+        res.status(200).json(result);
+        return;
+      }
+
+      res.status(400).json({
+        error: "Type d'e-mail non supporté (attendu: contact ou order_confirmation).",
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : "Impossible d'envoyer l'e-mail via Resend.",
+      });
+    }
+  });
+
+  app.get(
+    '/api/admin/notifications/status',
+    requireAdmin,
+    (_req: Request, res: Response) => {
+      res.json(getNotificationsServerStatus(liveSettings));
+    }
+  );
+
   // Public Order Persistence API
   app.post('/api/orders', async (req: Request, res: Response) => {
     const order = req.body as OrderRecord;
@@ -988,7 +1052,8 @@ export async function createApp(): Promise<express.Express> {
         onExternalNotification: addExternalPaymentNotification,
       });
       await persistStoreState();
-      void pushOrderToSupabase(order);
+      await pushOrderToSupabase(order);
+      void triggerMakeOrderWebhook(order, liveProducts);
       void scheduleOrderCommunicationsT1(order, liveSettings);
     }
 
@@ -1751,6 +1816,18 @@ export async function createApp(): Promise<express.Express> {
           typeof body.supplierContactUrl === 'string' && body.supplierContactUrl.trim()
             ? body.supplierContactUrl.trim()
             : undefined,
+        modeExpedition:
+          body.modeExpedition === 'dropshipping' || body.isDropship
+            ? 'dropshipping'
+            : 'stock_propre',
+        isDropship:
+          body.modeExpedition === 'dropshipping' || Boolean(body.isDropship),
+        emailFabricant:
+          (body.modeExpedition === 'dropshipping' || body.isDropship) &&
+          typeof body.emailFabricant === 'string' &&
+          body.emailFabricant.trim()
+            ? body.emailFabricant.trim()
+            : undefined,
         compatibiliteTags: Array.isArray(body.compatibiliteTags)
           ? body.compatibiliteTags
           : undefined,
@@ -1952,6 +2029,8 @@ export async function createApp(): Promise<express.Express> {
         sku,
         supplierId,
         supplierContactUrl,
+        modeExpedition,
+        emailFabricant,
         compatibiliteTags,
       } = (req.body || {}) as {
         priceEur?: number;
@@ -1967,6 +2046,8 @@ export async function createApp(): Promise<express.Express> {
         sku?: string;
         supplierId?: string;
         supplierContactUrl?: string;
+        modeExpedition?: 'stock_propre' | 'dropshipping';
+        emailFabricant?: string | null;
         compatibiliteTags?: string[];
       };
 
@@ -2027,6 +2108,21 @@ export async function createApp(): Promise<express.Express> {
       }
       if (typeof supplierContactUrl === 'string') {
         product.supplierContactUrl = supplierContactUrl.trim() || undefined;
+      }
+      if (modeExpedition === 'stock_propre' || modeExpedition === 'dropshipping') {
+        product.modeExpedition = modeExpedition;
+        product.isDropship = modeExpedition === 'dropshipping';
+        if (modeExpedition === 'stock_propre') {
+          product.emailFabricant = undefined;
+        }
+      }
+      if (emailFabricant !== undefined) {
+        const trimmedMfg =
+          typeof emailFabricant === 'string' ? emailFabricant.trim() : '';
+        product.emailFabricant =
+          product.modeExpedition === 'dropshipping' && trimmedMfg
+            ? trimmedMfg
+            : undefined;
       }
       if (Array.isArray(compatibiliteTags)) {
         product.compatibiliteTags = compatibiliteTags;

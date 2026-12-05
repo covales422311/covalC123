@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from 'react';
 import type {
   Currency,
   Language,
@@ -7,7 +8,17 @@ import type {
 import type { TranslationDictionary } from '../i18n/translations';
 import type { LegalDocId } from './LegalPagesModal';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
-import { X, MessageCircle, Cookie } from 'lucide-react';
+import { sendContactEmail } from '../services/emailService';
+import {
+  X,
+  MessageCircle,
+  Cookie,
+  Mail,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+} from 'lucide-react';
 
 export type InfoModalType = 'warranty' | 'delivery' | 'l6e' | null;
 
@@ -40,6 +51,104 @@ export function Footer({
   const branding = settings.branding;
   const logoHeightPx = Math.min(96, Math.max(24, branding?.logoHeightPx || 40));
   const whatsappClean = legal.whatsappNumber.replace(/[^\d]/g, '');
+
+  const [isContactOpen, setIsContactOpen] = useState(false);
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactSubject, setContactSubject] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
+  const [isSendingContact, setIsSendingContact] = useState(false);
+  const [contactFeedback, setContactFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const contactCopy = {
+    fr: {
+      button: 'Nous contacter',
+      title: 'Contacter notre équipe',
+      subtitle:
+        'Posez votre question (véhicule, livraison, SAV ou devis) — réponse directe sur votre boîte e-mail.',
+      nameLabel: 'Nom complet *',
+      emailLabel: 'Votre e-mail *',
+      phoneLabel: 'Téléphone (optionnel)',
+      subjectLabel: 'Objet de la demande',
+      messageLabel: 'Votre message *',
+      submit: 'Envoyer le message',
+      sending: 'Envoi en cours...',
+      sentLive: 'Votre message a bien été envoyé à notre équipe. Merci !',
+      sentPreview:
+        'Votre message a bien été enregistré et transmis vers notre file de traitement.',
+      close: 'Fermer',
+    },
+    de: {
+      button: 'Kontakt aufnehmen',
+      title: 'Unser Team kontaktieren',
+      subtitle:
+        'Stellen Sie Ihre Frage zu Modellen, Lieferung oder Service — wir antworten Ihnen direkt per E-Mail.',
+      nameLabel: 'Vollständiger Name *',
+      emailLabel: 'Ihre E-Mail *',
+      phoneLabel: 'Telefon (optional)',
+      subjectLabel: 'Betreff',
+      messageLabel: 'Ihre Nachricht *',
+      submit: 'Nachricht senden',
+      sending: 'Wird gesendet...',
+      sentLive: 'Ihre Nachricht wurde erfolgreich an unser Team gesendet.',
+      sentPreview: 'Ihre Nachricht wurde erfolgreich erfasst.',
+      close: 'Schließen',
+    },
+    en: {
+      button: 'Contact us',
+      title: 'Contact our team',
+      subtitle:
+        'Ask a question about vehicles, delivery, or support — we reply directly by email.',
+      nameLabel: 'Full name *',
+      emailLabel: 'Your email *',
+      phoneLabel: 'Phone (optional)',
+      subjectLabel: 'Subject',
+      messageLabel: 'Your message *',
+      submit: 'Send message',
+      sending: 'Sending...',
+      sentLive: 'Your message has been sent to our team. Thank you!',
+      sentPreview: 'Your message has been logged for processing.',
+      close: 'Close',
+    },
+  }[language];
+
+  const handleSubmitContact = async (e: FormEvent) => {
+    e.preventDefault();
+    setContactFeedback(null);
+    setIsSendingContact(true);
+    try {
+      const res = await sendContactEmail({
+        name: contactName,
+        email: contactEmail,
+        phone: contactPhone,
+        subject: contactSubject,
+        message: contactMessage,
+      });
+      setContactFeedback({
+        type: 'success',
+        text: res.sentLive ? contactCopy.sentLive : contactCopy.sentPreview,
+      });
+      setContactName('');
+      setContactEmail('');
+      setContactPhone('');
+      setContactSubject('');
+      setContactMessage('');
+    } catch (err) {
+      setContactFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de l’envoi du message.',
+      });
+    } finally {
+      setIsSendingContact(false);
+    }
+  };
 
   const legalLabels: Record<
     LegalDocId,
@@ -124,8 +233,19 @@ export function Footer({
               </p>
             </div>
 
-            {/* Dynamic WhatsApp Business & Social Links */}
+            {/* Dynamic WhatsApp Business, Contact & Social Links */}
             <div className="pt-2 flex flex-wrap items-center gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setContactFeedback(null);
+                  setIsContactOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white font-semibold transition-colors cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{contactCopy.button}</span>
+              </button>
               {whatsappClean && (
                 <a
                   href={`https://wa.me/${whatsappClean}`}
@@ -248,6 +368,19 @@ export function Footer({
                   {t.footer.sparePartsLink}
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContactFeedback(null);
+                    setIsContactOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[var(--brand-highlight,#10B981)] hover:text-white transition-colors text-left cursor-pointer font-semibold"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>{contactCopy.button}</span>
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -365,6 +498,156 @@ export function Footer({
           </div>
         </div>
       </div>
+
+      {/* Interactive Contact Modal (Server-side Resend -> Zoho) */}
+      {isContactOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setIsContactOpen(false)}
+        >
+          <div
+            className="bg-white text-slate-900 rounded-xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#1E293B] flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[var(--brand-accent,#059669)]" />
+                  <span>{contactCopy.title}</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {contactCopy.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsContactOpen(false)}
+                aria-label={contactCopy.close}
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitContact} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {contactCopy.nameLabel}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="Jean Dupont"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {contactCopy.emailLabel}
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    placeholder="jean@exemple.fr"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {contactCopy.phoneLabel}
+                  </label>
+                  <input
+                    type="tel"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="+33 6 12 34 56 78"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {contactCopy.subjectLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={contactSubject}
+                    onChange={(e) => setContactSubject(e.target.value)}
+                    placeholder="Question modèle / Livraison"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  {contactCopy.messageLabel}
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={contactMessage}
+                  onChange={(e) => setContactMessage(e.target.value)}
+                  placeholder="..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 leading-relaxed"
+                />
+              </div>
+
+              {contactFeedback && (
+                <div
+                  className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium ${
+                    contactFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {contactFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{contactFeedback.text}</span>
+                </div>
+              )}
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsContactOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                >
+                  {contactCopy.close}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSendingContact}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] disabled:opacity-60 text-white font-semibold cursor-pointer"
+                >
+                  {isSendingContact ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSendingContact
+                      ? contactCopy.sending
+                      : contactCopy.submit}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </footer>
   );
 }

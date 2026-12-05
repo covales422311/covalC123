@@ -46,6 +46,7 @@ import type {
   AdminSessionInfo,
   AdminStockAlert,
   EmailDispatchLog,
+  ExpeditionMode,
   HeroSlide,
   HostedMediaItem,
   OrderFulfillmentStatus,
@@ -198,6 +199,8 @@ interface ProductDraft {
   reserveStockCount: number;
   inStock: boolean;
   supplierId: string;
+  modeExpedition: ExpeditionMode;
+  emailFabricant: string;
 }
 
 const ROOT_DEFAULT_PERMISSIONS: StaffPermissions = {
@@ -342,6 +345,12 @@ export function AdminPage({
   const [previewEmailLogId, setPreviewEmailLogId] = useState<string | null>(
     null
   );
+  const [notifServerStatus, setNotifServerStatus] = useState<{
+    resendConfigured: boolean;
+    makeWebhookConfigured: boolean;
+    fromEmail: string;
+    zohoEmail: string;
+  } | null>(null);
 
   const notifySaved = (msg: string) => {
     setErrorToast(null);
@@ -370,6 +379,11 @@ export function AdminPage({
           typeof p.reserveStockCount === 'number' ? p.reserveStockCount : 10,
         inStock: p.inStock,
         supplierId: resolveProductSupplierId(p),
+        modeExpedition:
+          p.modeExpedition === 'dropshipping' || p.isDropship
+            ? 'dropshipping'
+            : 'stock_propre',
+        emailFabricant: p.emailFabricant || '',
       };
     }
     return map;
@@ -488,10 +502,27 @@ export function AdminPage({
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
       if (alertsRes.ok) {
-        const alertsParsed = await safeParseJson<{
-          alerts?: AdminStockAlert[];
-        }>(alertsRes);
-        setStockAlerts(alertsParsed.data?.alerts || []);
+        const alertsParsed = await safeParseJson<{ alerts?: AdminStockAlert[] }>(
+          alertsRes
+        );
+        if (alertsParsed.ok && Array.isArray(alertsParsed.data?.alerts)) {
+          setStockAlerts(alertsParsed.data.alerts);
+        }
+      }
+
+      const notifRes = await fetch('/api/admin/notifications/status', {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
+      if (notifRes.ok) {
+        const notifParsed = await safeParseJson<{
+          resendConfigured: boolean;
+          makeWebhookConfigured: boolean;
+          fromEmail: string;
+          zohoEmail: string;
+        }>(notifRes);
+        if (notifParsed.ok && notifParsed.data) {
+          setNotifServerStatus(notifParsed.data);
+        }
       }
     } catch {
       setOrders(getLocalFallbackOrders());
@@ -1177,6 +1208,12 @@ export function AdminPage({
         reserveStockCount: reserveQty,
         inStock,
         supplierId: draft.supplierId,
+        modeExpedition: draft.modeExpedition,
+        isDropship: draft.modeExpedition === 'dropshipping',
+        emailFabricant:
+          draft.modeExpedition === 'dropshipping' && draft.emailFabricant.trim()
+            ? draft.emailFabricant.trim()
+            : undefined,
       };
     });
 
@@ -1200,6 +1237,11 @@ export function AdminPage({
               reserveStockCount: Number(draft.reserveStockCount ?? 10),
               inStock: draft.inStock,
               supplierId: draft.supplierId,
+              modeExpedition: draft.modeExpedition,
+              emailFabricant:
+                draft.modeExpedition === 'dropshipping'
+                  ? draft.emailFabricant.trim()
+                  : null,
             }),
           }
         );
@@ -3722,21 +3764,25 @@ export function AdminPage({
                   </div>
                 </div>
 
-                {/* 4. EmailJS Automated Order & Supplier Notification Config */}
+                {/* 4. Resend Automated Emails & Make.com Webhook Config */}
                 <div className="border-t border-slate-200 pt-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-bold text-[#1E293B] flex items-center gap-2">
                         <Mail className="w-4 h-4 text-[#059669]" />
                         <span>
-                          4. Automatisations EmailJS (Confirmation client &amp;
-                          notification fournisseur)
+                          4. Messagerie Resend (Zoho Reply-To) &amp;
+                          Automatisation Make.com
                         </span>
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Sans clés renseignées, un aperçu HTML complet est
-                        généré en mode test dans la confirmation et le journal
-                        ci-contre.
+                        Les clés API serveur (RESEND_API_KEY &amp;
+                        MAKE_WEBHOOK_URL) sont sécurisées dans les variables
+                        d&apos;environnement serveur. Expéditeur configuré :{' '}
+                        <span className="font-mono font-semibold text-[#1E293B]">
+                          commandes@libertysport-veloce.com
+                        </span>
+                        .
                       </p>
                     </div>
                     <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
@@ -3758,84 +3804,59 @@ export function AdminPage({
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                    <div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <div className="md:col-span-1">
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        EmailJS Service ID
+                        Adresse Zoho (Réception Contact &amp; Reply-To)
                       </label>
                       <input
-                        type="text"
-                        value={settingsDraft.emailjs.serviceId}
+                        type="email"
+                        value={
+                          settingsDraft.emailjs.zohoReplyToEmail ??
+                          settingsDraft.legal.email
+                        }
                         onChange={(e) =>
                           setSettingsDraft((prev) => ({
                             ...prev,
                             emailjs: {
                               ...prev.emailjs,
-                              serviceId: e.target.value,
+                              zohoReplyToEmail: e.target.value,
                             },
                           }))
                         }
-                        placeholder="service_xxxxxx"
+                        placeholder="contact@votre-zoho.com"
                         className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        EmailJS Public Key
-                      </label>
-                      <input
-                        type="text"
-                        value={settingsDraft.emailjs.publicKey}
-                        onChange={(e) =>
-                          setSettingsDraft((prev) => ({
-                            ...prev,
-                            emailjs: {
-                              ...prev.emailjs,
-                              publicKey: e.target.value,
-                            },
-                          }))
-                        }
-                        placeholder="user_xxxxxxxxx"
-                        className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                      />
+
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                        Route Serveur Resend (/api/send-email)
+                      </div>
+                      <div className="text-xs font-bold text-[#1E293B]">
+                        {notifServerStatus?.resendConfigured
+                          ? 'RESEND_API_KEY active côté serveur'
+                          : 'RESEND_API_KEY à renseigner dans .env'}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 truncate">
+                        {notifServerStatus?.fromEmail ||
+                          'LIBERTY SPORT <commandes@libertysport-veloce.com>'}
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Template Confirmation Client
-                      </label>
-                      <input
-                        type="text"
-                        value={settingsDraft.emailjs.customerTemplateId}
-                        onChange={(e) =>
-                          setSettingsDraft((prev) => ({
-                            ...prev,
-                            emailjs: {
-                              ...prev.emailjs,
-                              customerTemplateId: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Template Notification Fournisseur
-                      </label>
-                      <input
-                        type="text"
-                        value={settingsDraft.emailjs.supplierTemplateId}
-                        onChange={(e) =>
-                          setSettingsDraft((prev) => ({
-                            ...prev,
-                            emailjs: {
-                              ...prev.emailjs,
-                              supplierTemplateId: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                      />
+
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                        Webhook Logistique Make.com
+                      </div>
+                      <div className="text-xs font-bold text-[#1E293B]">
+                        {notifServerStatus?.makeWebhookConfigured
+                          ? 'MAKE_WEBHOOK_URL connectée'
+                          : 'MAKE_WEBHOOK_URL à renseigner dans .env'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Déclenché automatiquement dès chaque commande enregistrée
+                        dans Supabase.
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -4351,6 +4372,12 @@ export function AdminPage({
                                     : 10,
                                 inStock: product.inStock,
                                 supplierId: resolveProductSupplierId(product),
+                                modeExpedition:
+                                  product.modeExpedition === 'dropshipping' ||
+                                  product.isDropship
+                                    ? 'dropshipping'
+                                    : 'stock_propre',
+                                emailFabricant: product.emailFabricant || '',
                               };
                               const isSaved = savedProductId === product.id;
 
@@ -4379,7 +4406,7 @@ export function AdminPage({
                                       {draft.sku}
                                     </div>
                                   </td>
-                                  <td className="py-3 px-3.5 space-y-1.5">
+                                  <td className="py-3 px-3.5 space-y-1.5 min-w-[210px]">
                                     <select
                                       aria-label={`Catégorie ${product.sku}`}
                                       value={draft.category}
@@ -4431,6 +4458,46 @@ export function AdminPage({
                                         </option>
                                       ))}
                                     </select>
+                                    <select
+                                      aria-label={`Mode d'expédition ${product.sku}`}
+                                      value={draft.modeExpedition}
+                                      onChange={(e) =>
+                                        setProductDrafts((prev) => ({
+                                          ...prev,
+                                          [product.id]: {
+                                            ...draft,
+                                            modeExpedition: e.target
+                                              .value as ExpeditionMode,
+                                          },
+                                        }))
+                                      }
+                                      className="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white text-[11px] font-semibold text-[#1E293B]"
+                                    >
+                                      <option value="stock_propre">
+                                        Mode : stock_propre
+                                      </option>
+                                      <option value="dropshipping">
+                                        Mode : dropshipping
+                                      </option>
+                                    </select>
+                                    {draft.modeExpedition === 'dropshipping' && (
+                                      <input
+                                        type="email"
+                                        aria-label={`E-mail du fabricant ${product.sku}`}
+                                        value={draft.emailFabricant}
+                                        onChange={(e) =>
+                                          setProductDrafts((prev) => ({
+                                            ...prev,
+                                            [product.id]: {
+                                              ...draft,
+                                              emailFabricant: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="E-mail du fabricant *"
+                                        className="w-full px-2 py-1 border border-emerald-300 rounded-lg bg-emerald-50/50 text-[11px] font-mono text-[#1E293B]"
+                                      />
+                                    )}
                                   </td>
                                   <td className="py-3 px-3.5">
                                     <input
@@ -4917,7 +4984,7 @@ export function AdminPage({
                           </div>
                           <div>
                             <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Email notification EmailJS *
+                              E-mail logistique / fabricant *
                             </label>
                             <input
                               type="email"
@@ -4986,7 +5053,7 @@ export function AdminPage({
                                 Partenaire / Atelier
                               </th>
                               <th className="py-3 px-3.5 font-semibold">
-                                Email EmailJS &amp; Téléphone
+                                E-mail &amp; Téléphone
                               </th>
                               <th className="py-3 px-3.5 font-semibold">
                                 Spécialité &amp; Délai
@@ -5251,14 +5318,13 @@ export function AdminPage({
                         </table>
                       </div>
 
-                      {/* EmailJS Dispatched Emails History */}
+                      {/* Resend Dispatched Emails History */}
                       {emailLogs.length > 0 && (
                         <div className="border-t border-slate-200 pt-5 space-y-3">
                           <h3 className="text-sm font-bold text-[#1E293B] flex items-center gap-2">
                             <Mail className="w-4 h-4 text-[#059669]" />
                             <span>
-                              Journal des notifications EmailJS ({emailLogs.length}
-                              )
+                              Journal des e-mails Resend ({emailLogs.length})
                             </span>
                           </h3>
                           <div className="space-y-2">
@@ -5274,6 +5340,8 @@ export function AdminPage({
                                       <span className="font-semibold text-[#1E293B]">
                                         {log.recipientType === 'customer'
                                           ? 'Client'
+                                          : log.recipientType === 'contact'
+                                          ? 'Contact (Zoho)'
                                           : 'Fournisseur'}{' '}
                                         · {log.recipientName}
                                       </span>{' '}
@@ -5298,11 +5366,11 @@ export function AdminPage({
                                     </button>
                                   </div>
                                   {open && (
-                                    <div
-                                      className="mt-3 p-3 bg-white border border-slate-200 rounded-lg overflow-x-auto"
-                                      dangerouslySetInnerHTML={{
-                                        __html: log.htmlPreview,
-                                      }}
+                                    <iframe
+                                      srcDoc={log.htmlPreview}
+                                      sandbox=""
+                                      title={log.subject}
+                                      className="mt-3 w-full h-72 bg-white border border-slate-200 rounded-lg"
                                     />
                                   )}
                                 </div>
