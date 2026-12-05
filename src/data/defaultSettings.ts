@@ -1,5 +1,8 @@
 import type { StoreSettings } from '../types/store';
 
+// Remplacez cette constante par votre URL Cloudinary directe si vous souhaitez changer le logo par défaut hors Supabase
+export const DEFAULT_BRAND_LOGO_URL = '/uploads/brand-logo-freiheitssport.jpg';
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   legal: {
     companyName: 'FREIHEITSSPORT /LIBERTY SPORT',
@@ -31,7 +34,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     },
   },
   branding: {
-    logoUrl: '/uploads/brand-logo-freiheitssport.jpg',
+    logoUrl: DEFAULT_BRAND_LOGO_URL,
     logoAlt: 'FREIHEITSSPORT /LIBERTY SPORT',
     logoHeightPx: 40,
     logoPosition: 'left',

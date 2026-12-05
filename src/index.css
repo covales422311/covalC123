@@ -6,6 +6,15 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --brand-primary: #003314;
+  --brand-primary-dark: #002304;
+  --brand-accent: #C2410C;
+  --brand-accent-hover: #b02f00;
+  --brand-highlight: #EA580C;
+  --brand-surface: #FAFAF9;
+}
+
 @layer base {
   html,
   body {

@@ -107,17 +107,62 @@ function loadGoogleFontsStylesheet(fonts: string[]): void {
   }
 }
 
+function sanitizeSafeIconUrl(value: string | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function applyDynamicFavicon(logoUrl?: string): void {
+  if (typeof document === 'undefined') return;
+  const safeHref = sanitizeSafeIconUrl(logoUrl);
+  if (!safeHref) return;
+
+  let iconLink =
+    (document.getElementById('dynamic-favicon') as HTMLLinkElement | null) ||
+    (document.querySelector('link[rel~="icon"]') as HTMLLinkElement | null);
+  if (!iconLink) {
+    iconLink = document.createElement('link');
+    iconLink.id = 'dynamic-favicon';
+    iconLink.rel = 'icon';
+    document.head.appendChild(iconLink);
+  }
+  if (iconLink.getAttribute('href') !== safeHref) {
+    iconLink.setAttribute('href', safeHref);
+  }
+
+  const appleLink = document.querySelector(
+    'link[rel="apple-touch-icon"]'
+  ) as HTMLLinkElement | null;
+  if (appleLink && appleLink.getAttribute('href') !== safeHref) {
+    appleLink.setAttribute('href', safeHref);
+  }
+}
+
 export function applyBrandingTheme(branding: BrandingSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const primary = sanitizeHexColor(branding.primaryColor, '#1E293B');
-  const accent = sanitizeHexColor(branding.accentColor, '#059669');
-  const highlight = sanitizeHexColor(branding.highlightColor, '#10B981');
-  const surface = sanitizeHexColor(branding.surfaceColor, '#FFFFFF');
+  const primary = sanitizeHexColor(branding.primaryColor, '#003314');
+  const accent = sanitizeHexColor(branding.accentColor, '#C2410C');
+  const highlight = sanitizeHexColor(branding.highlightColor, '#EA580C');
+  const surface = sanitizeHexColor(branding.surfaceColor, '#FAFAF9');
   const headingFont = sanitizeFontName(branding.headingFont, 'Archivo');
   const bodyFont = sanitizeFontName(branding.bodyFont, 'Plus Jakarta Sans');
 
   loadGoogleFontsStylesheet([headingFont, bodyFont]);
+  applyDynamicFavicon(branding.logoUrl);
 
   root.style.setProperty('--brand-primary', primary);
   root.style.setProperty('--brand-primary-dark', darkenHexColor(primary, 16));
