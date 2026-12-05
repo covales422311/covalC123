@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   X,
   Store,
@@ -225,16 +225,24 @@ export function CheckoutModal({
   const [proofFeedback, setProofFeedback] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
+    let cancelled = false;
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     }
     if (isOpen) {
       document.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
-      void fetchPublicPaymentMethods().then((methods) =>
-        setPublicMethods(methods)
-      );
+      void fetchPublicPaymentMethods()
+        .then((methods) => {
+          if (!cancelled) setPublicMethods(methods);
+        })
+        .catch(() => {
+          if (!cancelled) setPublicMethods([]);
+        });
     } else {
       setReceipt(null);
       setPendingTx(null);
@@ -242,20 +250,21 @@ export function CheckoutModal({
       setErrorMsg(null);
     }
     return () => {
+      cancelled = true;
       document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = '';
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
-    if (authUserEmail && !email) {
-      setEmail(authUserEmail);
+    if (authUserEmail) {
+      setEmail((prev) => prev || authUserEmail);
     }
-    if (authUserName && !fullName) {
-      setFullName(authUserName);
+    if (authUserName) {
+      setFullName((prev) => prev || authUserName);
     }
-  }, [isOpen, authUserEmail, authUserName, email, fullName]);
+  }, [isOpen, authUserEmail, authUserName]);
 
   if (!isOpen) return null;
 
@@ -406,7 +415,7 @@ export function CheckoutModal({
         : parsed.data || {};
 
       if (!parsed.apiUnavailable && !response.ok) {
-        setErrorMsg(parsed.error || data.error || 'Payment initialization error');
+        setErrorMsg(parsed.error || data.error || 'Erreur lors de l’initialisation du paiement.');
         setIsSubmitting(false);
         return;
       }
@@ -514,8 +523,12 @@ export function CheckoutModal({
         emailLogs,
       });
       onOrderSuccess();
-    } catch {
-      setErrorMsg('Network error communicating with payment endpoint.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Erreur réseau lors de la communication avec le serveur de paiement.'
+      );
     } finally {
       setIsSubmitting(false);
     }

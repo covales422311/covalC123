@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   PlugZap,
@@ -117,12 +117,15 @@ export function PaymentManagementModule({
   const [editingGateway, setEditingGateway] =
     useState<GatewayMaskedView | null>(null);
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   const loadOverview = useCallback(async () => {
     try {
       const data = await fetchPaymentHubOverview(adminToken);
       setOverview(data);
     } catch (err) {
-      onError(
+      onErrorRef.current(
         err instanceof Error
           ? err.message
           : 'Impossible de charger Gestion des Paiements.'
@@ -130,7 +133,7 @@ export function PaymentManagementModule({
     } finally {
       setLoading(false);
     }
-  }, [adminToken, onError]);
+  }, [adminToken]);
 
   useEffect(() => {
     void loadOverview();

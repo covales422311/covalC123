@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent, ChangeEvent } from 'react';
+import { useState, useEffect, useCallback, FormEvent, ChangeEvent } from 'react';
 import {
   Lock,
   ArrowLeft,
@@ -237,6 +237,9 @@ export function AdminPage({
   const [showLoginPwd, setShowLoginPwd] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupPasswordConfirm, setSetupPasswordConfirm] = useState('');
 
   // Staff mandatory first-login password change
   const [pwdCurrent, setPwdCurrent] = useState('');
@@ -289,6 +292,7 @@ export function AdminPage({
 
   // Secret field visibility toggles
   const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
+  const [isLoadingAdminData, setIsLoadingAdminData] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
@@ -323,7 +327,7 @@ export function AdminPage({
   const [productVideoProgress, setProductVideoProgress] = useState<number | null>(null);
   const [isSavingProductMedia, setIsSavingProductMedia] = useState(false);
 
-  // Suppliers & EmailJS logs states
+  // Suppliers & transactional notifications logs states
   const [newSupplier, setNewSupplier] = useState<{
     name: string;
     email: string;
@@ -352,18 +356,18 @@ export function AdminPage({
     zohoEmail: string;
   } | null>(null);
 
-  const notifySaved = (msg: string) => {
+  const notifySaved = useCallback((msg: string) => {
     setErrorToast(null);
     setSaveToast(msg);
     window.setTimeout(() => {
       setSaveToast((curr) => (curr === msg ? null : curr));
     }, 3000);
-  };
+  }, []);
 
-  const notifyError = (msg: string) => {
+  const notifyError = useCallback((msg: string) => {
     setSaveToast(null);
     setErrorToast(msg);
-  };
+  }, []);
 
   const buildDraftsMap = (list: Product[]) => {
     const map: Record<string, ProductDraft> = {};
@@ -404,9 +408,11 @@ export function AdminPage({
       setOrders(getLocalFallbackOrders());
       setProducts(initialProducts);
       setProductDrafts(buildDraftsMap(initialProducts));
+      setIsLoadingAdminData(false);
       return;
     }
 
+    setIsLoadingAdminData(true);
     try {
       let activeSession = session;
       const meRes = await fetch('/api/admin/me', {
@@ -528,6 +534,11 @@ export function AdminPage({
       setOrders(getLocalFallbackOrders());
       setProducts(initialProducts);
       setProductDrafts(buildDraftsMap(initialProducts));
+      notifyError(
+        'Connexion serveur temporairement indisponible : affichage du mode secours local.'
+      );
+    } finally {
+      setIsLoadingAdminData(false);
     }
   };
 
@@ -603,7 +614,29 @@ export function AdminPage({
     }
   };
 
+  // Check initial admin password setup status when logged out
+  useEffect(() => {
+    if (token) return;
+    let cancelled = false;
+    fetch('/api/admin/auth-status', { cache: 'no-store' })
+      .then((res) => safeParseJson<{ needsInitialSetup?: boolean }>(res))
+      .then((parsed) => {
+        if (!cancelled && parsed.ok) {
+          setNeedsInitialSetup(Boolean(parsed.data?.needsInitialSetup));
+        }
+      })
+      .catch(() => {
+        // ignore offline check
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   // Keep activeTab compatible with RBAC permissions
+  const sessionRole = session?.role ?? null;
+  const sessionPermsKey = session?.permissions ? JSON.stringify(session.permissions) : '';
+
   useEffect(() => {
     if (!session || session.role === 'root') return;
     const p = session.permissions;
@@ -635,11 +668,60 @@ export function AdminPage({
     if (catalogOrdersSubTab === 'catalog' && p.hideCatalog && p.viewOrders) {
       setCatalogOrdersSubTab('orders');
     }
-  }, [session, activeTab, catalogOrdersSubTab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionRole, sessionPermsKey, activeTab, catalogOrdersSubTab]);
+
+  const handleInitialSetup = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    if (setupPassword.trim().length < 8) {
+      setAuthError('Choisissez un mot de passe d’au moins 8 caractères.');
+      return;
+    }
+    if (setupPassword !== setupPasswordConfirm) {
+      setAuthError('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+    setIsLoggingIn(true);
+    try {
+      const res = await fetch('/api/admin/setup-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: setupPassword }),
+      });
+      const parsed = await safeParseJson<{
+        token?: string;
+        session?: AdminSessionInfo;
+        error?: string;
+      }>(res);
+      if (!parsed.ok || !parsed.data?.token) {
+        setAuthError(
+          parsed.error || 'Impossible de configurer le mot de passe initial.'
+        );
+        return;
+      }
+      if (parsed.data.session) updateAdminSession(parsed.data.session);
+      updateAdminToken(parsed.data.token);
+      setNeedsInitialSetup(false);
+      setSetupPassword('');
+      setSetupPasswordConfirm('');
+      notifySaved('Mot de passe Admin Principal enregistré.');
+    } catch {
+      setAuthError(
+        'Erreur réseau lors de la configuration du mot de passe administrateur.'
+      );
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    if (!password.trim()) {
+      setAuthError('Veuillez saisir votre mot de passe.');
+      return;
+    }
     setIsLoggingIn(true);
     try {
       const res = await fetch('/api/admin/login', {
@@ -650,85 +732,56 @@ export function AdminPage({
           password,
         }),
       });
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        const data = (await res.json()) as {
-          token?: string;
-          session?: AdminSessionInfo;
-          error?: string;
-        };
-        if (data.token) {
-          if (data.session) updateAdminSession(data.session);
-          updateAdminToken(data.token);
-          if (data.session?.mustChangePassword) {
-            setPwdCurrent(password);
-          }
-          setPassword('');
-          return;
+      const parsed = await safeParseJson<{
+        token?: string;
+        session?: AdminSessionInfo;
+        error?: string;
+        code?: string;
+      }>(res);
+
+      if (parsed.ok && parsed.data?.token) {
+        if (parsed.data.session) updateAdminSession(parsed.data.session);
+        updateAdminToken(parsed.data.token);
+        if (parsed.data.session?.mustChangePassword) {
+          setPwdCurrent(password);
         }
+        setPassword('');
+        return;
       }
-      if (res.status === 401) {
-        const errParsed = await safeParseJson<{ error?: string }>(res);
+
+      if (parsed.data?.code === 'ADMIN_SETUP_REQUIRED') {
+        setNeedsInitialSetup(true);
         setAuthError(
-          errParsed.error || 'Identifiant ou mot de passe administrateur invalide.'
+          parsed.error || 'Veuillez définir le mot de passe administrateur initial.'
         );
         return;
       }
-      const isRootId =
-        !loginIdentifier.trim() ||
-        loginIdentifier.trim().toLowerCase() === 'topisaid0@gmail.com' ||
-        loginIdentifier.trim().toLowerCase() === 'admin';
-      if (isRootId && password === 'LibertySportVeloce2027!') {
-        updateAdminSession({
-          role: 'root',
-          identifier: 'topisaid0@gmail.com',
-          displayName: 'Admin Principal (Mode Statique)',
-          mustChangePassword: false,
-          permissions: ROOT_DEFAULT_PERMISSIONS,
-        });
-        updateAdminToken('local-admin-session');
+
+      if (!parsed.apiUnavailable) {
+        setAuthError(
+          parsed.error || 'Identifiant ou mot de passe administrateur invalide.'
+        );
+        return;
+      }
+
+      const cleanId = loginIdentifier.trim();
+      const localStaff = cleanId ? authenticateLocalStaff(cleanId, password) : null;
+      if (localStaff) {
+        updateAdminSession(localStaff.session);
+        updateAdminToken(localStaff.token);
+        if (localStaff.session.mustChangePassword) {
+          setPwdCurrent(password);
+        }
         setPassword('');
       } else {
-        const localStaff = authenticateLocalStaff(loginIdentifier.trim(), password);
-        if (localStaff) {
-          updateAdminSession(localStaff.session);
-          updateAdminToken(localStaff.token);
-          if (localStaff.session.mustChangePassword) {
-            setPwdCurrent(password);
-          }
-          setPassword('');
-        } else {
-          setAuthError('Identifiant ou mot de passe administrateur invalide.');
-        }
+        setAuthError(
+          'Serveur d’administration inaccessible ou identifiants invalides.'
+        );
       }
     } catch {
-      const isRootId =
-        !loginIdentifier.trim() ||
-        loginIdentifier.trim().toLowerCase() === 'topisaid0@gmail.com' ||
-        loginIdentifier.trim().toLowerCase() === 'admin';
-      if (isRootId && password === 'LibertySportVeloce2027!') {
-        updateAdminSession({
-          role: 'root',
-          identifier: 'topisaid0@gmail.com',
-          displayName: 'Admin Principal (Mode Statique)',
-          mustChangePassword: false,
-          permissions: ROOT_DEFAULT_PERMISSIONS,
-        });
-        updateAdminToken('local-admin-session');
-        setPassword('');
-      } else {
-        const localStaff = authenticateLocalStaff(loginIdentifier.trim(), password);
-        if (localStaff) {
-          updateAdminSession(localStaff.session);
-          updateAdminToken(localStaff.token);
-          if (localStaff.session.mustChangePassword) {
-            setPwdCurrent(password);
-          }
-          setPassword('');
-        } else {
-          setAuthError('Mot de passe administrateur invalide.');
-        }
-      }
+      setAuthError(
+        'Erreur réseau lors de la connexion au back-office. Vérifiez votre connexion.'
+      );
     } finally {
       setIsLoggingIn(false);
     }
@@ -842,9 +895,13 @@ export function AdminPage({
       setSettingsDraft(saved);
       applyBrandingTheme(saved.branding);
       onSettingsUpdated(saved);
-      notifySaved('Paramètres enregistrés et synchronisés avec la boutique.');
-    } catch {
-      notifyError('Erreur lors de la sauvegarde des paramètres.');
+      notifySaved('Paramètres enregistrés et synchronisés avec Supabase.');
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de la sauvegarde des paramètres.'
+      );
     } finally {
       setIsSavingSettings(false);
     }
@@ -1112,7 +1169,7 @@ export function AdminPage({
           },
           body: JSON.stringify(createdProduct),
         });
-        const parsed = await safeParseJson<{ products: Product[] }>(res);
+        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
         if (parsed.ok && parsed.data?.products) {
           setProducts(parsed.data.products);
           onProductsUpdated(parsed.data.products);
@@ -1124,9 +1181,15 @@ export function AdminPage({
           );
           return;
         }
+        if (!parsed.apiUnavailable) {
+          notifyError(
+            parsed.error || 'Impossible d’enregistrer le produit sur le serveur.'
+          );
+          return;
+        }
       }
     } catch {
-      // Fallback to localStorage below
+      // Fallback to localStorage below only when server API is unreachable
     }
 
     setProducts(nextLocalList);
@@ -1163,7 +1226,7 @@ export function AdminPage({
           },
           body: JSON.stringify(cloned),
         });
-        const parsed = await safeParseJson<{ products: Product[] }>(res);
+        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
         if (parsed.ok && parsed.data?.products) {
           setProducts(parsed.data.products);
           onProductsUpdated(parsed.data.products);
@@ -1172,9 +1235,15 @@ export function AdminPage({
           notifySaved(`Modèle "${source.name.fr}" dupliqué.`);
           return;
         }
+        if (!parsed.apiUnavailable) {
+          notifyError(
+            parsed.error || 'Impossible de dupliquer ce modèle sur le serveur.'
+          );
+          return;
+        }
       }
     } catch {
-      // Fall back to localStorage update
+      // Fall back to localStorage update only when server API is unreachable
     }
 
     setProducts(nextLocal);
@@ -1248,6 +1317,7 @@ export function AdminPage({
         const parsed = await safeParseJson<{
           product: Product;
           products: Product[];
+          error?: string;
         }>(res);
         if (parsed.ok && parsed.data?.products && parsed.data?.product) {
           setProducts(parsed.data.products);
@@ -1260,9 +1330,15 @@ export function AdminPage({
           }, 1500);
           return;
         }
+        if (!parsed.apiUnavailable) {
+          notifyError(
+            parsed.error || 'Impossible d’enregistrer les modifications du produit.'
+          );
+          return;
+        }
       }
     } catch {
-      // Fall back to localStorage update
+      // Fall back to localStorage update only when server API is unreachable
     }
 
     setProducts(updatedLocal);
@@ -1410,6 +1486,7 @@ export function AdminPage({
         const parsed = await safeParseJson<{
           product: Product;
           products: Product[];
+          error?: string;
         }>(res);
         if (parsed.ok && parsed.data?.products && parsed.data?.product) {
           setProducts(parsed.data.products);
@@ -1419,6 +1496,13 @@ export function AdminPage({
           setEditingMediaProductId(null);
           notifySaved(
             'Photos et vidéo produit enregistrées et synchronisées dans Supabase !'
+          );
+          return;
+        }
+        if (!parsed.apiUnavailable) {
+          notifyError(
+            parsed.error ||
+              'Impossible d’enregistrer les médias du produit sur le serveur.'
           );
           return;
         }
@@ -1469,7 +1553,7 @@ export function AdminPage({
             },
           }
         );
-        const parsed = await safeParseJson<{ products: Product[] }>(res);
+        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
         if (parsed.ok && parsed.data?.products) {
           setProducts(parsed.data.products);
           onProductsUpdated(parsed.data.products);
@@ -1478,9 +1562,15 @@ export function AdminPage({
           notifySaved(`Produit "${product.name.fr}" supprimé.`);
           return;
         }
+        if (!parsed.apiUnavailable) {
+          notifyError(
+            parsed.error || 'Impossible de supprimer ce produit sur le serveur.'
+          );
+          return;
+        }
       }
     } catch {
-      // Fall back to localStorage update
+      // Fall back to localStorage update only when server API is unreachable
     }
 
     setProducts(filteredLocal);
@@ -1497,7 +1587,7 @@ export function AdminPage({
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
-        const parsed = await safeParseJson<{ products: Product[] }>(res);
+        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
         if (parsed.ok && parsed.data?.products) {
           setProducts(parsed.data.products);
           onProductsUpdated(parsed.data.products);
@@ -1508,8 +1598,14 @@ export function AdminPage({
           );
           return;
         }
+        if (!parsed.apiUnavailable) {
+          notifyError(
+            parsed.error || 'Impossible de réinitialiser le catalogue serveur.'
+          );
+          return;
+        }
       } catch {
-        // fallback to local reset
+        // fallback to local reset only when server API is unreachable
       }
     }
     const seeded = resetLocalCatalogToSeed();
@@ -1540,7 +1636,16 @@ export function AdminPage({
     onSettingsUpdated(updatedSettings);
     saveLocalSettingsSnapshot(updatedSettings);
     if (token) {
-      await saveAdminSettings(updatedSettings, token);
+      try {
+        await saveAdminSettings(updatedSettings, token);
+      } catch (err) {
+        notifyError(
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la sauvegarde du partenaire.'
+        );
+        return;
+      }
     }
     setNewSupplier({
       name: '',
@@ -1564,7 +1669,15 @@ export function AdminPage({
     onSettingsUpdated(updatedSettings);
     saveLocalSettingsSnapshot(updatedSettings);
     if (token) {
-      await saveAdminSettings(updatedSettings, token);
+      try {
+        await saveAdminSettings(updatedSettings, token);
+      } catch (err) {
+        notifyError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de mettre à jour le statut du partenaire.'
+        );
+      }
     }
   };
 
@@ -1581,7 +1694,16 @@ export function AdminPage({
     onSettingsUpdated(updatedSettings);
     saveLocalSettingsSnapshot(updatedSettings);
     if (token) {
-      await saveAdminSettings(updatedSettings, token);
+      try {
+        await saveAdminSettings(updatedSettings, token);
+      } catch (err) {
+        notifyError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de supprimer ce partenaire sur le serveur.'
+        );
+        return;
+      }
     }
     notifySaved('Partenaire supprimé.');
   };
@@ -1680,6 +1802,12 @@ export function AdminPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isLoadingAdminData && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/80 text-emerald-300 border border-slate-700">
+                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                Synchronisation…
+              </span>
+            )}
             <button
               type="button"
               onClick={onBackToStore}
@@ -1727,67 +1855,120 @@ export function AdminPage({
               </div>
             )}
 
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="admin-page-identifier"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Identifiant Staff / Email (optionnel pour Direction)
-                </label>
-                <input
-                  id="admin-page-identifier"
-                  type="text"
-                  value={loginIdentifier}
-                  onChange={(e) => setLoginIdentifier(e.target.value)}
-                  placeholder="Laisser vide pour Direction ou identifiant staff..."
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-page-password"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Mot de passe
-                </label>
-                <div className="relative">
-                  <input
-                    id="admin-page-password"
-                    type={showLoginPwd ? 'text' : 'password'}
-                    required
-                    autoFocus
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Saisissez le mot de passe d’accès"
-                    className="w-full px-3.5 py-2.5 pr-10 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLoginPwd((v) => !v)}
-                    aria-label="Afficher ou masquer le mot de passe"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    {showLoginPwd ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
+            {needsInitialSetup ? (
+              <form onSubmit={handleInitialSetup} className="space-y-4">
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Première installation : définissez le mot de passe du compte Direction (ou renseignez <code className="font-mono font-semibold">ADMIN_PASSWORD</code> dans vos secrets serveur).
                 </div>
-              </div>
+                <div>
+                  <label
+                    htmlFor="admin-setup-password"
+                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  >
+                    Nouveau mot de passe Admin Principal (min. 8 caractères)
+                  </label>
+                  <input
+                    id="admin-setup-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={setupPassword}
+                    onChange={(e) => setSetupPassword(e.target.value)}
+                    placeholder="Minimum 8 caractères"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="admin-setup-password-confirm"
+                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  >
+                    Confirmer le mot de passe
+                  </label>
+                  <input
+                    id="admin-setup-password-confirm"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={setupPasswordConfirm}
+                    onChange={(e) => setSetupPasswordConfirm(e.target.value)}
+                    placeholder="Confirmez le mot de passe"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isLoggingIn}
+                  className="w-full py-2.5 bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  {isLoggingIn
+                    ? 'Configuration...'
+                    : 'Enregistrer et accéder au tableau de bord'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="admin-page-identifier"
+                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  >
+                    Identifiant Staff / Email (optionnel pour Direction)
+                  </label>
+                  <input
+                    id="admin-page-identifier"
+                    type="text"
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    placeholder="Laisser vide pour Direction ou identifiant staff..."
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+                </div>
 
-              <button
-                type="submit"
-                disabled={isLoggingIn}
-                className="w-full py-2.5 bg-[#059669] hover:bg-[#047857] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-              >
-                {isLoggingIn
-                  ? 'Vérification...'
-                  : 'Accéder au tableau de bord'}
-              </button>
-            </form>
+                <div>
+                  <label
+                    htmlFor="admin-page-password"
+                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  >
+                    Mot de passe
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="admin-page-password"
+                      type={showLoginPwd ? 'text' : 'password'}
+                      required
+                      autoFocus
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Saisissez le mot de passe d’accès"
+                      className="w-full px-3.5 py-2.5 pr-10 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPwd((v) => !v)}
+                      aria-label="Afficher ou masquer le mot de passe"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showLoginPwd ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoggingIn}
+                  className="w-full py-2.5 bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  {isLoggingIn
+                    ? 'Vérification...'
+                    : 'Accéder au tableau de bord'}
+                </button>
+              </form>
+            )}
           </div>
         ) : session?.mustChangePassword ? (
           <div className="max-w-md mx-auto mt-10 bg-white border border-amber-300 rounded-2xl shadow-sm p-6 sm:p-8 space-y-5">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   X,
   Scale,
@@ -35,11 +35,15 @@ export function LegalPagesModal({
 }: LegalPagesModalProps) {
   const [copiedWithdrawal, setCopiedWithdrawal] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isModalOpen = Boolean(activeDoc);
+
   useEffect(() => {
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     }
-    if (activeDoc) {
+    if (isModalOpen) {
       document.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
     }
@@ -47,7 +51,7 @@ export function LegalPagesModal({
       document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = '';
     };
-  }, [activeDoc, onClose]);
+  }, [isModalOpen]);
 
   if (!activeDoc) return null;
 

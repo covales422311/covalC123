@@ -212,15 +212,19 @@ export default function App() {
 
   const refreshStoreData = useCallback(async () => {
     clearLegacyStoreLocalCache();
-    const [loadedProducts, loadedSettings] = await Promise.all([
-      fetchCatalogProducts(),
-      fetchStoreSettings(),
-    ]);
-    applyBrandingTheme(loadedSettings.branding);
-    if (loadedProducts.length > 0) {
-      setProducts(loadedProducts);
+    try {
+      const [loadedProducts, loadedSettings] = await Promise.all([
+        fetchCatalogProducts(),
+        fetchStoreSettings(),
+      ]);
+      applyBrandingTheme(loadedSettings.branding);
+      if (loadedProducts.length > 0) {
+        setProducts(loadedProducts);
+      }
+      setSettings(loadedSettings);
+    } catch {
+      // Conserve le thème vert et les valeurs par défaut déjà affichées
     }
-    setSettings(loadedSettings);
   }, []);
 
   useEffect(() => {
@@ -407,10 +411,13 @@ export default function App() {
     };
   }, []);
 
+  const brandingSignature = `${settings.branding.logoUrl}|${settings.branding.primaryColor}|${settings.branding.accentColor}|${settings.branding.highlightColor}|${settings.branding.surfaceColor}|${settings.branding.headingFont || ''}|${settings.branding.bodyFont || ''}`;
+
   // Apply dynamic branding colors, theme, and favicon whenever settings update
   useEffect(() => {
     applyBrandingTheme(settings.branding);
-  }, [settings.branding]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brandingSignature]);
 
   // Strictly block GA4 & Facebook Pixel until explicit user consent
   useEffect(() => {

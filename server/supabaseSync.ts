@@ -60,6 +60,10 @@ export function getSupabaseServiceClient(): SupabaseClient | null {
   return serviceClient;
 }
 
+function getSupabaseWriteClient(): SupabaseClient | null {
+  return serviceClient || publicClient;
+}
+
 export function getSupabaseConnectionInfo() {
   return {
     url: resolvedUrl || null,
@@ -215,9 +219,10 @@ export async function pullSupabaseOrdersIntoMemory(
 }
 
 export async function pushOrderToSupabase(order: OrderRecord): Promise<boolean> {
-  if (!publicClient) return false;
+  const db = getSupabaseWriteClient();
+  if (!db) return false;
   try {
-    const { error } = await publicClient.from('orders').upsert({
+    const { error } = await db.from('orders').upsert({
       order_number: order.orderNumber,
       transaction_id: order.transactionId,
       created_at: order.createdAt,
@@ -239,13 +244,13 @@ export async function pushOrderToSupabase(order: OrderRecord): Promise<boolean> 
     });
 
     if (!error && Array.isArray(order.items) && order.items.length > 0) {
-      const { data: existingItems } = await publicClient
+      const { data: existingItems } = await db
         .from('order_items')
         .select('id')
         .eq('order_number', order.orderNumber)
         .limit(1);
       if (!existingItems || existingItems.length === 0) {
-        await publicClient.from('order_items').insert(
+        await db.from('order_items').insert(
           order.items.map((item) => ({
             order_number: order.orderNumber,
             sku: item.sku,
@@ -275,7 +280,8 @@ export async function pushOrderStatusToSupabase(
     balanceOnDeliveryEur: number;
   }>
 ): Promise<void> {
-  if (!publicClient) return;
+  const db = getSupabaseWriteClient();
+  if (!db) return;
   try {
     const dbPatch: Record<string, unknown> = {};
     if (patch.paymentStatus) dbPatch.payment_status = patch.paymentStatus;
@@ -289,7 +295,7 @@ export async function pushOrderStatusToSupabase(
       dbPatch.balance_on_delivery_eur = patch.balanceOnDeliveryEur;
     }
     if (Object.keys(dbPatch).length > 0) {
-      await publicClient
+      await db
         .from('orders')
         .update(dbPatch)
         .eq('order_number', orderNumber);
@@ -344,11 +350,12 @@ export async function pullSupabaseSettingsIntoMemory(): Promise<Partial<StoreSet
 export async function pushSettingsToSupabase(
   settings: StoreSettings
 ): Promise<void> {
-  if (!publicClient) return;
+  const db = getSupabaseWriteClient();
+  if (!db) return;
   try {
     const publicOnly = sanitizePublicSettings(settings);
     const nowIso = new Date().toISOString();
-    await publicClient.from('store_settings').upsert({
+    await db.from('store_settings').upsert({
       id: 'default',
       legal: publicOnly.legal,
       branding: publicOnly.branding,
@@ -360,7 +367,7 @@ export async function pushSettingsToSupabase(
       updated_at: nowIso,
     });
     if (publicOnly.invoiceTemplate) {
-      await publicClient
+      await db
         .from('store_settings')
         .update({ invoice_template: publicOnly.invoiceTemplate })
         .eq('id', 'default');
@@ -371,9 +378,10 @@ export async function pushSettingsToSupabase(
 }
 
 export async function pushProductToSupabase(product: Product): Promise<void> {
-  if (!publicClient) return;
+  const db = getSupabaseWriteClient();
+  if (!db) return;
   try {
-    await publicClient.from('products').upsert({
+    await db.from('products').upsert({
       id: product.id,
       sku: product.sku,
       category: product.category,
@@ -411,7 +419,9 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
       extendedPatch.vat_rate_percent = product.vatRatePercent;
     }
     if (product.dimensions) extendedPatch.dimensions = product.dimensions;
-    if (product.videoUrl) extendedPatch.video_url = product.videoUrl;
+    if (product.videoUrl !== undefined) {
+      extendedPatch.video_url = product.videoUrl || null;
+    }
     const resolvedMode =
       product.modeExpedition === 'dropshipping' || product.isDropship
         ? 'dropshipping'
@@ -424,7 +434,7 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
         : null;
 
     if (Object.keys(extendedPatch).length > 0) {
-      await publicClient
+      await db
         .from('products')
         .update(extendedPatch)
         .eq('id', product.id);
@@ -435,9 +445,10 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
 }
 
 export async function deleteProductInSupabase(productId: string): Promise<void> {
-  if (!publicClient) return;
+  const db = getSupabaseWriteClient();
+  if (!db) return;
   try {
-    await publicClient.from('products').delete().eq('id', productId);
+    await db.from('products').delete().eq('id', productId);
   } catch {
     // Non-blocking
   }

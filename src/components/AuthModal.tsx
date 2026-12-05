@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, useRef, FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   X,
@@ -286,21 +286,28 @@ export function AuthModal({
     '';
   const isLoggedIn = Boolean(activeEmail);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     }
     if (isOpen) {
       document.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
-      setErrorMsg(null);
-      setSuccessMsg(null);
+      if (!wasOpenRef.current) {
+        setErrorMsg(null);
+        setSuccessMsg(null);
+      }
     }
+    wasOpenRef.current = isOpen;
     return () => {
       document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = '';
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !activeEmail || !supabase) {
@@ -310,15 +317,16 @@ export function AuthModal({
     }
 
     let cancelled = false;
-    void supabase.auth.getSession().then(async ({ data }) => {
-      if (cancelled) return;
-      const accessToken = data.session?.access_token;
-      if (!accessToken) {
-        setActiveAdminToken(null);
-        setActiveAdminSession(undefined);
-        return;
-      }
+    (async () => {
       try {
+        const { data } = await supabase.auth.getSession();
+        if (cancelled) return;
+        const accessToken = data.session?.access_token;
+        if (!accessToken) {
+          setActiveAdminToken(null);
+          setActiveAdminSession(undefined);
+          return;
+        }
         const res = await fetch('/api/admin/supabase-login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -341,7 +349,7 @@ export function AuthModal({
           setActiveAdminSession(undefined);
         }
       }
-    });
+    })();
 
     return () => {
       cancelled = true;
@@ -385,41 +393,6 @@ export function AuthModal({
     }
   };
 
-  const buildStaticRootFallback = (
-    cleanIdentifier: string,
-    adminPwd: string
-  ): { token: string; session: AdminSessionInfo } | null => {
-    const idLower = cleanIdentifier.trim().toLowerCase();
-    if (
-      (idLower === 'topisaid0@gmail.com' || idLower === 'admin') &&
-      adminPwd === 'LibertySportVeloce2027!'
-    ) {
-      return {
-        token: 'local-admin-session',
-        session: {
-          role: 'root',
-          identifier: 'topisaid0@gmail.com',
-          displayName: 'Admin Principal (Mode Statique)',
-          mustChangePassword: false,
-          permissions: {
-            viewOrders: true,
-            editOrders: true,
-            hideRevenue: false,
-            hideCatalog: false,
-            editCatalog: true,
-            manageXpAkontche: true,
-            viewCustomers: true,
-            manageBranding: true,
-            manageSettings: true,
-            managePayments: true,
-            manageCommunications: true,
-          },
-        },
-      };
-    }
-    return authenticateLocalStaff(idLower, adminPwd);
-  };
-
   const tryServerAdminPasswordLogin = async (
     cleanIdentifier: string,
     adminPwd: string
@@ -438,13 +411,12 @@ export function AuthModal({
         };
         return data.token ? { token: data.token, session: data.session } : null;
       }
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 403) {
         return null;
       }
-      // Backend /api/admin/login absent on static hosting (e.g., Vercel 404/HTML)
-      return buildStaticRootFallback(cleanIdentifier, adminPwd);
+      return authenticateLocalStaff(cleanIdentifier, adminPwd);
     } catch {
-      return buildStaticRootFallback(cleanIdentifier, adminPwd);
+      return authenticateLocalStaff(cleanIdentifier, adminPwd);
     }
   };
 
@@ -573,6 +545,20 @@ export function AuthModal({
               setErrorMsg(c.invalidCreds);
               return;
             }
+          } else if (error && !isUnconfirmedError(error.message)) {
+            const lowerMsg = error.message.toLowerCase();
+            if (lowerMsg.includes('password')) {
+              setErrorMsg(c.weakPassword);
+            } else if (lowerMsg.includes('rate limit') || lowerMsg.includes('too many')) {
+              setErrorMsg(
+                'Trop de tentatives. Veuillez patienter quelques instants avant de réessayer.'
+              );
+            } else {
+              setErrorMsg(
+                'Impossible de créer le compte pour cette adresse e-mail. Vérifiez vos informations.'
+              );
+            }
+            return;
           }
 
           // Intercept missing session (email confirmation required) or confirmation error -> instant sign-in
@@ -584,15 +570,19 @@ export function AuthModal({
       }
     } catch {
       const matchedLocal = await matchLocalRecord(cleanEmail, password);
-      if (matchedLocal || mode === 'register') {
+      if (matchedLocal) {
         completeInstantLogin(
           cleanEmail,
           undefined,
-          matchedLocal?.fullName || fullName.trim()
+          matchedLocal.fullName || fullName.trim()
         );
         return;
       }
-      setErrorMsg(c.invalidCreds);
+      setErrorMsg(
+        mode === 'register'
+          ? 'Erreur réseau lors de l’inscription. Veuillez réessayer.'
+          : c.invalidCreds
+      );
     } finally {
       setIsSubmitting(false);
     }

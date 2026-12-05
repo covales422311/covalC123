@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, useRef, FormEvent } from 'react';
 import {
   ShieldCheck,
   UserPlus,
@@ -215,6 +215,9 @@ export function StaffRbacPanel({
 
   const isLocalOnly = !token || token === 'local-admin-session';
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   const loadStaff = async () => {
     setIsLoading(true);
     if (isLocalOnly) {
@@ -236,7 +239,7 @@ export function StaffRbacPanel({
         return;
       }
       if (!parsed.ok || !parsed.data) {
-        onError(parsed.error || 'Accès réservé exclusivement à l’Admin Principal.');
+        onErrorRef.current(parsed.error || 'Accès réservé exclusivement à l’Admin Principal.');
         return;
       }
       setStaff(parsed.data.staff || []);

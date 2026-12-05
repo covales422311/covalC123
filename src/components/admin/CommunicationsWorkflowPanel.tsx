@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Mail,
   Send,
@@ -60,6 +60,9 @@ export function CommunicationsWorkflowPanel({
   const [isTriggering, setIsTriggering] = useState(false);
   const isLocalOnly = !token || token === 'local-admin-session';
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   const loadJobs = async () => {
     setIsLoading(true);
     if (isLocalOnly) {
@@ -77,7 +80,7 @@ export function CommunicationsWorkflowPanel({
         return;
       }
       if (!parsed.ok || !parsed.data) {
-        onError(parsed.error || 'Permission requise pour consulter les workflows emails.');
+        onErrorRef.current(parsed.error || 'Permission requise pour consulter les workflows emails.');
         return;
       }
       setJobs(parsed.data.jobs || []);

@@ -292,21 +292,12 @@ CREATE POLICY "Public read settings" ON public.store_settings FOR SELECT USING (
 DROP POLICY IF EXISTS "Public read legal_documents" ON public.legal_documents;
 CREATE POLICY "Public read legal_documents" ON public.legal_documents FOR SELECT USING (true);
 
--- Politiques d'écriture storefront / admin (à restreindre via JWT role service/admin en prod)
+-- Sécurité RLS : Toutes les écritures sensibles (commandes, produits, paramètres, factures)
+-- transitent exclusivement par les routes serveur (/api/...) via SUPABASE_SERVICE_ROLE_KEY (qui contourne RLS côté serveur).
+-- Les clés publiques navigateur (VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY) restent strictement en lecture seule (SELECT).
 DROP POLICY IF EXISTS "Allow storefront order creation" ON public.orders;
-CREATE POLICY "Allow storefront order creation" ON public.orders FOR INSERT WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow storefront order items creation" ON public.order_items;
-CREATE POLICY "Allow storefront order items creation" ON public.order_items FOR INSERT WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin full access orders" ON public.orders;
-CREATE POLICY "Admin full access orders" ON public.orders FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin full access products" ON public.products;
-CREATE POLICY "Admin full access products" ON public.products FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin full access settings" ON public.store_settings;
-CREATE POLICY "Admin full access settings" ON public.store_settings FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin full access invoices" ON public.invoices;
-CREATE POLICY "Admin full access invoices" ON public.invoices FOR ALL USING (true) WITH CHECK (true);

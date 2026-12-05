@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent, MouseEvent } from 'react';
+import { useState, useEffect, useRef, FormEvent, MouseEvent } from 'react';
 import {
   X,
   ShieldCheck,
@@ -89,6 +89,10 @@ export function ProductDetailModal({
   const [reviewBody, setReviewBody] = useState('');
   const [reviewSaved, setReviewSaved] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const productId = product?.id ?? null;
+
   useEffect(() => {
     if (product) {
       setSelectedColorId(initialColorId || product.colorOptions[0]?.id || '');
@@ -101,13 +105,14 @@ export function ProductDetailModal({
       setQuantity(1);
       setReviewSaved(false);
     }
-  }, [product, initialColorId, initialBatteryId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, initialColorId, initialBatteryId]);
 
   useEffect(() => {
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     }
-    if (product) {
+    if (productId) {
       document.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
     }
@@ -115,7 +120,7 @@ export function ProductDetailModal({
       document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = '';
     };
-  }, [product, onClose]);
+  }, [productId]);
 
   if (!product) return null;
 

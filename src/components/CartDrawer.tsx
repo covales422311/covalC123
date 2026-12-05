@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   X,
   Trash2,
@@ -63,9 +63,12 @@ export function CartDrawer({
   const [showEcoPanel, setShowEcoPanel] = useState(true);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     }
     if (isOpen) {
       document.addEventListener('keydown', handleEsc);
@@ -75,7 +78,7 @@ export function CartDrawer({
       document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = '';
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

@@ -119,14 +119,12 @@ export interface SupplierPartner {
 
 export type ExpeditionMode = 'stock_propre' | 'dropshipping';
 
-export interface EmailJsConfig {
+export interface EmailNotificationConfig {
   enabled: boolean;
   zohoReplyToEmail?: string;
-  serviceId: string;
-  publicKey: string;
-  customerTemplateId: string;
-  supplierTemplateId: string;
 }
+
+export type EmailJsConfig = EmailNotificationConfig;
 
 export interface EmailDispatchLog {
   id: string;

@@ -138,12 +138,56 @@ function isConfiguredSecret(
   return !placeholderPrefixes.some((prefix) => val.startsWith(prefix));
 }
 
-function getAdminPassword(): string {
+let adminPasswordHash: string | null = null;
+
+function hashPasswordScrypt(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyPasswordScrypt(plain: string, stored: string): boolean {
+  const parts = stored.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hexHash] = parts;
+  try {
+    const expected = Buffer.from(hexHash, 'hex');
+    const actual = crypto.scryptSync(plain, salt, 64);
+    if (expected.length !== actual.length) return false;
+    return crypto.timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
+}
+
+function timingSafeCompareStrings(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function getEnvAdminPassword(): string | null {
   const envPass = process.env.ADMIN_PASSWORD;
   if (isConfiguredSecret(envPass, ['your_admin_', 'MY_'])) {
     return envPass!.trim();
   }
-  return 'LibertySportVeloce2027!';
+  return null;
+}
+
+function isAdminPasswordConfigured(): boolean {
+  return Boolean(getEnvAdminPassword() || adminPasswordHash);
+}
+
+function verifyRootAdminPassword(candidate: string): boolean {
+  if (!candidate) return false;
+  const envPass = getEnvAdminPassword();
+  if (envPass) {
+    return timingSafeCompareStrings(candidate, envPass);
+  }
+  if (adminPasswordHash) {
+    return verifyPasswordScrypt(candidate, adminPasswordHash);
+  }
+  return false;
 }
 
 function formatAmountString(amount: number): string {
@@ -475,6 +519,7 @@ async function persistStoreState(): Promise<void> {
       settings: liveSettings,
       products: liveProducts,
       orders: liveOrders,
+      adminPasswordHash,
       updatedAt: new Date().toISOString(),
     },
     null,
@@ -492,7 +537,11 @@ async function loadPersistedState(): Promise<void> {
       settings?: Partial<StoreSettings>;
       products?: Product[];
       orders?: OrderRecord[];
+      adminPasswordHash?: string;
     };
+    if (typeof parsed.adminPasswordHash === 'string' && parsed.adminPasswordHash.startsWith('scrypt:')) {
+      adminPasswordHash = parsed.adminPasswordHash;
+    }
     if (parsed.settings) {
       liveSettings = mergeServerSettings(liveSettings, parsed.settings);
     }
@@ -1130,6 +1179,46 @@ export async function createApp(): Promise<express.Express> {
     res.json({ portal });
   });
 
+  // Admin setup status & one-time bootstrap (only when ADMIN_PASSWORD env var is unset)
+  app.get('/api/admin/auth-status', (_req: Request, res: Response) => {
+    res.json({
+      needsInitialSetup: !isAdminPasswordConfigured(),
+    });
+  });
+
+  app.post('/api/admin/setup-password', async (req: Request, res: Response) => {
+    if (isAdminPasswordConfigured()) {
+      res.status(403).json({
+        error: 'Le mot de passe administrateur est déjà configuré.',
+      });
+      return;
+    }
+    const { password } = (req.body || {}) as { password?: string };
+    const clean = typeof password === 'string' ? password.trim() : '';
+    if (clean.length < 8) {
+      res.status(400).json({
+        error: 'Choisissez un mot de passe d’au moins 8 caractères.',
+      });
+      return;
+    }
+    adminPasswordHash = hashPasswordScrypt(clean);
+    await persistStoreState();
+    const token = await issueAdminToken({
+      role: 'root',
+      identifier: ROOT_EMAIL,
+    });
+    res.status(201).json({
+      token,
+      session: {
+        role: 'root',
+        identifier: ROOT_EMAIL,
+        displayName: 'Admin Principal (Direction)',
+        mustChangePassword: false,
+        permissions: ROOT_PERMISSIONS,
+      } satisfies AdminSessionInfo,
+    });
+  });
+
   // Admin & Staff Authentication
   app.post('/api/admin/login', async (req: Request, res: Response) => {
     const { identifier, password } = (req.body || {}) as {
@@ -1141,12 +1230,18 @@ export async function createApp(): Promise<express.Express> {
       return;
     }
 
-    const expected = getAdminPassword();
     const cleanId = String(identifier || '').trim().toLowerCase();
 
     // 1. Primary Root Admin login (no identifier OR root identifier)
     if (!cleanId || isRootEmailIdentifier(cleanId)) {
-      if (password === expected || password === 'LibertySportVeloce2027!') {
+      if (!isAdminPasswordConfigured()) {
+        res.status(403).json({
+          error: 'Aucun mot de passe administrateur configuré. Définissez ADMIN_PASSWORD ou complétez la configuration initiale.',
+          code: 'ADMIN_SETUP_REQUIRED',
+        });
+        return;
+      }
+      if (verifyRootAdminPassword(password)) {
         const token = await issueAdminToken({
           role: 'root',
           identifier: ROOT_EMAIL,
@@ -1207,7 +1302,7 @@ export async function createApp(): Promise<express.Express> {
 
     if (!isSupabaseAdminAuthorized(user)) {
       if (typeof adminPassword === 'string' && adminPassword.length > 0) {
-        if (adminPassword !== getAdminPassword()) {
+        if (!isAdminPasswordConfigured() || !verifyRootAdminPassword(adminPassword)) {
           res.status(401).json({ error: 'Mot de passe boutique invalide.' });
           return;
         }

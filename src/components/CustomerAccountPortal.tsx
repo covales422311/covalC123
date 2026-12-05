@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, useRef, FormEvent } from 'react';
 import {
   Package,
   Shield,
@@ -95,6 +95,9 @@ export function CustomerAccountPortal({
   const [cardLast4, setCardLast4] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
 
+  const onGarageUpdatedRef = useRef(onGarageUpdated);
+  onGarageUpdatedRef.current = onGarageUpdated;
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -115,13 +118,13 @@ export function CustomerAccountPortal({
         if (cancelled) return;
         setPortal(data.portal);
         setOrders(Array.isArray(data.orders) ? data.orders : []);
-        onGarageUpdated(data.portal?.garageModels || []);
+        onGarageUpdatedRef.current(data.portal?.garageModels || []);
       })
       .catch(() => {
         if (!cancelled) {
           const fallbackPortal = getLocalCustomerPortal(email, displayName);
           setPortal(fallbackPortal);
-          onGarageUpdated(fallbackPortal.garageModels || []);
+          onGarageUpdatedRef.current(fallbackPortal.garageModels || []);
         }
       })
       .finally(() => {
@@ -130,7 +133,7 @@ export function CustomerAccountPortal({
     return () => {
       cancelled = true;
     };
-  }, [email, displayName, onGarageUpdated]);
+  }, [email, displayName]);
 
   const vehicleCatalogModels = Array.from(
     new Set(
@@ -286,16 +289,27 @@ export function CustomerAccountPortal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, addresses: next }),
       });
-      const parsed = await safeParseJson<{ portal: CustomerPortalData }>(res);
+      const parsed = await safeParseJson<{ portal: CustomerPortalData; error?: string }>(res);
+      if (!parsed.apiUnavailable && !parsed.ok) {
+        flashFeedback(
+          parsed.error || "Impossible d'enregistrer cette adresse sur le serveur."
+        );
+        return;
+      }
       setPortal(parsed.ok && parsed.data?.portal ? parsed.data.portal : localUpdated);
+      setAddrStreet('');
+      setAddrPostal('');
+      setAddrCity('');
+      setAddrFreight('');
+      flashFeedback('Adresse transporteur enregistrée.');
     } catch {
       setPortal(localUpdated);
+      setAddrStreet('');
+      setAddrPostal('');
+      setAddrCity('');
+      setAddrFreight('');
+      flashFeedback('Adresse enregistrée localement.');
     }
-    setAddrStreet('');
-    setAddrPostal('');
-    setAddrCity('');
-    setAddrFreight('');
-    flashFeedback('Adresse transporteur enregistrée.');
   };
 
   const handleDeleteAddress = async (id: string) => {
@@ -308,8 +322,13 @@ export function CustomerAccountPortal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, addresses: next }),
       });
-      const parsed = await safeParseJson<{ portal: CustomerPortalData }>(res);
+      const parsed = await safeParseJson<{ portal: CustomerPortalData; error?: string }>(res);
+      if (!parsed.apiUnavailable && !parsed.ok) {
+        flashFeedback(parsed.error || 'Impossible de supprimer cette adresse.');
+        return;
+      }
       setPortal(parsed.ok && parsed.data?.portal ? parsed.data.portal : localUpdated);
+      flashFeedback('Adresse supprimée.');
     } catch {
       setPortal(localUpdated);
     }
@@ -339,14 +358,23 @@ export function CustomerAccountPortal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, paymentMethods: next }),
       });
-      const parsed = await safeParseJson<{ portal: CustomerPortalData }>(res);
+      const parsed = await safeParseJson<{ portal: CustomerPortalData; error?: string }>(res);
+      if (!parsed.apiUnavailable && !parsed.ok) {
+        flashFeedback(
+          parsed.error || "Impossible d'enregistrer ce moyen de paiement."
+        );
+        return;
+      }
       setPortal(parsed.ok && parsed.data?.portal ? parsed.data.portal : localUpdated);
+      setCardLast4('');
+      setCardExpiry('');
+      flashFeedback('Moyen de paiement mémorisé (format masqué sécurisé).');
     } catch {
       setPortal(localUpdated);
+      setCardLast4('');
+      setCardExpiry('');
+      flashFeedback('Moyen de paiement mémorisé localement.');
     }
-    setCardLast4('');
-    setCardExpiry('');
-    flashFeedback('Moyen de paiement mémorisé (format masqué sécurisé).');
   };
 
   const handleDeleteCard = async (id: string) => {
@@ -359,8 +387,15 @@ export function CustomerAccountPortal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, paymentMethods: next }),
       });
-      const parsed = await safeParseJson<{ portal: CustomerPortalData }>(res);
+      const parsed = await safeParseJson<{ portal: CustomerPortalData; error?: string }>(res);
+      if (!parsed.apiUnavailable && !parsed.ok) {
+        flashFeedback(
+          parsed.error || 'Impossible de supprimer ce moyen de paiement.'
+        );
+        return;
+      }
       setPortal(parsed.ok && parsed.data?.portal ? parsed.data.portal : localUpdated);
+      flashFeedback('Moyen de paiement supprimé.');
     } catch {
       setPortal(localUpdated);
     }
