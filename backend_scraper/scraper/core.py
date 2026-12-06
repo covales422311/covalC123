@@ -1,0 +1,463 @@
+from __future__ import annotations
+
+import asyncio
+import csv
+import json
+import re
+import uuid
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urljoin
+
+from bs4 import BeautifulSoup
+from playwright.async_api import async_playwright
+from pydantic import BaseModel, Field
+
+from .media import download_product_media, upgrade_image_url_to_hd
+from .sitemap import discover_product_urls, validate_public_http_url
+
+
+class CustomSelectors(BaseModel):
+    product_link: Optional[str] = None
+    title: Optional[str] = None
+    price: Optional[str] = None
+    description: Optional[str] = None
+    images: Optional[str] = None
+    video: Optional[str] = None
+
+
+class ScrapeJobRequest(BaseModel):
+    url: str = Field(..., min_length=4, max_length=1000)
+    profile: Literal["shopify", "woocommerce", "custom"] = "shopify"
+    max_products: int = Field(default=25, ge=1, le=200)
+    download_media: bool = True
+    custom_selectors: Optional[CustomSelectors] = None
+
+
+class ScrapedProduct(BaseModel):
+    id: str
+    source_url: str
+    title: str
+    price_eur: float
+    currency: str = "EUR"
+    sku: str = ""
+    description: str = ""
+    images: List[str] = Field(default_factory=list)
+    video_url: Optional[str] = None
+    specs: Dict[str, str] = Field(default_factory=dict)
+
+
+@dataclass
+class JobState:
+    job_id: str
+    target_url: str
+    profile: str
+    status: Literal["queued", "running", "completed", "failed"] = "queued"
+    progress: int = 0
+    stage: str = "En file d'attente"
+    logs: List[str] = field(default_factory=list)
+    products: List[ScrapedProduct] = field(default_factory=list)
+    zip_path: Optional[Path] = None
+    error: Optional[str] = None
+    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+    def add_log(self, msg: str) -> None:
+        stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        self.logs.append(f"[{stamp}] {msg}")
+        if len(self.logs) > 250:
+            self.logs = self.logs[-250:]
+
+
+def _parse_price(raw_text: str) -> float:
+    cleaned = re.sub(r"[^\d,\.]", "", raw_text or "")
+    if not cleaned:
+        return 0.0
+    # Handle European format "1.290,50" vs US "1,290.50"
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    elif "," in cleaned:
+        parts = cleaned.split(",")
+        if len(parts[-1]) == 2:
+            cleaned = cleaned.replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    try:
+        return round(float(cleaned), 2)
+    except ValueError:
+        return 0.0
+
+
+def _extract_json_ld_product(soup: BeautifulSoup) -> Dict[str, Any]:
+    for script in soup.select('script[type="application/ld+json"]'):
+        raw = script.string or script.get_text()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        candidates = data if isinstance(data, list) else [data]
+        for node in candidates:
+            if not isinstance(node, dict):
+                continue
+            if node.get("@graph") and isinstance(node["@graph"], list):
+                candidates.extend(node["@graph"])
+                continue
+            node_type = str(node.get("@type", "")).lower()
+            if "product" in node_type:
+                return node
+    return {}
+
+
+def _extract_video_from_soup(soup: BeautifulSoup, base_url: str, custom_selector: Optional[str]) -> Optional[str]:
+    if custom_selector:
+        for el in soup.select(custom_selector):
+            for attr in ("src", "data-src", "href"):
+                val = el.get(attr)
+                if val:
+                    return urljoin(base_url, val.strip())
+
+    # Direct <video> / <source>
+    for source in soup.select("video source[src], video[src]"):
+        src = source.get("src") or source.get("data-src")
+        if src:
+            return urljoin(base_url, src.strip())
+
+    # YouTube / Vimeo iframes
+    for iframe in soup.select("iframe[src], iframe[data-src]"):
+        src = (iframe.get("src") or iframe.get("data-src") or "").strip()
+        if any(host in src.lower() for host in ("youtube.com", "youtu.be", "vimeo.com")):
+            return urljoin(base_url, src)
+
+    # Meta og:video
+    og_video = soup.select_one('meta[property="og:video"], meta[property="og:video:secure_url"]')
+    if og_video and og_video.get("content"):
+        return urljoin(base_url, og_video["content"].strip())
+
+    return None
+
+
+def _parse_product_html(
+    html: str,
+    page_url: str,
+    profile: str,
+    custom: Optional[CustomSelectors],
+) -> Dict[str, Any]:
+    soup = BeautifulSoup(html, "lxml")
+    ld = _extract_json_ld_product(soup)
+
+    # 1. Title
+    title = ""
+    if profile == "custom" and custom and custom.title:
+        el = soup.select_one(custom.title)
+        if el:
+            title = el.get_text(" ", strip=True)
+    if not title:
+        title = str(ld.get("name") or "").strip()
+    if not title:
+        for sel in ("h1.product_title", "h1.product__title", "h1.product-single__title", "h1"):
+            el = soup.select_one(sel)
+            if el and el.get_text(strip=True):
+                title = el.get_text(" ", strip=True)
+                break
+    if not title:
+        og_title = soup.select_one('meta[property="og:title"]')
+        if og_title and og_title.get("content"):
+            title = og_title["content"].strip()
+
+    # 2. Price
+    price_eur = 0.0
+    if profile == "custom" and custom and custom.price:
+        el = soup.select_one(custom.price)
+        if el:
+            price_eur = _parse_price(el.get_text(" ", strip=True))
+    if price_eur <= 0 and ld.get("offers"):
+        offers = ld["offers"]
+        first_offer = offers[0] if isinstance(offers, list) and offers else offers
+        if isinstance(first_offer, dict):
+            price_eur = _parse_price(str(first_offer.get("price") or ""))
+    if price_eur <= 0:
+        for sel in (
+            ".price ins .amount",
+            ".price .amount",
+            ".product__price",
+            ".price-item--sale",
+            ".price-item--regular",
+            "[data-product-price]",
+            'meta[property="product:price:amount"]',
+        ):
+            el = soup.select_one(sel)
+            if el:
+                raw_p = el.get("content") if el.name == "meta" else el.get_text(" ", strip=True)
+                parsed = _parse_price(str(raw_p or ""))
+                if parsed > 0:
+                    price_eur = parsed
+                    break
+
+    # 3. Description
+    description = ""
+    if profile == "custom" and custom and custom.description:
+        el = soup.select_one(custom.description)
+        if el:
+            description = el.get_text(" ", strip=True)
+    if not description:
+        description = str(ld.get("description") or "").strip()
+    if not description:
+        for sel in (
+            ".product__description",
+            ".woocommerce-product-details__short-description",
+            "#tab-description",
+            ".product-single__description",
+            'meta[name="description"]',
+        ):
+            el = soup.select_one(sel)
+            if el:
+                txt = el.get("content") if el.name == "meta" else el.get_text(" ", strip=True)
+                if txt and len(txt.strip()) > 10:
+                    description = txt.strip()
+                    break
+
+    # 4. SKU
+    sku = str(ld.get("sku") or "").strip()
+    if not sku:
+        sku_el = soup.select_one(".sku, [data-product-sku]")
+        if sku_el:
+            sku = sku_el.get_text(" ", strip=True)
+
+    # 5. HD Images
+    raw_images: List[str] = []
+    if profile == "custom" and custom and custom.images:
+        for img in soup.select(custom.images):
+            src = img.get("data-src") or img.get("data-lazy-src") or img.get("src") or img.get("href")
+            if src:
+                raw_images.append(urljoin(page_url, src.strip()))
+
+    ld_imgs = ld.get("image")
+    if isinstance(ld_imgs, str):
+        raw_images.append(urljoin(page_url, ld_imgs))
+    elif isinstance(ld_imgs, list):
+        for item in ld_imgs:
+            if isinstance(item, str):
+                raw_images.append(urljoin(page_url, item))
+            elif isinstance(item, dict) and item.get("url"):
+                raw_images.append(urljoin(page_url, str(item["url"])))
+
+    gallery_selectors = (
+        ".woocommerce-product-gallery__image a",
+        ".woocommerce-product-gallery__image img",
+        ".product__media img",
+        ".product-gallery img",
+        ".product-single__photo img",
+        "main img",
+    )
+    for sel in gallery_selectors:
+        for node in soup.select(sel):
+            candidate = (
+                node.get("data-large_image")
+                or node.get("data-zoom-image")
+                or node.get("data-src")
+                or node.get("href")
+                or node.get("src")
+            )
+            if candidate and not candidate.startswith("data:image/"):
+                raw_images.append(urljoin(page_url, candidate.strip()))
+
+    og_img = soup.select_one('meta[property="og:image"]')
+    if og_img and og_img.get("content"):
+        raw_images.append(urljoin(page_url, og_img["content"].strip()))
+
+    # Deduplicate + upgrade to HD
+    clean_images: List[str] = []
+    seen_imgs = set()
+    for im in raw_images:
+        hd = upgrade_image_url_to_hd(im)
+        if hd and not any(skip in hd.lower() for skip in ("logo", "favicon", "sprite", "placeholder")):
+            if hd not in seen_imgs:
+                seen_imgs.add(hd)
+                clean_images.append(hd)
+
+    # 6. Video
+    video_url = _extract_video_from_soup(
+        soup, page_url, custom.video if (profile == "custom" and custom) else None
+    )
+
+    # 7. Basic technical specs table
+    specs: Dict[str, str] = {}
+    for row in soup.select("table tr, .woocommerce-product-attributes tr")[:15]:
+        cells = row.select("th, td")
+        if len(cells) >= 2:
+            k = cells[0].get_text(" ", strip=True)
+            v = cells[1].get_text(" ", strip=True)
+            if k and v and len(k) <= 60:
+                specs[k] = v
+
+    return {
+        "title": title or "Produit sans titre",
+        "price_eur": price_eur,
+        "sku": sku,
+        "description": description[:1600],
+        "images": clean_images[:12],
+        "video_url": video_url,
+        "specs": specs,
+    }
+
+
+class ScraperEngine:
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = data_dir.resolve()
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.jobs: Dict[str, JobState] = {}
+
+    def get_job(self, job_id: str) -> Optional[JobState]:
+        return self.jobs.get(job_id)
+
+    def create_job(self, req: ScrapeJobRequest) -> JobState:
+        validate_public_http_url(req.url)
+        job_id = str(uuid.uuid4())
+        state = JobState(
+            job_id=job_id,
+            target_url=req.url.strip(),
+            profile=req.profile,
+        )
+        state.add_log(f"Job créé ({req.profile}) pour {state.target_url}")
+        self.jobs[job_id] = state
+        return state
+
+    async def run_job(self, job_id: str, req: ScrapeJobRequest) -> None:
+        job = self.jobs[job_id]
+        job.status = "running"
+        job.progress = 5
+        job.stage = "Découverte des fiches produits..."
+
+        job_dir = (self.data_dir / job_id).resolve()
+        media_dir = (job_dir / "media").resolve()
+        job_dir.mkdir(parents=True, exist_ok=True)
+        media_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            product_urls = await discover_product_urls(
+                req.url,
+                req.profile,
+                max_products=req.max_products,
+                custom_link_selector=req.custom_selectors.product_link if req.custom_selectors else None,
+                log=job.add_log,
+            )
+
+            if not product_urls:
+                raise RuntimeError(
+                    "Aucune fiche produit détectée. Essayez de fournir l'URL d'une collection ou utilisez le profil CSS personnalisé."
+                )
+
+            job.add_log(f"{len(product_urls)} fiche(s) produit(s) trouvée(s). Lancement de Playwright...")
+            job.progress = 15
+            job.stage = f"Extraction de {len(product_urls)} fiches via Playwright..."
+
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=True)
+                context = await browser.new_context(
+                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                    viewport={"width": 1366, "height": 900},
+                )
+                page = await context.new_page()
+
+                total = len(product_urls)
+                for index, prod_url in enumerate(product_urls, start=1):
+                    try:
+                        validate_public_http_url(prod_url)
+                        job.stage = f"Analyse produit {index}/{total}..."
+                        await page.goto(prod_url, wait_until="domcontentloaded", timeout=30000)
+                        # Trigger lazy-loaded images & video iframes
+                        await page.evaluate(
+                            """async () => {
+                                window.scrollTo(0, document.body.scrollHeight * 0.45);
+                                await new Promise(r => setTimeout(r, 350));
+                                window.scrollTo(0, document.body.scrollHeight * 0.85);
+                                await new Promise(r => setTimeout(r, 350));
+                            }"""
+                        )
+                        html = await page.content()
+                        parsed = _parse_product_html(html, prod_url, req.profile, req.custom_selectors)
+
+                        resolved_images, resolved_video = await download_product_media(
+                            parsed["images"],
+                            parsed["video_url"],
+                            dest_dir=media_dir,
+                            public_prefix=f"/media/{job_id}",
+                            download_media=req.download_media,
+                            log=job.add_log,
+                        )
+
+                        sku = parsed["sku"] or f"IMP-{job_id[:6].upper()}-{index:03d}"
+                        item = ScrapedProduct(
+                            id=f"imp-{job_id[:8]}-{index}",
+                            source_url=prod_url,
+                            title=parsed["title"],
+                            price_eur=parsed["price_eur"],
+                            sku=sku,
+                            description=parsed["description"],
+                            images=resolved_images,
+                            video_url=resolved_video,
+                            specs=parsed["specs"],
+                        )
+                        job.products.append(item)
+                        job.add_log(
+                            f"[{index}/{total}] {item.title[:45]} · {item.price_eur:.2f} € · {len(item.images)} photo(s)"
+                            + (" · Vidéo OK" if item.video_url else "")
+                        )
+                    except Exception as item_err:
+                        job.add_log(f"[{index}/{total}] Ignoré ({prod_url}) : {item_err}")
+
+                    job.progress = min(92, 15 + int((index / total) * 77))
+
+                await context.close()
+                await browser.close()
+
+            # Build export archive (JSON + CSV + downloaded media)
+            job.stage = "Génération de l'archive ZIP & JSON..."
+            json_path = job_dir / "products.json"
+            csv_path = job_dir / "products.csv"
+            zip_path = job_dir / f"catalogue_{job_id[:8]}.zip"
+
+            json_path.write_text(
+                json.dumps([p.model_dump() for p in job.products], ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+            with csv_path.open("w", newline="", encoding="utf-8") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(["sku", "title", "price_eur", "source_url", "images", "video_url", "description"])
+                for p in job.products:
+                    writer.writerow([
+                        p.sku,
+                        p.title,
+                        p.price_eur,
+                        p.source_url,
+                        " | ".join(p.images),
+                        p.video_url or "",
+                        p.description,
+                    ])
+
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.write(json_path, arcname="products.json")
+                zf.write(csv_path, arcname="products.csv")
+                for file in media_dir.rglob("*"):
+                    if file.is_file():
+                        zf.write(file, arcname=f"media/{file.name}")
+
+            job.zip_path = zip_path
+            job.progress = 100
+            job.status = "completed"
+            job.stage = f"Extraction terminée ({len(job.products)} produits)"
+            job.add_log(f"Terminé : {len(job.products)} produit(s) extrait(s) et archive prête.")
+
+        except Exception as err:
+            job.status = "failed"
+            job.error = str(err)
+            job.stage = "Erreur lors de l'extraction"
+            job.add_log(f"ÉCHEC : {err}")

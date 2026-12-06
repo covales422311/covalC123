@@ -1057,6 +1057,10 @@ export default function App() {
           if (session) setAdminSession(session);
           navigateTo('admin');
         }}
+        onOpenAdminPortal={() => {
+          setIsAuthModalOpen(false);
+          navigateTo('admin');
+        }}
         language={language}
         currency={currency}
         companyName={settings.legal.companyName}

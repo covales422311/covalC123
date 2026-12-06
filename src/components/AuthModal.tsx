@@ -130,6 +130,7 @@ interface AuthModalProps {
   onInstantLogin: (customer: InstantCustomer) => void;
   onInstantLogout: () => void;
   onAdminLogin?: (adminToken: string, session?: AdminSessionInfo) => void;
+  onOpenAdminPortal?: () => void;
   language: Language;
   currency: Currency;
   companyName?: string;
@@ -259,6 +260,7 @@ export function AuthModal({
   onInstantLogin,
   onInstantLogout,
   onAdminLogin,
+  onOpenAdminPortal,
   language,
   currency,
   products = [],
@@ -274,6 +276,7 @@ export function AuthModal({
   const [showPwd, setShowPwd] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [adminSetupNeeded, setAdminSetupNeeded] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [activeAdminToken, setActiveAdminToken] = useState<string | null>(null);
   const [activeAdminSession, setActiveAdminSession] = useState<AdminSessionInfo | undefined>(undefined);
@@ -299,6 +302,7 @@ export function AuthModal({
       document.body.style.overflow = 'hidden';
       if (!wasOpenRef.current) {
         setErrorMsg(null);
+        setAdminSetupNeeded(false);
         setSuccessMsg(null);
       }
     }
@@ -396,7 +400,9 @@ export function AuthModal({
   const tryServerAdminPasswordLogin = async (
     cleanIdentifier: string,
     adminPwd: string
-  ): Promise<{ token: string; session?: AdminSessionInfo } | null> => {
+  ): Promise<
+    { token: string; session?: AdminSessionInfo; setupRequired?: boolean } | null
+  > => {
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
@@ -411,7 +417,14 @@ export function AuthModal({
         };
         return data.token ? { token: data.token, session: data.session } : null;
       }
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 403 && contentType.includes('application/json')) {
+        const errData = (await res.json()) as { code?: string };
+        if (errData.code === 'ADMIN_SETUP_REQUIRED') {
+          return { token: '', setupRequired: true };
+        }
+        return null;
+      }
+      if (res.status === 401) {
         return null;
       }
       return authenticateLocalStaff(cleanIdentifier, adminPwd);
@@ -432,6 +445,7 @@ export function AuthModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setAdminSetupNeeded(false);
     setSuccessMsg(null);
 
     const cleanEmail = email.trim().toLowerCase();
@@ -445,7 +459,14 @@ export function AuthModal({
       if (mode === 'login') {
         // Check server-side Root Admin or Staff credentials first
         const directAdmin = await tryServerAdminPasswordLogin(cleanEmail, password);
-        if (directAdmin && onAdminLogin) {
+        if (directAdmin?.setupRequired) {
+          setAdminSetupNeeded(true);
+          setErrorMsg(
+            "La sécurité admin a été renforcée : l'ancien mot de passe par défaut a été désactivé. Définissez votre mot de passe personnel dans l'Espace Admin (ou via ADMIN_PASSWORD dans vos secrets)."
+          );
+          return;
+        }
+        if (directAdmin && directAdmin.token && onAdminLogin) {
           completeAdminRedirect(directAdmin.token, directAdmin.session);
           return;
         }
@@ -742,9 +763,20 @@ export function AuthModal({
               </div>
 
               {errorMsg && (
-                <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-800">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="break-words">{errorMsg}</span>
+                <div className="space-y-2 p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-800">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="break-words">{errorMsg}</span>
+                  </div>
+                  {adminSetupNeeded && onOpenAdminPortal && (
+                    <button
+                      type="button"
+                      onClick={onOpenAdminPortal}
+                      className="w-full py-2 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Configurer mon mot de passe Admin →
+                    </button>
+                  )}
                 </div>
               )}
 

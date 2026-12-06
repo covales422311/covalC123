@@ -1194,14 +1194,14 @@ export async function createApp(): Promise<express.Express> {
       return;
     }
     const { password } = (req.body || {}) as { password?: string };
-    const clean = typeof password === 'string' ? password.trim() : '';
-    if (clean.length < 8) {
+    const rawPass = typeof password === 'string' ? password : '';
+    if (rawPass.trim().length < 8) {
       res.status(400).json({
         error: 'Choisissez un mot de passe d’au moins 8 caractères.',
       });
       return;
     }
-    adminPasswordHash = hashPasswordScrypt(clean);
+    adminPasswordHash = hashPasswordScrypt(rawPass);
     await persistStoreState();
     const token = await issueAdminToken({
       role: 'root',
@@ -1813,6 +1813,10 @@ export async function createApp(): Promise<express.Express> {
           Array.isArray(body.gallery) && body.gallery.length > 0
             ? body.gallery
             : [primaryImg],
+        videoUrl:
+          typeof body.videoUrl === 'string' && body.videoUrl.trim()
+            ? body.videoUrl.trim()
+            : undefined,
         inStock,
         stockCount,
         reserveStockCount,

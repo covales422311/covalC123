@@ -41,6 +41,7 @@ import {
   Video,
   Star,
   X,
+  DownloadCloud,
 } from 'lucide-react';
 import type {
   AdminSessionInfo,
@@ -98,6 +99,7 @@ import { StaffRbacPanel } from './admin/StaffRbacPanel';
 import { CustomizationStudioPanel } from './admin/CustomizationStudioPanel';
 import { CommunicationsWorkflowPanel } from './admin/CommunicationsWorkflowPanel';
 import { AiSourcingPanel } from './admin/AiSourcingPanel';
+import { CatalogImporterPanel } from './admin/CatalogImporterPanel';
 import { MediaUploadProgress } from './admin/MediaUploadProgress';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import {
@@ -127,6 +129,7 @@ type AdminTab =
   | 'payment_hub'
   | 'logistics'
   | 'catalog_orders'
+  | 'catalog_import'
   | 'ai_sourcing';
 type CatalogOrdersSubTab = 'catalog' | 'suppliers' | 'orders';
 
@@ -649,11 +652,13 @@ export function AdminPage({
       payment_hub: p.managePayments,
       logistics: p.manageSettings,
       catalog_orders: !p.hideCatalog || p.viewOrders,
+      catalog_import: p.editCatalog || p.manageXpAkontche,
       ai_sourcing: p.manageXpAkontche,
     };
     if (!tabAllowed[activeTab]) {
       const order: AdminTab[] = [
         'catalog_orders',
+        'catalog_import',
         'ai_sourcing',
         'studio',
         'comms',
@@ -1857,8 +1862,8 @@ export function AdminPage({
 
             {needsInitialSetup ? (
               <form onSubmit={handleInitialSetup} className="space-y-4">
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  Première installation : définissez le mot de passe du compte Direction (ou renseignez <code className="font-mono font-semibold">ADMIN_PASSWORD</code> dans vos secrets serveur).
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                  <strong>Configuration requise du mot de passe Admin :</strong> par sécurité, l’ancien mot de passe par défaut a été désactivé. Définissez ci-dessous votre mot de passe Direction (min. 8 caractères — vous pouvez saisir celui de votre choix) ou renseignez <code className="font-mono font-semibold">ADMIN_PASSWORD</code> dans vos secrets serveur.
                 </div>
                 <div>
                   <label
@@ -2227,6 +2232,20 @@ export function AdminPage({
                 >
                   <Package className="w-4 h-4 shrink-0" />
                   <span>Catalogue &amp; Commandes</span>
+                </button>
+              )}
+              {(can('editCatalog') || can('manageXpAkontche')) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('catalog_import')}
+                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'catalog_import'
+                      ? 'bg-[#059669] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <DownloadCloud className="w-4 h-4 shrink-0" />
+                  <span>Importation Catalogue</span>
                 </button>
               )}
               {can('manageXpAkontche') && (
@@ -5576,7 +5595,25 @@ export function AdminPage({
               />
             )}
 
-            {/* TAB 6: MODULE IA DE SOURCING & VEILLE INTERNATIONALE */}
+            {/* TAB 6: IMPORTATION CATALOGUE EXTERNE */}
+            {activeTab === 'catalog_import' &&
+              token &&
+              (can('editCatalog') || can('manageXpAkontche')) && (
+                <CatalogImporterPanel
+                  adminToken={token}
+                  companyName={settingsDraft.legal.companyName}
+                  existingProducts={products}
+                  onProductImported={(updatedProducts) => {
+                    setProducts(updatedProducts);
+                    onProductsUpdated(updatedProducts);
+                    saveLocalProductsSnapshot(updatedProducts);
+                  }}
+                  onNotify={notifySaved}
+                  onError={notifyError}
+                />
+              )}
+
+            {/* TAB 7: MODULE IA DE SOURCING & VEILLE INTERNATIONALE */}
             {activeTab === 'ai_sourcing' && token && can('manageXpAkontche') && (
               <AiSourcingPanel
                 adminToken={token}
