@@ -37,8 +37,8 @@ class CustomSelectors(BaseModel):
 
 class ScrapeJobRequest(BaseModel):
     url: str = Field(..., min_length=4, max_length=1000)
-    profile: Literal["shopify", "woocommerce", "custom"] = "shopify"
-    max_products: int = Field(default=25, ge=1, le=200)
+    profile: Literal["auto", "shopify", "woocommerce", "custom"] = "auto"
+    max_products: int = Field(default=5, ge=1, le=200)
     download_media: bool = True
     custom_selectors: Optional[CustomSelectors] = None
 
@@ -106,7 +106,7 @@ def _parse_price(raw_text: str) -> float:
             cleaned = cleaned.replace(",", "")
     elif "," in cleaned:
         parts = cleaned.split(",")
-        if len(parts[-1]) == 2:
+        if len(parts[-1]) in (1, 2):
             cleaned = cleaned.replace(",", ".")
         else:
             cleaned = cleaned.replace(",", "")
@@ -132,13 +132,60 @@ def _extract_json_ld_product(soup: BeautifulSoup) -> Dict[str, Any]:
             if node.get("@graph") and isinstance(node["@graph"], list):
                 candidates.extend(node["@graph"])
                 continue
-            node_type = str(node.get("@type", "")).lower()
-            if "product" in node_type:
+            raw_type = node.get("@type", "")
+            type_text = (
+                " ".join(str(t) for t in raw_type)
+                if isinstance(raw_type, list)
+                else str(raw_type)
+            ).lower()
+            if "product" in type_text and "collection" not in type_text and "itemlist" not in type_text:
                 return node
     return {}
 
 
-def _extract_video_from_soup(soup: BeautifulSoup, base_url: str, custom_selector: Optional[str]) -> Optional[str]:
+def _extract_price_from_json_ld(ld: Dict[str, Any]) -> float:
+    offers = ld.get("offers")
+    if not offers:
+        return 0.0
+    offer_list = offers if isinstance(offers, list) else [offers]
+    for offer in offer_list:
+        if not isinstance(offer, dict):
+            continue
+        for key in ("price", "lowPrice", "highPrice"):
+            val = offer.get(key)
+            if val is not None and str(val).strip():
+                parsed = _parse_price(str(val))
+                if parsed > 0:
+                    return parsed
+        spec = offer.get("priceSpecification")
+        if isinstance(spec, dict) and spec.get("price") is not None:
+            parsed = _parse_price(str(spec.get("price")))
+            if parsed > 0:
+                return parsed
+        elif isinstance(spec, list):
+            for s in spec:
+                if isinstance(s, dict) and s.get("price") is not None:
+                    parsed = _parse_price(str(s.get("price")))
+                    if parsed > 0:
+                        return parsed
+    return 0.0
+
+
+def _strip_html_text(raw_text: str) -> str:
+    txt = (raw_text or "").strip()
+    if not txt:
+        return ""
+    if "<" in txt and ">" in txt:
+        return BeautifulSoup(txt, "lxml").get_text(" ", strip=True)
+    return txt
+
+
+def _extract_video_from_soup(
+    soup: BeautifulSoup,
+    base_url: str,
+    ld: Dict[str, Any],
+    custom_selector: Optional[str],
+) -> Optional[str]:
     if custom_selector:
         for el in soup.select(custom_selector):
             for attr in ("src", "data-src", "href"):
@@ -146,22 +193,35 @@ def _extract_video_from_soup(soup: BeautifulSoup, base_url: str, custom_selector
                 if val:
                     return urljoin(base_url, val.strip())
 
-    # Direct <video> / <source>
+    # 1. Schema.org JSON-LD video / subjectOf
+    for key in ("video", "subjectOf"):
+        v_node = ld.get(key)
+        candidates = v_node if isinstance(v_node, list) else ([v_node] if v_node else [])
+        for item in candidates:
+            if isinstance(item, str) and item.strip():
+                return urljoin(base_url, item.strip())
+            if isinstance(item, dict):
+                for v_field in ("contentUrl", "embedUrl", "url"):
+                    v_val = item.get(v_field)
+                    if isinstance(v_val, str) and v_val.strip():
+                        return urljoin(base_url, v_val.strip())
+
+    # 2. OpenGraph og:video
+    og_video = soup.select_one('meta[property="og:video:secure_url"], meta[property="og:video"]')
+    if og_video and og_video.get("content"):
+        return urljoin(base_url, og_video["content"].strip())
+
+    # 3. Direct <video> / <source>
     for source in soup.select("video source[src], video[src]"):
         src = source.get("src") or source.get("data-src")
         if src:
             return urljoin(base_url, src.strip())
 
-    # YouTube / Vimeo iframes
+    # 4. YouTube / Vimeo iframes
     for iframe in soup.select("iframe[src], iframe[data-src]"):
         src = (iframe.get("src") or iframe.get("data-src") or "").strip()
         if any(host in src.lower() for host in ("youtube.com", "youtu.be", "vimeo.com")):
             return urljoin(base_url, src)
-
-    # Meta og:video
-    og_video = soup.select_one('meta[property="og:video"], meta[property="og:video:secure_url"]')
-    if og_video and og_video.get("content"):
-        return urljoin(base_url, og_video["content"].strip())
 
     return None
 
@@ -175,69 +235,100 @@ def _parse_product_html(
     soup = BeautifulSoup(html, "lxml")
     ld = _extract_json_ld_product(soup)
 
-    # 1. Title
+    # 1. Title: Custom -> Schema.org JSON-LD -> OpenGraph -> Microdata -> Generic H1
     title = ""
     if profile == "custom" and custom and custom.title:
         el = soup.select_one(custom.title)
         if el:
             title = el.get_text(" ", strip=True)
     if not title:
-        title = str(ld.get("name") or "").strip()
+        title = _strip_html_text(str(ld.get("name") or ""))
+    if not title:
+        og_title = soup.select_one('meta[property="og:title"]')
+        if og_title and og_title.get("content"):
+            title = og_title["content"].strip()
+    if not title:
+        micro_name = soup.select_one('[itemprop="name"]')
+        if micro_name:
+            title = (micro_name.get("content") or micro_name.get_text(" ", strip=True) or "").strip()
     if not title:
         for sel in ("h1.product_title", "h1.product__title", "h1.product-single__title", "h1"):
             el = soup.select_one(sel)
             if el and el.get_text(strip=True):
                 title = el.get_text(" ", strip=True)
                 break
-    if not title:
-        og_title = soup.select_one('meta[property="og:title"]')
-        if og_title and og_title.get("content"):
-            title = og_title["content"].strip()
+    if not title and soup.title:
+        title = soup.title.get_text(" ", strip=True)
 
-    # 2. Price
+    # 2. Price: Custom -> Schema.org JSON-LD -> OpenGraph -> Microdata -> Generic HTML
     price_eur = 0.0
     if profile == "custom" and custom and custom.price:
         el = soup.select_one(custom.price)
         if el:
             price_eur = _parse_price(el.get_text(" ", strip=True))
-    if price_eur <= 0 and ld.get("offers"):
-        offers = ld["offers"]
-        first_offer = offers[0] if isinstance(offers, list) and offers else offers
-        if isinstance(first_offer, dict):
-            price_eur = _parse_price(str(first_offer.get("price") or ""))
+    if price_eur <= 0:
+        price_eur = _extract_price_from_json_ld(ld)
+    if price_eur <= 0:
+        for meta_sel in (
+            'meta[property="product:price:amount"]',
+            'meta[property="og:price:amount"]',
+            'meta[name="twitter:data1"]',
+        ):
+            m_el = soup.select_one(meta_sel)
+            if m_el and m_el.get("content"):
+                parsed_m = _parse_price(str(m_el["content"]))
+                if parsed_m > 0:
+                    price_eur = parsed_m
+                    break
     if price_eur <= 0:
         for sel in (
+            '[itemprop="price"]',
             ".price ins .amount",
             ".price .amount",
+            ".current-price [itemprop='price']",
+            ".current-price",
             ".product__price",
             ".price-item--sale",
             ".price-item--regular",
             "[data-product-price]",
-            'meta[property="product:price:amount"]',
+            "[data-price-amount]",
+            '[class*="price"]',
+            '[class*="prix"]',
         ):
-            el = soup.select_one(sel)
-            if el:
-                raw_p = el.get("content") if el.name == "meta" else el.get_text(" ", strip=True)
+            for el in soup.select(sel)[:6]:
+                raw_p = el.get("content") or el.get("data-price-amount") or el.get_text(" ", strip=True)
                 parsed = _parse_price(str(raw_p or ""))
                 if parsed > 0:
                     price_eur = parsed
                     break
+            if price_eur > 0:
+                break
 
-    # 3. Description
+    # 3. Description: Custom -> Schema.org JSON-LD -> OpenGraph -> Microdata -> Generic HTML
     description = ""
     if profile == "custom" and custom and custom.description:
         el = soup.select_one(custom.description)
         if el:
             description = el.get_text(" ", strip=True)
     if not description:
-        description = str(ld.get("description") or "").strip()
+        description = _strip_html_text(str(ld.get("description") or ""))
+    if not description:
+        for meta_sel in ('meta[property="og:description"]', 'meta[name="description"]'):
+            m_desc = soup.select_one(meta_sel)
+            if m_desc and m_desc.get("content") and len(m_desc["content"].strip()) > 10:
+                description = m_desc["content"].strip()
+                break
     if not description:
         for sel in (
+            '[itemprop="description"]',
             ".product__description",
+            ".product-description",
             ".woocommerce-product-details__short-description",
             "#tab-description",
+            "#description",
             ".product-single__description",
-            'meta[name="description"]',
+            '[class*="product-description"]',
+            '[class*="description"]',
         ):
             el = soup.select_one(sel)
             if el:
@@ -247,13 +338,13 @@ def _parse_product_html(
                     break
 
     # 4. SKU
-    sku = str(ld.get("sku") or "").strip()
+    sku = str(ld.get("sku") or ld.get("mpn") or "").strip()
     if not sku:
-        sku_el = soup.select_one(".sku, [data-product-sku]")
+        sku_el = soup.select_one('[itemprop="sku"], .sku, [data-product-sku]')
         if sku_el:
-            sku = sku_el.get_text(" ", strip=True)
+            sku = (sku_el.get("content") or sku_el.get_text(" ", strip=True) or "").strip()
 
-    # 5. HD Images (prioritizing highest resolution in srcset & skipping small <300px icons)
+    # 5. HD Images: Custom -> Schema.org JSON-LD -> OpenGraph -> Microdata -> Generic Galleries
     def _is_obviously_small_img(tag: Any) -> bool:
         for attr in ("width", "height"):
             raw_dim = tag.get(attr)
@@ -273,7 +364,8 @@ def _parse_product_html(
                 if best:
                     return urljoin(page_url, best)
         candidate = (
-            node.get("data-large_image")
+            node.get("content")
+            or node.get("data-large_image")
             or node.get("data-zoom-image")
             or node.get("data-src")
             or node.get("data-lazy-src")
@@ -291,22 +383,40 @@ def _parse_product_html(
             if best_img:
                 raw_images.append(best_img)
 
+    # Schema.org JSON-LD images
     ld_imgs = ld.get("image")
     if isinstance(ld_imgs, str):
         raw_images.append(urljoin(page_url, ld_imgs))
+    elif isinstance(ld_imgs, dict):
+        u = ld_imgs.get("url") or ld_imgs.get("contentUrl")
+        if u:
+            raw_images.append(urljoin(page_url, str(u)))
     elif isinstance(ld_imgs, list):
         for item in ld_imgs:
             if isinstance(item, str):
                 raw_images.append(urljoin(page_url, item))
-            elif isinstance(item, dict) and item.get("url"):
-                raw_images.append(urljoin(page_url, str(item["url"])))
+            elif isinstance(item, dict):
+                u = item.get("url") or item.get("contentUrl")
+                if u:
+                    raw_images.append(urljoin(page_url, str(u)))
 
+    # OpenGraph images
+    for og_sel in ('meta[property="og:image:secure_url"]', 'meta[property="og:image"]'):
+        for og_img in soup.select(og_sel):
+            if og_img.get("content"):
+                raw_images.append(urljoin(page_url, og_img["content"].strip()))
+
+    # Microdata & generic HTML product galleries
     gallery_selectors = (
+        '[itemprop="image"]',
         ".woocommerce-product-gallery__image a",
         ".woocommerce-product-gallery__image img",
         ".product__media img",
         ".product-gallery img",
         ".product-single__photo img",
+        '[class*="product"] [class*="gallery"] img',
+        '[class*="product"] [class*="image"] img',
+        '[class*="gallery"] img',
         "main img",
     )
     for sel in gallery_selectors:
@@ -314,10 +424,6 @@ def _parse_product_html(
             best_img = _extract_best_node_image(node)
             if best_img:
                 raw_images.append(best_img)
-
-    og_img = soup.select_one('meta[property="og:image:secure_url"], meta[property="og:image"]')
-    if og_img and og_img.get("content"):
-        raw_images.append(urljoin(page_url, og_img["content"].strip()))
 
     # Deduplicate + clean CDN resize params/suffixes to HD
     clean_images: List[str] = []
@@ -329,14 +435,28 @@ def _parse_product_html(
                 seen_imgs.add(hd)
                 clean_images.append(hd)
 
-    # 6. Video
+    # 6. Video (JSON-LD / OpenGraph / <video> / iframes)
     video_url = _extract_video_from_soup(
-        soup, page_url, custom.video if (profile == "custom" and custom) else None
+        soup, page_url, ld, custom.video if (profile == "custom" and custom) else None
     )
 
     # 7. Basic technical specs table
     specs: Dict[str, str] = {}
-    for row in soup.select("table tr, .woocommerce-product-attributes tr")[:15]:
+    brand_node = ld.get("brand")
+    if isinstance(brand_node, dict) and brand_node.get("name"):
+        specs["Marque"] = str(brand_node["name"]).strip()
+    elif isinstance(brand_node, str) and brand_node.strip():
+        specs["Marque"] = brand_node.strip()
+
+    for row in soup.select("table tr, .woocommerce-product-attributes tr, dl.data-sheet dt, .product-features dt")[:15]:
+        if row.name == "dt":
+            dd = row.find_next_sibling("dd")
+            if dd:
+                k = row.get_text(" ", strip=True)
+                v = dd.get_text(" ", strip=True)
+                if k and v and len(k) <= 60:
+                    specs[k] = v
+            continue
         cells = row.select("th, td")
         if len(cells) >= 2:
             k = cells[0].get_text(" ", strip=True)
@@ -455,10 +575,11 @@ class ScraperEngine:
                 custom_link_selector=req.custom_selectors.product_link if req.custom_selectors else None,
                 log=job.add_log,
             )
+            gc.collect()
 
             if not product_urls:
                 raise RuntimeError(
-                    "Aucune fiche produit détectée. Essayez de fournir l'URL d'une collection ou utilisez le profil CSS personnalisé."
+                    "Aucune fiche produit détectée. Essayez d'indiquer directement l'URL d'une fiche produit, d'une collection ou utilisez le mode CSS personnalisé."
                 )
 
             job.add_log(f"{len(product_urls)} fiche(s) produit(s) trouvée(s). Lancement de Playwright (mode économie RAM)...")

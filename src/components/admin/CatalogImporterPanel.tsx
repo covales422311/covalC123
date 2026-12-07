@@ -41,7 +41,7 @@ interface CatalogImporterPanelProps {
   onError: (msg: string) => void;
 }
 
-type ScraperProfile = 'shopify' | 'woocommerce' | 'custom';
+type ScraperProfile = 'auto' | 'shopify' | 'woocommerce' | 'custom';
 
 interface ScraperConfig {
   apiUrl: string;
@@ -174,8 +174,8 @@ export function CatalogImporterPanel({
 
   // Extraction form states
   const [targetStoreUrl, setTargetStoreUrl] = useState('');
-  const [profile, setProfile] = useState<ScraperProfile>('shopify');
-  const [maxProducts, setMaxProducts] = useState(25);
+  const [profile, setProfile] = useState<ScraperProfile>('auto');
+  const [maxProducts, setMaxProducts] = useState(5);
   const [downloadMedia, setDownloadMedia] = useState(true);
   const [defaultCategory, setDefaultCategory] =
     useState<ProductCategory>('ebikes');
@@ -404,7 +404,7 @@ export function CatalogImporterPanel({
         body: JSON.stringify({
           url: safeTarget,
           profile,
-          max_products: Math.max(1, Math.min(200, Number(maxProducts) || 25)),
+          max_products: Math.max(1, Math.min(200, Number(maxProducts) || 5)),
           download_media: downloadMedia,
           custom_selectors: profile === 'custom' ? customSelectors : undefined,
         }),
@@ -717,8 +717,9 @@ export function CatalogImporterPanel({
             Connectez votre microservice Python FastAPI (hébergé sur Railway,
             Render ou VPS via{' '}
             <code className="font-mono text-emerald-300">backend_scraper/</code>
-            ), extrayez automatiquement les fiches produits Shopify, WooCommerce
-            ou personnalisées, puis injectez-les en 1 clic dans votre catalogue.
+            ), collez simplement l’URL d’une fiche produit, d’une catégorie ou
+            d’une boutique complète et importez textes, photos HD et vidéos en 1
+            clic grâce à l’auto-détection universelle.
           </p>
         </div>
         {jobState?.download_ready && (
@@ -864,8 +865,9 @@ export function CatalogImporterPanel({
             <span>Paramètres d’extraction du catalogue externe</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Indiquez l’URL d’une boutique ou d’une fiche produit, choisissez le
-            profil technique et les paramètres d’injection dans votre catalogue.
+            Indiquez simplement l’URL d’une fiche produit, d’une collection ou
+            d’une boutique : le moteur détecte automatiquement la structure
+            (Shopify, WooCommerce, PrestaShop, Magento, sur mesure).
           </p>
         </div>
 
@@ -875,7 +877,7 @@ export function CatalogImporterPanel({
               htmlFor="scraper-target-url"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              URL de la boutique ou page produit externe *
+              URL de la boutique, catégorie ou fiche produit externe *
             </label>
             <input
               id="scraper-target-url"
@@ -883,7 +885,7 @@ export function CatalogImporterPanel({
               required
               value={targetStoreUrl}
               onChange={(e) => setTargetStoreUrl(e.target.value)}
-              placeholder="https://boutique-externe.com/collections/velos-electriques"
+              placeholder="https://boutique-externe.com/vtt-electriques"
               className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
             />
           </div>
@@ -893,7 +895,7 @@ export function CatalogImporterPanel({
               htmlFor="scraper-profile"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              Profil d’extraction *
+              Mode d’extraction *
             </label>
             <select
               id="scraper-profile"
@@ -901,6 +903,7 @@ export function CatalogImporterPanel({
               onChange={(e) => setProfile(e.target.value as ScraperProfile)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#10B981]"
             >
+              <option value="auto">Auto-détection universelle (Recommandé)</option>
               <option value="shopify">Shopify (/products.json + HD)</option>
               <option value="woocommerce">WooCommerce (Store API + HTML)</option>
               <option value="custom">Sélecteurs CSS personnalisés</option>
@@ -1009,7 +1012,7 @@ export function CatalogImporterPanel({
               htmlFor="scraper-max-products"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              Limite max de produits (1–200)
+              Limite max de produits (recommandé : 5)
             </label>
             <input
               id="scraper-max-products"
@@ -1017,7 +1020,9 @@ export function CatalogImporterPanel({
               min={1}
               max={200}
               value={maxProducts}
-              onChange={(e) => setMaxProducts(Number(e.target.value) || 25)}
+              onChange={(e) =>
+                setMaxProducts(Math.max(1, Math.min(200, Number(e.target.value) || 5)))
+              }
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </div>
@@ -1077,6 +1082,18 @@ export function CatalogImporterPanel({
             </label>
           </div>
         </div>
+
+        {maxProducts > 10 && (
+          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong>Attention (Plan gratuit Render — 512 Mo RAM) :</strong>{' '}
+              extraire plus de 10 produits d’un coup peut saturer la mémoire de
+              Chromium. Privilégiez des lots de <strong>5 à 10 produits</strong>{' '}
+              pour une stabilité optimale.
+            </div>
+          </div>
+        )}
 
         {modeExpedition === 'dropshipping' && (
           <div className="max-w-md">
