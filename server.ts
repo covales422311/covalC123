@@ -75,6 +75,7 @@ import {
   getSupabaseConnectionInfo,
   initSupabaseClients,
   pullSupabaseOrdersIntoMemory,
+  pullSupabaseProductsIntoMemory,
   pullSupabaseSettingsIntoMemory,
   pushOrderStatusToSupabase,
   pushOrderToSupabase,
@@ -88,11 +89,27 @@ import {
   type CsvColumnMapping,
 } from './src/utils/csvCatalogImport.ts';
 import {
+  dispatchBankTransferEmail,
   dispatchContactEmail,
+  dispatchNewsletterOptInEmail,
   dispatchOrderConfirmationEmail,
+  escapeHtml,
   getNotificationsServerStatus,
+  isValidEmail,
   triggerMakeOrderWebhook,
 } from './server/notifications.ts';
+import {
+  confirmNewsletterSubscriberByToken,
+  createOrRefreshNewsletterSubscriber,
+  deleteCampaign,
+  initCampaignsAndEmails,
+  listCampaigns,
+  listEmailTemplates,
+  listNewsletterSubscribers,
+  updateEmailTemplate,
+  upsertCampaign,
+} from './server/campaignsAndEmails.ts';
+import { detectSeasonalPeriodPreset } from './src/utils/seasonalCampaigns.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -753,6 +770,10 @@ export async function createApp(): Promise<express.Express> {
     );
     await persistStoreState();
   }
+  const pulledProductsFromSupabase = await pullSupabaseProductsIntoMemory(liveProducts);
+  if (pulledProductsFromSupabase) {
+    await persistStoreState();
+  }
   await loadStockAlerts();
   await loadSourcingCache();
   if (ensureReserveStockDefaults(liveProducts)) {
@@ -763,6 +784,7 @@ export async function createApp(): Promise<express.Express> {
   if (pulledOrdersFromSupabase) {
     await persistStoreState();
   }
+  await initCampaignsAndEmails(liveSettings);
   await initPaymentStore(liveOrders, liveSettings);
   if (!IS_VERCEL_RUNTIME) {
     setInterval(() => {
@@ -1025,11 +1047,36 @@ export async function createApp(): Promise<express.Express> {
         const storedOrder =
           liveOrders.find((o) => o.orderNumber === body.order?.orderNumber) ||
           body.order;
+        const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+        const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+        const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
+
         const result = await dispatchOrderConfirmationEmail(
           storedOrder,
-          liveSettings
+          liveSettings,
+          liveProducts,
+          appBaseUrl
         );
-        res.status(200).json(result);
+        const logs = result.log ? [result.log] : [];
+
+        const isBankTransfer =
+          storedOrder.provider.toLowerCase().includes('virement') ||
+          storedOrder.paymentStatus === 'En attente de virement';
+        if (isBankTransfer) {
+          try {
+            const bankResult = await dispatchBankTransferEmail(
+              storedOrder,
+              liveSettings,
+              liveProducts,
+              appBaseUrl
+            );
+            if (bankResult.log) logs.push(bankResult.log);
+          } catch {
+            // Non-blocking fallback
+          }
+        }
+
+        res.status(200).json({ ...result, logs });
         return;
       }
 
@@ -1054,6 +1101,188 @@ export async function createApp(): Promise<express.Express> {
     }
   );
 
+  // Seasonal Campaigns Public & Admin APIs
+  app.get('/api/campaigns', (_req: Request, res: Response) => {
+    res.json({ campaigns: listCampaigns() });
+  });
+
+  app.post('/api/admin/campaigns', requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const saved = await upsertCampaign(req.body || {});
+      res.status(201).json({ campaign: saved, campaigns: listCampaigns() });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Création campagne impossible.',
+      });
+    }
+  });
+
+  app.put('/api/admin/campaigns/:id', requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const saved = await upsertCampaign({ ...(req.body || {}), id: String(req.params.id) });
+      res.json({ campaign: saved, campaigns: listCampaigns() });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Mise à jour campagne impossible.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/campaigns/:id', requireAdmin, async (req: Request, res: Response) => {
+    const campaigns = await deleteCampaign(String(req.params.id));
+    res.json({ campaigns });
+  });
+
+  app.post('/api/admin/campaigns/generate-ai', requireAdmin, async (req: Request, res: Response) => {
+    const { promptHint, seasonType } = (req.body || {}) as {
+      promptHint?: string;
+      seasonType?: string;
+    };
+    const preset = detectSeasonalPeriodPreset();
+    const fallback = {
+      title: promptHint?.trim() ? `${preset.label} — ${promptHint.trim()}` : preset.title,
+      subtitle: preset.subtitle,
+      badgeText: preset.badgeText,
+      promoCode: preset.promoCode,
+      discountPercent: preset.discountPercent,
+      seasonType: seasonType || preset.seasonType,
+      bannerGradientFrom: preset.bannerGradientFrom,
+      bannerGradientTo: preset.bannerGradientTo,
+    };
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!isConfiguredSecret(apiKey, ['MY_GEMINI_'])) {
+      res.json({ suggestion: fallback, source: 'calendar-preset' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey: apiKey!.trim(),
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `Génère une campagne promotionnelle saisonnière e-commerce en français pour ${liveSettings.legal.companyName} (vélos électriques, trottinettes, quadricycles). Période demandée : ${seasonType || preset.label}. Consigne admin : ${promptHint || 'Offre saisonnière harmonisée vert forêt & dynamisme'}.`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              badgeText: { type: Type.STRING },
+              promoCode: { type: Type.STRING },
+              discountPercent: { type: Type.NUMBER },
+              bannerGradientFrom: { type: Type.STRING },
+              bannerGradientTo: { type: Type.STRING },
+            },
+            required: [
+              'title',
+              'subtitle',
+              'badgeText',
+              'promoCode',
+              'discountPercent',
+              'bannerGradientFrom',
+              'bannerGradientTo',
+            ],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim()) as Record<string, unknown>;
+      res.json({
+        suggestion: {
+          title: String(parsed.title || fallback.title),
+          subtitle: String(parsed.subtitle || fallback.subtitle),
+          badgeText: String(parsed.badgeText || fallback.badgeText).toUpperCase(),
+          promoCode: String(parsed.promoCode || fallback.promoCode)
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '')
+            .slice(0, 16),
+          discountPercent: Math.max(5, Math.min(50, Number(parsed.discountPercent || fallback.discountPercent))),
+          seasonType: seasonType || preset.seasonType,
+          bannerGradientFrom: String(parsed.bannerGradientFrom || '#064e3b'),
+          bannerGradientTo: String(parsed.bannerGradientTo || '#047857'),
+        },
+        source: 'gemini-ai',
+      });
+    } catch {
+      res.json({ suggestion: fallback, source: 'calendar-preset' });
+    }
+  });
+
+  // Editable Transactional Email Templates (Admin)
+  app.get('/api/admin/email-templates', requireAdmin, (_req: Request, res: Response) => {
+    res.json({ templates: listEmailTemplates(liveSettings) });
+  });
+
+  app.put('/api/admin/email-templates/:key', requireAdmin, async (req: Request, res: Response) => {
+    const key = String(req.params.key || '');
+    if (key !== 'order_ack' && key !== 'bank_transfer' && key !== 'newsletter_optin') {
+      res.status(400).json({ error: 'Clé de modèle d’e-mail invalide.' });
+      return;
+    }
+    const updated = await updateEmailTemplate(key, req.body || {}, liveSettings);
+    res.json({ template: updated, templates: listEmailTemplates(liveSettings) });
+  });
+
+  // Newsletter Double Opt-In Endpoints
+  app.post('/api/newsletter/subscribe', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as { email?: string; source?: 'footer' | 'checkout' };
+    const email = typeof body.email === 'string' ? body.email.trim() : '';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Veuillez saisir une adresse e-mail valide.' });
+      return;
+    }
+
+    const sub = await createOrRefreshNewsletterSubscriber(
+      email,
+      body.source === 'checkout' ? 'checkout' : 'footer'
+    );
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+    const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
+    const confirmUrl = `${appBaseUrl}/api/newsletter/confirm?token=${encodeURIComponent(sub.token)}`;
+
+    let sentLive = false;
+    try {
+      const dispatch = await dispatchNewsletterOptInEmail(
+        sub.email,
+        confirmUrl,
+        liveSettings,
+        appBaseUrl
+      );
+      sentLive = dispatch.sentLive;
+    } catch {
+      // Non-blocking
+    }
+
+    res.status(201).json({
+      ok: true,
+      status: sub.status,
+      sentLive,
+      message:
+        sub.status === 'confirmed'
+          ? 'Votre adresse est déjà inscrite à notre newsletter.'
+          : 'Un e-mail de confirmation vient de vous être envoyé.',
+    });
+  });
+
+  app.get('/api/newsletter/confirm', async (req: Request, res: Response) => {
+    const token = String(req.query.token || '').trim();
+    const confirmed = await confirmNewsletterSubscriberByToken(token);
+    const company = escapeHtml(liveSettings.legal.companyName);
+    if (!confirmed) {
+      res.status(404).send(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Confirmation Newsletter</title></head><body style="font-family:sans-serif;text-align:center;padding:60px 20px;background:#f8fafc;color:#0f172a;"><h1>Lien expiré ou invalide</h1><p>Ce lien de confirmation newsletter n’est plus valide.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#003314;color:#fff;text-decoration:none;border-radius:8px;">Retour à la boutique</a></body></html>`);
+      return;
+    }
+    res.status(200).send(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Abonnement confirmé — ${company}</title></head><body style="font-family:sans-serif;text-align:center;padding:60px 20px;background:#f0fdf4;color:#0f172a;"><div style="max-width:520px;margin:0 auto;background:#fff;padding:36px;border-radius:16px;border:1px solid #bbf7d0;"><div style="font-size:44px;color:#059669;">✓</div><h1 style="color:#003314;">Abonnement confirmé !</h1><p>Merci, votre adresse <strong>${escapeHtml(confirmed.email)}</strong> est désormais inscrite à la newsletter ${company}.</p><a href="/" style="display:inline-block;margin-top:18px;padding:12px 28px;background:#003314;color:#fff;text-decoration:none;border-radius:8px;font-weight:700;">Découvrir la boutique</a></div></body></html>`);
+  });
+
+  app.get('/api/admin/newsletter/subscribers', requireAdmin, (_req: Request, res: Response) => {
+    res.json({ subscribers: listNewsletterSubscribers() });
+  });
+
   // Public Order Persistence API
   app.post('/api/orders', async (req: Request, res: Response) => {
     const order = req.body as OrderRecord;
@@ -1076,6 +1305,23 @@ export async function createApp(): Promise<express.Express> {
       await pushOrderToSupabase(order);
       void triggerMakeOrderWebhook(order, liveProducts);
       void scheduleOrderCommunicationsT1(order, liveSettings);
+
+      if (order.newsletterOptIn && isValidEmail(order.customer?.email)) {
+        const sub = await createOrRefreshNewsletterSubscriber(
+          order.customer.email,
+          'checkout'
+        );
+        const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+        const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+        const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
+        const confirmUrl = `${appBaseUrl}/api/newsletter/confirm?token=${encodeURIComponent(sub.token)}`;
+        void dispatchNewsletterOptInEmail(
+          sub.email,
+          confirmUrl,
+          liveSettings,
+          appBaseUrl
+        );
+      }
     }
 
     res.status(201).json({ order });
@@ -1728,7 +1974,15 @@ export async function createApp(): Promise<express.Express> {
       const newProduct: Product = {
         id,
         sku,
+        brand: typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : undefined,
         category: body.category as ProductCategory,
+        extraCategories: Array.isArray(body.extraCategories)
+          ? (body.extraCategories.filter((c) => c !== body.category) as ProductCategory[])
+          : undefined,
+        subCategory:
+          typeof body.subCategory === 'string' && body.subCategory.trim()
+            ? body.subCategory.trim()
+            : undefined,
         name: {
           fr: body.name.fr,
           de: body.name.de || body.name.fr,
@@ -1745,6 +1999,11 @@ export async function createApp(): Promise<express.Express> {
           en: `Electric vehicle or equipment assembled and bench-tested at our French workshop (${liveSettings.legal.companyName}) with 2-year warranty.`,
         },
         priceEur: Math.max(0, Math.round(Number(body.priceEur ?? 1990))),
+        originalPriceEur:
+          typeof body.originalPriceEur === 'number' && body.originalPriceEur > 0
+            ? Math.round(body.originalPriceEur)
+            : undefined,
+        isBulky: typeof body.isBulky === 'boolean' ? body.isBulky : undefined,
         weightKg: Math.max(0.1, Number(body.weightKg ?? 22)),
         image: primaryImg,
         gallery:
@@ -2054,12 +2313,17 @@ export async function createApp(): Promise<express.Express> {
 
       const {
         priceEur,
+        originalPriceEur,
         stockCount,
         reserveStockCount,
         inStock,
         weightKg,
         nameFr,
+        brand,
+        subCategory,
         category,
+        extraCategories,
+        isBulky,
         image,
         gallery,
         videoUrl,
@@ -2071,12 +2335,17 @@ export async function createApp(): Promise<express.Express> {
         compatibiliteTags,
       } = (req.body || {}) as {
         priceEur?: number;
+        originalPriceEur?: number | null;
         stockCount?: number;
         reserveStockCount?: number;
         inStock?: boolean;
         weightKg?: number;
         nameFr?: string;
+        brand?: string;
+        subCategory?: string;
         category?: ProductCategory;
+        extraCategories?: ProductCategory[];
+        isBulky?: boolean;
         image?: string;
         gallery?: string[];
         videoUrl?: string | null;
@@ -2090,6 +2359,11 @@ export async function createApp(): Promise<express.Express> {
 
       if (typeof priceEur === 'number' && priceEur >= 0) {
         product.priceEur = Math.round(priceEur);
+      }
+      if (originalPriceEur === null) {
+        product.originalPriceEur = undefined;
+      } else if (typeof originalPriceEur === 'number' && originalPriceEur > 0) {
+        product.originalPriceEur = Math.round(originalPriceEur);
       }
       if (typeof stockCount === 'number' && stockCount >= 0) {
         product.stockCount = Math.round(stockCount);
@@ -2118,8 +2392,20 @@ export async function createApp(): Promise<express.Express> {
       if (typeof nameFr === 'string' && nameFr.trim()) {
         product.name.fr = nameFr.trim();
       }
+      if (typeof brand === 'string') {
+        product.brand = brand.trim() || undefined;
+      }
+      if (typeof subCategory === 'string') {
+        product.subCategory = subCategory.trim() || undefined;
+      }
       if (category) {
         product.category = category;
+      }
+      if (Array.isArray(extraCategories)) {
+        product.extraCategories = extraCategories.filter((c) => c !== product.category);
+      }
+      if (typeof isBulky === 'boolean') {
+        product.isBulky = isBulky;
       }
       if (typeof image === 'string' && image.trim()) {
         product.image = image.trim();

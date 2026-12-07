@@ -54,13 +54,16 @@ export interface Product {
   brand?: string;
   subCategory?: string;
   category: ProductCategory;
+  extraCategories?: ProductCategory[];
   name: LocalizedText;
   subtitle: LocalizedText;
   description: LocalizedText;
   priceEur: number;
+  originalPriceEur?: number;
   priceHtEur?: number;
   vatRatePercent?: number;
   weightKg: number;
+  isBulky?: boolean;
   dimensions?: string;
   image: string;
   gallery?: string[];
@@ -164,6 +167,7 @@ export interface OrderLineItem {
   variantLabel: string;
   quantity: number;
   unitPriceTtcEur: number;
+  image?: string;
   isReservation: boolean;
   supplierId?: string;
   modeExpedition?: ExpeditionMode;
@@ -178,6 +182,21 @@ export interface ShippingBreakdown {
   accessories: number;
   accessoriesFreeViaVehicle: boolean;
   registrationFeeEur: number;
+  bulkySurchargeEur?: number;
+}
+
+export interface OrderAddressSnapshot {
+  firstName?: string;
+  lastName?: string;
+  fullName: string;
+  streetNumber?: string;
+  streetName?: string;
+  address: string;
+  addressComplement?: string;
+  postalCode: string;
+  city: string;
+  countryCode: string;
+  countryLabel: string;
 }
 
 export interface OrderRecord {
@@ -196,23 +215,34 @@ export interface OrderRecord {
   vatAmountEur: number;
   deliveryFeeEur: number;
   registrationFeeEur?: number;
+  bulkySurchargeEur?: number;
+  discountEur?: number;
+  promoCodeApplied?: string;
   shippingBreakdown?: ShippingBreakdown;
   trackingNumber?: string;
   trackingUrl?: string;
   promoCodeIssued?: string;
+  estimatedDeliveryText?: string;
+  newsletterOptIn?: boolean;
   grandTotalEur: number;
   paidNowEur: number;
   balanceOnDeliveryEur: number;
   customer: {
+    firstName?: string;
+    lastName?: string;
     fullName: string;
     email: string;
     phone: string;
+    streetNumber?: string;
+    streetName?: string;
     address: string;
+    addressComplement?: string;
     postalCode: string;
     city: string;
     countryCode: string;
     countryLabel: string;
   };
+  shippingAddress?: OrderAddressSnapshot;
   items: OrderLineItem[];
 }
 
@@ -421,6 +451,7 @@ export interface StoreSettings {
     vatRateEu: number;
     vatRateNonEu: number;
     freeShippingThresholdEur: number;
+    bulkySurchargeEur?: number;
     courierRates: {
       metroLyon: number;
       rhone: number;
@@ -435,4 +466,41 @@ export interface StoreSettings {
   };
   suppliers: SupplierPartner[];
   emailjs: EmailJsConfig;
+}
+
+export interface SeasonalCampaign {
+  id: string;
+  title: string;
+  subtitle: string;
+  seasonType: string;
+  badgeText: string;
+  promoCode: string;
+  discountPercent: number;
+  bannerImageUrl: string;
+  bannerGradientFrom: string;
+  bannerGradientTo: string;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  promotedProductIds: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type EmailTemplateKey = 'order_ack' | 'bank_transfer' | 'newsletter_optin';
+
+export interface EmailTemplateConfig {
+  templateKey: EmailTemplateKey;
+  label: string;
+  subject: string;
+  bodyHtml: string;
+  legalFooterHtml: string;
+  bankHolder?: string;
+  bankIban?: string;
+  bankBic?: string;
+  bankAccountNumber?: string;
+  bankCode?: string;
+  bankName?: string;
+  legalNoticeText?: string;
+  updatedAt?: string;
 }

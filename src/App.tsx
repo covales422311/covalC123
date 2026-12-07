@@ -9,6 +9,7 @@ import type {
   Language,
   Product,
   ProductCategory,
+  SeasonalCampaign,
   SortOption,
   StoreSettings,
 } from './types/store';
@@ -37,6 +38,8 @@ import {
   SpeedFilter,
 } from './components/CatalogSection';
 import { WhyChooseSection } from './components/WhyChooseSection';
+import { SeasonalCampaignBanner } from './components/SeasonalCampaignBanner';
+import { AddToCartConfirmModal } from './components/AddToCartConfirmModal';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
@@ -130,6 +133,18 @@ export default function App() {
   } | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [pendingCheckoutItems, setPendingCheckoutItems] = useState<
+    CartItem[] | null
+  >(null);
+  const [lastAddedConfirm, setLastAddedConfirm] = useState<{
+    product: Product;
+    colorId: string;
+    batteryId: string;
+    quantity: number;
+  } | null>(null);
+  const [campaigns, setCampaigns] = useState<SeasonalCampaign[]>([]);
+  const [appliedPromoCode, setAppliedPromoCode] = useState('');
+  const [promoDiscountPercent, setPromoDiscountPercent] = useState(0);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminSession, setAdminSession] = useState<AdminSessionInfo | null>(null);
@@ -213,15 +228,21 @@ export default function App() {
   const refreshStoreData = useCallback(async () => {
     clearLegacyStoreLocalCache();
     try {
-      const [loadedProducts, loadedSettings] = await Promise.all([
-        fetchCatalogProducts(),
-        fetchStoreSettings(),
-      ]);
+      const [loadedProducts, loadedSettings, loadedCampaigns] =
+        await Promise.all([
+          fetchCatalogProducts(),
+          fetchStoreSettings(),
+          fetch('/api/campaigns')
+            .then((r) => safeParseJson<{ campaigns?: SeasonalCampaign[] }>(r))
+            .then((p) => (Array.isArray(p.data?.campaigns) ? p.data.campaigns : []))
+            .catch(() => [] as SeasonalCampaign[]),
+        ]);
       applyBrandingTheme(loadedSettings.branding);
       if (loadedProducts.length > 0) {
         setProducts(loadedProducts);
       }
       setSettings(loadedSettings);
+      setCampaigns(loadedCampaigns);
     } catch {
       // Conserve le thème vert et les valeurs par défaut déjà affichées
     }
@@ -467,12 +488,14 @@ export default function App() {
   );
 
   const categoryCounts = useMemo<Record<ProductCategory, number>>(() => {
+    const matchesCat = (p: Product, cat: ProductCategory) =>
+      p.category === cat || (p.extraCategories || []).includes(cat);
     return {
-      ebikes: products.filter((p) => p.category === 'ebikes').length,
-      quadricycles: products.filter((p) => p.category === 'quadricycles').length,
-      scooters: products.filter((p) => p.category === 'scooters').length,
-      evolutive: products.filter((p) => p.category === 'evolutive').length,
-      accessories: products.filter((p) => p.category === 'accessories').length,
+      ebikes: products.filter((p) => matchesCat(p, 'ebikes')).length,
+      quadricycles: products.filter((p) => matchesCat(p, 'quadricycles')).length,
+      scooters: products.filter((p) => matchesCat(p, 'scooters')).length,
+      evolutive: products.filter((p) => matchesCat(p, 'evolutive')).length,
+      accessories: products.filter((p) => matchesCat(p, 'accessories')).length,
     };
   }, [products]);
 
@@ -492,7 +515,11 @@ export default function App() {
     const q = searchQuery.trim().toLowerCase();
     const garageModelLower = selectedGarageModel.trim().toLowerCase();
     const list = products.filter((product) => {
-      if (selectedCategory !== 'all' && product.category !== selectedCategory) {
+      if (
+        selectedCategory !== 'all' &&
+        product.category !== selectedCategory &&
+        !(product.extraCategories || []).includes(selectedCategory)
+      ) {
         return false;
       }
       if (subCategoryFilter !== 'all') {
@@ -699,6 +726,31 @@ export default function App() {
     });
   };
 
+  const handleAddToCartWithConfirm = (
+    product: Product,
+    colorId: string,
+    batteryId: string,
+    quantity = 1
+  ) => {
+    const resolvedColor = colorId || product.colorOptions[0]?.id || '';
+    const resolvedBattery = batteryId || product.batteryOptions[0]?.id || '';
+    handleAddToCart(product, resolvedColor, resolvedBattery, quantity);
+    setLastAddedConfirm({
+      product,
+      colorId: resolvedColor,
+      batteryId: resolvedBattery,
+      quantity,
+    });
+  };
+
+  const handleApplyPromoCode = useCallback(
+    (code: string, discountPercent: number) => {
+      setAppliedPromoCode(code.trim().toUpperCase());
+      setPromoDiscountPercent(discountPercent);
+    },
+    []
+  );
+
   const handleBuyNow = (
     product: Product,
     colorId: string,
@@ -707,6 +759,7 @@ export default function App() {
   ) => {
     handleAddToCart(product, colorId, batteryId, quantity);
     setActiveSelection(null);
+    setPendingCheckoutItems(null);
     setIsCheckoutOpen(true);
   };
 
@@ -913,6 +966,19 @@ export default function App() {
           onQuickCategory={(cat) => handleSelectCategory(cat)}
         />
 
+        <SeasonalCampaignBanner
+          campaigns={campaigns}
+          products={products}
+          language={language}
+          currency={currency}
+          appliedPromoCode={appliedPromoCode}
+          onApplyPromoCode={handleApplyPromoCode}
+          onSelectProduct={(product) =>
+            setActiveSelection({ productId: product.id })
+          }
+          onAddToCart={handleAddToCartWithConfirm}
+        />
+
         <CategoriesSection
           t={t}
           language={language}
@@ -923,11 +989,12 @@ export default function App() {
           onSelectProduct={(product) =>
             setActiveSelection({ productId: product.id })
           }
-          onAddToCart={handleAddToCart}
+          onAddToCart={handleAddToCartWithConfirm}
         />
 
         <CatalogSection
           products={filteredProducts}
+          allProducts={products}
           language={language}
           currency={currency}
           selectedCategory={selectedCategory}
@@ -966,7 +1033,7 @@ export default function App() {
               batteryId,
             })
           }
-          onAddToCart={handleAddToCart}
+          onAddToCart={handleAddToCartWithConfirm}
           t={t}
         />
 
@@ -997,11 +1064,26 @@ export default function App() {
         t={t}
         onClose={() => setActiveSelection(null)}
         onAddToCart={(product, colorId, batteryId, qty) => {
-          handleAddToCart(product, colorId, batteryId, qty);
-          setIsCartOpen(true);
+          setActiveSelection(null);
+          handleAddToCartWithConfirm(product, colorId, batteryId, qty);
         }}
         onBuyNow={handleBuyNow}
         onAddReview={handleAddReview}
+      />
+
+      <AddToCartConfirmModal
+        isOpen={Boolean(lastAddedConfirm)}
+        product={lastAddedConfirm?.product ?? null}
+        colorId={lastAddedConfirm?.colorId ?? ''}
+        batteryId={lastAddedConfirm?.batteryId ?? ''}
+        quantity={lastAddedConfirm?.quantity ?? 1}
+        language={language}
+        currency={currency}
+        onClose={() => setLastAddedConfirm(null)}
+        onViewCart={() => {
+          setLastAddedConfirm(null);
+          setIsCartOpen(true);
+        }}
       />
 
       <CartDrawer
@@ -1009,21 +1091,26 @@ export default function App() {
         onClose={() => setIsCartOpen(false)}
         items={cart}
         allProducts={products}
+        campaigns={campaigns}
         language={language}
         currency={currency}
         freeShippingThresholdEur={settings.logistics.freeShippingThresholdEur}
+        bulkySurchargeEur={settings.logistics.bulkySurchargeEur}
+        appliedPromoCode={appliedPromoCode}
+        onApplyPromoCode={handleApplyPromoCode}
         t={t}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onQuickAddProduct={(product) =>
-          handleAddToCart(
+          handleAddToCartWithConfirm(
             product,
             product.colorOptions[0]?.id ?? '',
             product.batteryOptions[0]?.id ?? '',
             1
           )
         }
-        onProceedToCheckout={() => {
+        onProceedToCheckout={(selectedItems) => {
+          setPendingCheckoutItems(selectedItems ?? null);
           setIsCartOpen(false);
           setIsCheckoutOpen(true);
         }}
@@ -1031,16 +1118,34 @@ export default function App() {
 
       <CheckoutModal
         isOpen={isCheckoutOpen}
-        onClose={() => setIsCheckoutOpen(false)}
-        items={cart}
+        onClose={() => {
+          setIsCheckoutOpen(false);
+          setPendingCheckoutItems(null);
+        }}
+        items={
+          pendingCheckoutItems && pendingCheckoutItems.length > 0
+            ? pendingCheckoutItems
+            : cart
+        }
         allProducts={products}
         language={language}
         currency={currency}
         settings={settings}
+        campaigns={campaigns}
+        appliedPromoCode={appliedPromoCode}
+        promoDiscountPercent={promoDiscountPercent}
+        onApplyPromoCode={handleApplyPromoCode}
+        onEditCart={() => {
+          setIsCheckoutOpen(false);
+          setIsCartOpen(true);
+        }}
         authUserEmail={activeCustomerEmail ?? ''}
         authUserName={activeCustomerName ?? ''}
         onOrderSuccess={() => {
           setCart([]);
+          setPendingCheckoutItems(null);
+          setAppliedPromoCode('');
+          setPromoDiscountPercent(0);
           void refreshStoreData();
         }}
       />

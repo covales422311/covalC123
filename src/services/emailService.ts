@@ -126,15 +126,55 @@ export async function dispatchOrderEmails(
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
       log?: EmailDispatchLog;
+      logs?: EmailDispatchLog[];
     } | null;
 
-    if (res.ok && data?.ok && data.log) {
-      logs.push(data.log);
-      appendEmailLogs(logs);
+    if (res.ok && data?.ok) {
+      if (Array.isArray(data.logs) && data.logs.length > 0) {
+        logs.push(...data.logs);
+      } else if (data.log) {
+        logs.push(data.log);
+      }
+      if (logs.length > 0) {
+        appendEmailLogs(logs);
+      }
     }
   } catch {
     // Non-blocking on checkout flow
   }
 
   return logs;
+}
+
+export async function subscribeToNewsletter(
+  email: string,
+  source: 'footer' | 'checkout' = 'footer'
+): Promise<{ ok: boolean; status: string; message: string; sentLive?: boolean }> {
+  const res = await fetch('/api/newsletter/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, source }),
+  });
+  const data = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    status?: string;
+    message?: string;
+    sentLive?: boolean;
+    error?: string;
+  } | null;
+
+  if (!res.ok || !data?.ok) {
+    throw new Error(
+      data?.error || "Impossible d'enregistrer votre inscription newsletter."
+    );
+  }
+
+  return {
+    ok: true,
+    status: data.status || 'pending',
+    message:
+      data.message ||
+      'Un e-mail de confirmation vient de vous être envoyé.',
+    sentLive: data.sentLive,
+  };
 }

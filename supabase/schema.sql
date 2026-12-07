@@ -177,6 +177,9 @@ ALTER TABLE public.products ADD COLUMN IF NOT EXISTS mode_expedition TEXT NOT NU
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS email_fabricant TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS reserve_stock_count INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS compatibilite_tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS original_price_eur NUMERIC(10, 2);
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS extra_categories JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS is_bulky BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS supplier_id TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS supplier_contact_url TEXT;
 
@@ -200,10 +203,14 @@ CREATE TABLE IF NOT EXISTS public.orders (
   vat_amount_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
   delivery_fee_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
   registration_fee_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  bulky_surcharge_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  discount_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  promo_code_applied TEXT,
   grand_total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
   paid_now_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
   balance_on_delivery_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
-  customer JSONB NOT NULL
+  customer JSONB NOT NULL,
+  shipping_address JSONB
 );
 
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
@@ -211,6 +218,10 @@ ALTER TABLE public.orders ADD CONSTRAINT orders_payment_status_check
   CHECK (payment_status IN ('En attente de virement', 'Acompte payé', 'Payé intégralement'));
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS user_id UUID;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS registration_fee_eur NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS bulky_surcharge_eur NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS discount_eur NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS promo_code_applied TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shipping_address JSONB;
 
 CREATE TABLE IF NOT EXISTS public.order_items (
   id BIGSERIAL PRIMARY KEY,
@@ -256,6 +267,56 @@ CREATE TABLE IF NOT EXISTS public.legal_documents (
   UNIQUE (slug, locale)
 );
 
+-- 8. Campagnes Promotionnelles Saisonnières Automatiques
+CREATE TABLE IF NOT EXISTS public.campagnes_saisonnieres (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  period_key TEXT NOT NULL DEFAULT 'custom',
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  cta_label TEXT NOT NULL DEFAULT 'Voir la sélection',
+  promo_code TEXT NOT NULL DEFAULT '',
+  discount_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
+  banner_image_url TEXT NOT NULL DEFAULT '',
+  banner_bg_color TEXT NOT NULL DEFAULT '#003314',
+  banner_accent_color TEXT NOT NULL DEFAULT '#059669',
+  start_date TIMESTAMPTZ NOT NULL,
+  end_date TIMESTAMPTZ NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT FALSE,
+  featured_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 9. Modèles d'E-mails Transactionnels Éditables (Accusé réception, Virement bancaire, Newsletter Double Opt-in)
+CREATE TABLE IF NOT EXISTS public.email_templates (
+  id TEXT PRIMARY KEY,
+  template_key TEXT UNIQUE NOT NULL CHECK (template_key IN ('order_ack', 'bank_transfer', 'newsletter_optin')),
+  subject TEXT NOT NULL,
+  html_body TEXT NOT NULL,
+  bank_holder TEXT NOT NULL DEFAULT '',
+  bank_iban TEXT NOT NULL DEFAULT '',
+  bank_bic TEXT NOT NULL DEFAULT '',
+  bank_account_number TEXT NOT NULL DEFAULT '',
+  bank_code TEXT NOT NULL DEFAULT '',
+  bank_name TEXT NOT NULL DEFAULT '',
+  legal_address TEXT NOT NULL DEFAULT '',
+  withdrawal_text TEXT NOT NULL DEFAULT '',
+  legal_footer_html TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 10. Abonnés Newsletter Double Opt-in
+CREATE TABLE IF NOT EXISTS public.newsletter_subscribers (
+  email TEXT PRIMARY KEY,
+  first_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'unsubscribed')),
+  confirm_token TEXT NOT NULL,
+  confirmed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Indexation haute performance pour catalogue 500 à 2 000+ produits
 CREATE INDEX IF NOT EXISTS idx_products_category ON public.products(category);
 CREATE INDEX IF NOT EXISTS idx_products_sub_category ON public.products(sub_category);
@@ -265,6 +326,7 @@ CREATE INDEX IF NOT EXISTS idx_products_stock ON public.products(in_stock, stock
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_number ON public.order_items(order_number);
 CREATE INDEX IF NOT EXISTS idx_invoices_order_number ON public.invoices(order_number);
+CREATE INDEX IF NOT EXISTS idx_campagnes_dates ON public.campagnes_saisonnieres(is_active, start_date, end_date);
 
 -- Activer Row Level Security (RLS)
 ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
@@ -278,8 +340,11 @@ ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.legal_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.campagnes_saisonnieres ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_templates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.newsletter_subscribers ENABLE ROW LEVEL SECURITY;
 
--- Politiques de lecture publique storefront (catalogue, catégories, config publique, documents légaux)
+-- Politiques de lecture publique storefront (catalogue, catégories, config publique, documents légaux, campagnes)
 DROP POLICY IF EXISTS "Public read products" ON public.products;
 CREATE POLICY "Public read products" ON public.products FOR SELECT USING (true);
 
@@ -292,7 +357,10 @@ CREATE POLICY "Public read settings" ON public.store_settings FOR SELECT USING (
 DROP POLICY IF EXISTS "Public read legal_documents" ON public.legal_documents;
 CREATE POLICY "Public read legal_documents" ON public.legal_documents FOR SELECT USING (true);
 
--- Sécurité RLS : Toutes les écritures sensibles (commandes, produits, paramètres, factures)
+DROP POLICY IF EXISTS "Public read campagnes_saisonnieres" ON public.campagnes_saisonnieres;
+CREATE POLICY "Public read campagnes_saisonnieres" ON public.campagnes_saisonnieres FOR SELECT USING (true);
+
+-- Sécurité RLS : Toutes les écritures sensibles (commandes, produits, paramètres, factures, modèles emails, abonnés)
 -- transitent exclusivement par les routes serveur (/api/...) via SUPABASE_SERVICE_ROLE_KEY (qui contourne RLS côté serveur).
 -- Les clés publiques navigateur (VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY) restent strictement en lecture seule (SELECT).
 DROP POLICY IF EXISTS "Allow storefront order creation" ON public.orders;

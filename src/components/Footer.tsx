@@ -8,7 +8,7 @@ import type {
 import type { TranslationDictionary } from '../i18n/translations';
 import type { LegalDocId } from './LegalPagesModal';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
-import { sendContactEmail } from '../services/emailService';
+import { sendContactEmail, subscribeToNewsletter } from '../services/emailService';
 import {
   X,
   MessageCircle,
@@ -60,6 +60,12 @@ export function Footer({
   const [contactMessage, setContactMessage] = useState('');
   const [isSendingContact, setIsSendingContact] = useState(false);
   const [contactFeedback, setContactFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterLoading, setNewsletterLoading] = useState(false);
+  const [newsletterFeedback, setNewsletterFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
@@ -147,6 +153,31 @@ export function Footer({
       });
     } finally {
       setIsSendingContact(false);
+    }
+  };
+
+  const handleSubmitNewsletter = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newsletterEmail.trim()) return;
+    setNewsletterFeedback(null);
+    setNewsletterLoading(true);
+    try {
+      const res = await subscribeToNewsletter(newsletterEmail.trim(), 'footer');
+      setNewsletterFeedback({
+        type: 'success',
+        text: res.message,
+      });
+      setNewsletterEmail('');
+    } catch (err) {
+      setNewsletterFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : "Erreur lors de l'inscription à la newsletter.",
+      });
+    } finally {
+      setNewsletterLoading(false);
     }
   };
 
@@ -462,6 +493,61 @@ export function Footer({
                 <option value="CHF">CHF</option>
               </select>
             </div>
+          </div>
+        </div>
+
+        {/* Compact Newsletter Double Opt-in Bar */}
+        <div className="py-6 border-b border-white/15 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Mail className="w-4 h-4 text-[var(--brand-highlight,#10B981)] shrink-0" />
+              <span>
+                Newsletter &amp; Offres Saisonnières (Double Opt-In)
+              </span>
+            </h3>
+            <p className="text-xs text-slate-300">
+              Recevez nos lancements, codes promotionnels exclusifs et guides mobilité. Désinscription possible à tout moment.
+            </p>
+          </div>
+
+          <div className="w-full lg:w-auto lg:min-w-[420px] space-y-2">
+            <form
+              onSubmit={handleSubmitNewsletter}
+              className="flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="email"
+                required
+                value={newsletterEmail}
+                onChange={(e) => setNewsletterEmail(e.target.value)}
+                placeholder="votre.email@exemple.fr"
+                aria-label="Adresse e-mail pour la newsletter"
+                className="flex-1 px-3.5 py-2 rounded-lg bg-white/10 border border-white/20 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--brand-highlight,#10B981)]"
+              />
+              <button
+                type="submit"
+                disabled={newsletterLoading}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer shrink-0"
+              >
+                {newsletterLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>S&apos;inscrire</span>
+              </button>
+            </form>
+            {newsletterFeedback && (
+              <p
+                className={`text-xs font-medium ${
+                  newsletterFeedback.type === 'success'
+                    ? 'text-emerald-300'
+                    : 'text-rose-300'
+                }`}
+              >
+                {newsletterFeedback.text}
+              </p>
+            )}
           </div>
         </div>
 

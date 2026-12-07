@@ -311,11 +311,18 @@ function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
       ean: row.ean ? String(row.ean) : undefined,
       brand: row.brand ? String(row.brand) : undefined,
       category: row.category as Product['category'],
+      extraCategories: Array.isArray(row.extra_categories)
+        ? (row.extra_categories as Product['category'][])
+        : undefined,
       subCategory: row.sub_category ? String(row.sub_category) : undefined,
       name: row.name as Product['name'],
       subtitle: row.subtitle as Product['subtitle'],
       description: row.description as Product['description'],
       priceEur: Number(row.price_eur),
+      originalPriceEur:
+        typeof row.original_price_eur === 'number'
+          ? Number(row.original_price_eur)
+          : undefined,
       priceHtEur:
         typeof row.price_ht_eur === 'number'
           ? Number(row.price_ht_eur)
@@ -339,6 +346,7 @@ function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
       emailFabricant: row.email_fabricant
         ? String(row.email_fabricant)
         : undefined,
+      isBulky: typeof row.is_bulky === 'boolean' ? Boolean(row.is_bulky) : undefined,
       inStock: Boolean(row.in_stock),
       stockCount: Number(row.stock_count),
       rating: Number(row.rating),

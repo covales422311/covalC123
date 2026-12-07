@@ -114,15 +114,19 @@ export interface CategoryShippingDetail {
   accessories: number;
   accessoriesFreeViaVehicle: boolean;
   registrationFeeEur: number;
+  bulkySurchargeEur: number;
   shippingTotalEur: number;
 }
 
 export interface CheckoutTotals {
   totalWeightKg: number;
+  hasBulkyItems: boolean;
+  bulkySurchargeEur: number;
   itemsExclVatEur: number;
   vatRate: number;
   vatAmountEur: number;
   itemsInclVatEur: number;
+  discountEur: number;
   deliveryFeeEur: number;
   registrationFeeEur: number;
   shippingBreakdown: CategoryShippingDetail;
@@ -133,6 +137,15 @@ export interface CheckoutTotals {
   dueNowEur: number;
   balanceOnDeliveryEur: number;
   depositPercent: number;
+}
+
+export function isCartItemBulky(item: CartItem): boolean {
+  return Boolean(
+    item.product.isBulky ||
+      item.product.weightKg >= 15 ||
+      item.product.category === 'quadricycles' ||
+      item.product.category === 'ebikes'
+  );
 }
 
 export function evaluateLocalCourier(
@@ -336,6 +349,7 @@ export function calculateCategoryShipping(
     accessories,
     accessoriesFreeViaVehicle,
     registrationFeeEur,
+    bulkySurchargeEur: 0,
     shippingTotalEur,
   };
 }
@@ -362,7 +376,8 @@ export function calculateCheckoutTotals(
   postalCode: string,
   deliveryMode: DeliveryMode,
   paymentPlan: PaymentPlan,
-  settings: StoreSettings = DEFAULT_STORE_SETTINGS
+  settings: StoreSettings = DEFAULT_STORE_SETTINGS,
+  promoDiscountPercent: number = 0
 ): CheckoutTotals {
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
@@ -393,13 +408,29 @@ export function calculateCheckoutTotals(
   }
 
   totalWeightKg = Math.round(totalWeightKg * 100) / 100;
+  const hasBulkyItems = items.some(isCartItemBulky);
+  const configuredBulky = Math.max(
+    0,
+    Number(settings.logistics.bulkySurchargeEur ?? 0)
+  );
+  const bulkySurchargeEur =
+    deliveryMode === 'pickup' || !hasBulkyItems ? 0 : configuredBulky;
 
   const vatPercent = resolveCountryVatRatePercent(country.code, country.isEu, settings);
   const vatRate = vatPercent / 100;
   const vatAmountEur = itemsExclVatEur * vatRate;
   const itemsInclVatEur = itemsExclVatEur + vatAmountEur;
 
-  const shippingBreakdown = calculateCategoryShipping(items, 1 + vatRate);
+  const cleanDiscountPct = Math.min(80, Math.max(0, Number(promoDiscountPercent) || 0));
+  const discountEur =
+    cleanDiscountPct > 0
+      ? Math.round(itemsInclVatEur * (cleanDiscountPct / 100) * 100) / 100
+      : 0;
+
+  const shippingBreakdown = {
+    ...calculateCategoryShipping(items, 1 + vatRate),
+    bulkySurchargeEur,
+  };
   const registrationFeeEur = shippingBreakdown.registrationFeeEur;
 
   const courierCheck = evaluateLocalCourier(country.code, postalCode, settings);
@@ -418,7 +449,14 @@ export function calculateCheckoutTotals(
   const isFreeShippingThresholdMet =
     items.length > 0 && deliveryFeeEur === 0;
 
-  const grandTotalEur = itemsInclVatEur + registrationFeeEur + deliveryFeeEur;
+  const grandTotalEur = Math.max(
+    0,
+    itemsInclVatEur -
+      discountEur +
+      registrationFeeEur +
+      bulkySurchargeEur +
+      deliveryFeeEur
+  );
   const depositPercent = Math.min(
     90,
     Math.max(5, settings.payments.depositPercent || 30)
@@ -431,10 +469,13 @@ export function calculateCheckoutTotals(
 
   return {
     totalWeightKg,
+    hasBulkyItems,
+    bulkySurchargeEur,
     itemsExclVatEur,
     vatRate,
     vatAmountEur,
     itemsInclVatEur,
+    discountEur,
     deliveryFeeEur,
     registrationFeeEur,
     shippingBreakdown,

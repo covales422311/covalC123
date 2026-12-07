@@ -8,6 +8,7 @@ import type {
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { formatPrice } from '../utils/currency';
+import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
 
@@ -209,6 +210,10 @@ export function CategoriesSection({
                 const added = justAddedId === product.id;
                 const defaultColorId = product.colorOptions[0]?.id ?? '';
                 const defaultBatteryId = product.batteryOptions[0]?.id ?? '';
+                const discountPct = computeDiscountBadgePercent(
+                  product.priceEur,
+                  product.originalPriceEur
+                );
                 return (
                   <article
                     key={product.id}
@@ -218,8 +223,13 @@ export function CategoriesSection({
                       <button
                         type="button"
                         onClick={() => onSelectProduct(product)}
-                        className="aspect-[4/3] w-full bg-[#F3F4F6] overflow-hidden border-b border-slate-100 block cursor-pointer"
+                        className="aspect-[4/3] w-full bg-[#F3F4F6] overflow-hidden border-b border-slate-100 block cursor-pointer relative"
                       >
+                        {discountPct > 0 && (
+                          <span className="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-bold tabular-nums">
+                            -{discountPct}%
+                          </span>
+                        )}
                         <ProductImage
                           src={product.image}
                           alt={product.name[language]}
@@ -228,9 +238,8 @@ export function CategoriesSection({
                       </button>
 
                       <div className="p-4 space-y-2 min-w-0">
-                        <div className="text-[11px] font-medium text-slate-500 truncate">
-                          {product.highlights.range[language]} ·{' '}
-                          {product.highlights.maxSpeed[language]}
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 truncate">
+                          {(product.brand || product.category).toUpperCase()} · {product.highlights.range[language]}
                         </div>
 
                         <h3 className="text-sm sm:text-base font-bold text-[var(--brand-primary,#1E293B)] leading-snug line-clamp-2">
@@ -253,14 +262,22 @@ export function CategoriesSection({
 
                     <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-3">
                       <div className="flex items-baseline gap-1.5 flex-wrap">
-                        <span className="text-lg sm:text-xl font-bold text-[var(--brand-primary,#1E293B)] font-mono tabular-nums">
+                        {discountPct > 0 && product.originalPriceEur && (
+                          <span className="text-xs text-slate-400 line-through font-mono tabular-nums">
+                            {formatPrice(product.originalPriceEur, currency, language)}
+                          </span>
+                        )}
+                        <span
+                          className={`text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                            discountPct > 0
+                              ? 'text-red-600'
+                              : 'text-[var(--brand-primary,#1E293B)]'
+                          }`}
+                        >
                           {formatPrice(product.priceEur, currency, language)}
                         </span>
                         <span className="text-xs font-bold text-slate-800">
                           {t.nav.ttcLabel}
-                        </span>
-                        <span className="text-[11px] text-slate-500">
-                          · TVA 20 %
                         </span>
                       </div>
 

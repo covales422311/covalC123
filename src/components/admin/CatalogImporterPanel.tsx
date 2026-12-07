@@ -177,8 +177,9 @@ export function CatalogImporterPanel({
   const [profile, setProfile] = useState<ScraperProfile>('auto');
   const [maxProducts, setMaxProducts] = useState(5);
   const [downloadMedia, setDownloadMedia] = useState(true);
-  const [defaultCategory, setDefaultCategory] =
-    useState<ProductCategory>('ebikes');
+  const [defaultCategories, setDefaultCategories] = useState<
+    ProductCategory[]
+  >(['ebikes']);
   const [modeExpedition, setModeExpedition] =
     useState<ExpeditionMode>('stock_propre');
   const [emailFabricant, setEmailFabricant] = useState('');
@@ -197,13 +198,39 @@ export function CatalogImporterPanel({
   const [jobState, setJobState] = useState<ScrapeStatusResponse | null>(null);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
 
-  // Import state
+  // Import state & per-product overrides
   const [categoryOverrides, setCategoryOverrides] = useState<
-    Record<string, ProductCategory>
+    Record<string, ProductCategory[]>
+  >({});
+  const [modeOverrides, setModeOverrides] = useState<
+    Record<string, ExpeditionMode>
+  >({});
+  const [fabricantEmailOverrides, setFabricantEmailOverrides] = useState<
+    Record<string, string>
   >({});
   const [importingIds, setImportingIds] = useState<Record<string, boolean>>({});
   const [importedIds, setImportedIds] = useState<Record<string, boolean>>({});
   const [isBulkImporting, setIsBulkImporting] = useState(false);
+
+  const toggleDefaultCategory = (cat: ProductCategory) => {
+    setDefaultCategories((prev) => {
+      if (prev.includes(cat)) {
+        return prev.length > 1 ? prev.filter((c) => c !== cat) : prev;
+      }
+      return [...prev, cat];
+    });
+  };
+
+  const toggleProductCategory = (itemId: string, cat: ProductCategory) => {
+    setCategoryOverrides((prev) => {
+      const current = prev[itemId] || defaultCategories;
+      if (current.includes(cat)) {
+        const next = current.length > 1 ? current.filter((c) => c !== cat) : current;
+        return { ...prev, [itemId]: next };
+      }
+      return { ...prev, [itemId]: [...current, cat] };
+    });
+  };
 
   const onNotifyRef = useRef(onNotify);
   const onErrorRef = useRef(onError);
@@ -393,6 +420,8 @@ export function CatalogImporterPanel({
     setIsStartingScrape(true);
     setImportedIds({});
     setCategoryOverrides({});
+    setModeOverrides({});
+    setFabricantEmailOverrides({});
 
     try {
       const res = await fetch(`${normalizedApiUrl}/api/scrape`, {
@@ -482,8 +511,12 @@ export function CatalogImporterPanel({
 
   const buildStoreProductPayload = (
     item: ScrapedProductItem,
-    category: ProductCategory
+    categories: ProductCategory[],
+    effectiveMode: ExpeditionMode,
+    effectiveFabricantEmail: string
   ): Product => {
+    const category = categories[0] || 'ebikes';
+    const extraCategories = categories.slice(1);
     const resolvedImagesRaw = item.images
       .map((u) => resolveScrapedMediaUrl(u, normalizedApiUrl))
       .filter(Boolean);
@@ -521,6 +554,7 @@ export function CatalogImporterPanel({
         (item.sku || '').trim() ||
         `IMP-${category.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
       category,
+      extraCategories: extraCategories.length > 0 ? extraCategories : undefined,
       name: { fr: cleanTitle, de: cleanTitle, en: cleanTitle },
       subtitle: {
         fr: isQuad
@@ -534,6 +568,7 @@ export function CatalogImporterPanel({
       description: { fr: cleanDesc, de: cleanDesc, en: cleanDesc },
       priceEur: cleanPrice,
       weightKg: isQuad ? 410 : isAcc ? 4.5 : 23,
+      isBulky: isQuad || category === 'ebikes',
       image: primaryImage,
       gallery,
       videoUrl: resolvedVideo || undefined,
@@ -549,7 +584,7 @@ export function CatalogImporterPanel({
       },
       deliveryWindow: {
         fr:
-          modeExpedition === 'dropshipping'
+          effectiveMode === 'dropshipping'
             ? 'Expédition directe fabricant sous 4 à 7 jours ouvrés'
             : 'Expédition sous 48h – 72h ouvrées',
         de: 'Versand in 48–72 Std.',
@@ -601,10 +636,12 @@ export function CatalogImporterPanel({
       ],
       specs: parsedSpecs,
       reviews: [],
-      modeExpedition,
-      isDropship: modeExpedition === 'dropshipping',
+      modeExpedition: effectiveMode,
+      isDropship: effectiveMode === 'dropshipping',
       emailFabricant:
-        modeExpedition === 'dropshipping' ? emailFabricant.trim() : undefined,
+        effectiveMode === 'dropshipping'
+          ? effectiveFabricantEmail.trim()
+          : undefined,
       supplierContactUrl: toSafeHttpHref(item.source_url) || undefined,
     };
   };
@@ -613,8 +650,24 @@ export function CatalogImporterPanel({
     item: ScrapedProductItem,
     silent = false
   ): Promise<Product[] | null> => {
-    const category = categoryOverrides[item.id] || defaultCategory;
-    const payload = buildStoreProductPayload(item, category);
+    const categories = categoryOverrides[item.id] || defaultCategories;
+    const effectiveMode = modeOverrides[item.id] || modeExpedition;
+    const effectiveEmail =
+      fabricantEmailOverrides[item.id] ?? emailFabricant;
+
+    if (effectiveMode === 'dropshipping' && !effectiveEmail.trim()) {
+      onError(
+        `Renseignez l’e-mail du fabricant pour "${item.title}" avant l’import en dropshipping.`
+      );
+      return null;
+    }
+
+    const payload = buildStoreProductPayload(
+      item,
+      categories,
+      effectiveMode,
+      effectiveEmail
+    );
     setImportingIds((prev) => ({ ...prev, [item.id]: true }));
 
     try {
@@ -1027,50 +1080,51 @@ export function CatalogImporterPanel({
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="scraper-target-category"
-              className="block text-xs font-semibold text-slate-700 mb-1"
-            >
-              Catégorie cible dans la boutique
-            </label>
-            <select
-              id="scraper-target-category"
-              value={defaultCategory}
-              onChange={(e) =>
-                setDefaultCategory(e.target.value as ProductCategory)
-              }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-            >
-              {CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+          <div className="sm:col-span-2">
+            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Catégories cibles par défaut (multi-sélection possible)
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 rounded-lg border border-slate-300 bg-slate-50">
+              {CATEGORY_OPTIONS.map((opt) => {
+                const checked = defaultCategories.includes(opt.value);
+                return (
+                  <label
+                    key={opt.value}
+                    className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleDefaultCategory(opt.value)}
+                      className="accent-[#059669]"
+                    />
+                    <span className="truncate font-medium">{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="scraper-expedition-mode"
-              className="block text-xs font-semibold text-slate-700 mb-1"
-            >
-              Mode d’expédition par défaut
-            </label>
-            <select
-              id="scraper-expedition-mode"
-              value={modeExpedition}
-              onChange={(e) =>
-                setModeExpedition(e.target.value as ExpeditionMode)
-              }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="stock_propre">Stock propre (Entrepôt)</option>
-              <option value="dropshipping">Dropshipping (Fabricant)</option>
-            </select>
-          </div>
-
-          <div className="flex items-end pb-1">
+          <div className="space-y-3">
+            <div>
+              <label
+                htmlFor="scraper-expedition-mode"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Mode d’expédition obligatoire *
+              </label>
+              <select
+                id="scraper-expedition-mode"
+                value={modeExpedition}
+                onChange={(e) =>
+                  setModeExpedition(e.target.value as ExpeditionMode)
+                }
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="stock_propre">Stock propre (Entrepôt)</option>
+                <option value="dropshipping">Dropshipping (Fabricant)</option>
+              </select>
+            </div>
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -1250,7 +1304,10 @@ export function CatalogImporterPanel({
                 resolvedImages[0] ||
                 '/src/assets/images/bike_urban_pro_1795076866358.jpg';
               const safeSource = toSafeHttpHref(item.source_url);
-              const selectedCat = categoryOverrides[item.id] || defaultCategory;
+              const selectedCats = categoryOverrides[item.id] || defaultCategories;
+              const itemMode = modeOverrides[item.id] || modeExpedition;
+              const itemFabricantEmail =
+                fabricantEmailOverrides[item.id] ?? emailFabricant;
 
               return (
                 <article
@@ -1327,24 +1384,68 @@ export function CatalogImporterPanel({
                     )}
 
                     <div className="mt-auto pt-2 border-t border-slate-100 space-y-2.5">
-                      <select
-                        aria-label={`Catégorie pour ${item.title}`}
-                        value={selectedCat}
-                        disabled={isImported}
-                        onChange={(e) =>
-                          setCategoryOverrides((prev) => ({
-                            ...prev,
-                            [item.id]: e.target.value as ProductCategory,
-                          }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-50"
-                      >
-                        {CATEGORY_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-semibold text-slate-600">
+                          Catégories d&apos;import :
+                        </span>
+                        <div className="grid grid-cols-2 gap-1">
+                          {CATEGORY_OPTIONS.map((opt) => (
+                            <label
+                              key={opt.value}
+                              className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer truncate"
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={isImported}
+                                checked={selectedCats.includes(opt.value)}
+                                onChange={() =>
+                                  toggleProductCategory(item.id, opt.value)
+                                }
+                                className="accent-[#059669]"
+                              />
+                              <span className="truncate">{opt.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <select
+                          aria-label={`Expédition pour ${item.title}`}
+                          value={itemMode}
+                          disabled={isImported}
+                          onChange={(e) =>
+                            setModeOverrides((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value as ExpeditionMode,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-50 font-semibold"
+                        >
+                          <option value="stock_propre">
+                            Expédition : Stock propre
                           </option>
-                        ))}
-                      </select>
+                          <option value="dropshipping">
+                            Expédition : Dropshipping fabricant
+                          </option>
+                        </select>
+
+                        {itemMode === 'dropshipping' && (
+                          <input
+                            type="email"
+                            disabled={isImported}
+                            value={itemFabricantEmail}
+                            onChange={(e) =>
+                              setFabricantEmailOverrides((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="E-mail fabricant *"
+                            className="w-full px-2.5 py-1.5 text-xs border border-emerald-300 rounded-lg bg-emerald-50/50"
+                          />
+                        )}
+                      </div>
 
                       <button
                         type="button"

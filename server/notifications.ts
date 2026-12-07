@@ -5,6 +5,11 @@ import type {
   Product,
   StoreSettings,
 } from '../src/types/store.ts';
+import {
+  formatOrderEmailVariables,
+  getEmailTemplate,
+  interpolateTemplateString,
+} from './campaignsAndEmails.ts';
 
 const DEFAULT_FROM_ADDRESS = 'LIBERTY SPORT <commandes@libertysport-veloce.com>';
 const dispatchedMakeWebhooks = new Set<string>();
@@ -335,15 +340,30 @@ export async function dispatchContactEmail(
 
 export async function dispatchOrderConfirmationEmail(
   order: OrderRecord,
-  settings: StoreSettings
+  settings: StoreSettings,
+  liveProducts: Product[] = [],
+  appBaseUrl = 'https://libertysport-veloce.com'
 ): Promise<SendEmailResponsePayload> {
   if (!order || !order.orderNumber || !isValidEmail(order.customer?.email)) {
     throw new Error('Commande ou adresse e-mail client invalide.');
   }
 
   const zohoEmail = resolveZohoReplyToEmail(settings);
-  const subject = `${settings.legal.companyName} · Confirmation de commande ${order.orderNumber}`;
-  const html = buildOrderConfirmationHtmlEmail(order, settings);
+  const template = getEmailTemplate('order_ack', settings);
+  const { escapedVars, rawHtmlVars } = formatOrderEmailVariables({
+    order,
+    settings,
+    liveProducts,
+    template,
+    appBaseUrl,
+  });
+
+  const subject = interpolateTemplateString(template.subject, escapedVars);
+  const html = interpolateTemplateString(
+    template.bodyHtml,
+    escapedVars,
+    rawHtmlVars
+  );
 
   const result = await sendViaResendApi({
     to: order.customer.email.trim(),
@@ -358,6 +378,133 @@ export async function dispatchOrderConfirmationEmail(
     recipientType: 'customer',
     recipientEmail: order.customer.email.trim(),
     recipientName: order.customer.fullName || order.customer.email.trim(),
+    subject,
+    htmlPreview: html,
+    mode: result.sentLive ? 'live' : 'sandbox-preview',
+    sentAt: new Date().toISOString(),
+  };
+
+  return {
+    ok: true,
+    provider: 'resend',
+    sentLive: result.sentLive,
+    mode: log.mode,
+    messageId: result.messageId,
+    warning: result.warning,
+    log,
+  };
+}
+
+export async function dispatchBankTransferEmail(
+  order: OrderRecord,
+  settings: StoreSettings,
+  liveProducts: Product[] = [],
+  appBaseUrl = 'https://libertysport-veloce.com'
+): Promise<SendEmailResponsePayload> {
+  if (!order || !order.orderNumber || !isValidEmail(order.customer?.email)) {
+    throw new Error('Commande ou adresse e-mail client invalide.');
+  }
+
+  const zohoEmail = resolveZohoReplyToEmail(settings);
+  const template = getEmailTemplate('bank_transfer', settings);
+  const { escapedVars, rawHtmlVars } = formatOrderEmailVariables({
+    order,
+    settings,
+    liveProducts,
+    template,
+    appBaseUrl,
+  });
+
+  const subject = interpolateTemplateString(template.subject, escapedVars);
+  const html = interpolateTemplateString(
+    template.bodyHtml,
+    escapedVars,
+    rawHtmlVars
+  );
+
+  const result = await sendViaResendApi({
+    to: order.customer.email.trim(),
+    replyTo: zohoEmail,
+    subject,
+    html,
+  });
+
+  const log: EmailDispatchLog = {
+    id: `mail-bank-${Date.now()}`,
+    orderNumber: order.orderNumber,
+    recipientType: 'customer',
+    recipientEmail: order.customer.email.trim(),
+    recipientName: order.customer.fullName || order.customer.email.trim(),
+    subject,
+    htmlPreview: html,
+    mode: result.sentLive ? 'live' : 'sandbox-preview',
+    sentAt: new Date().toISOString(),
+  };
+
+  return {
+    ok: true,
+    provider: 'resend',
+    sentLive: result.sentLive,
+    mode: log.mode,
+    messageId: result.messageId,
+    warning: result.warning,
+    log,
+  };
+}
+
+export async function dispatchNewsletterOptInEmail(
+  email: string,
+  confirmUrl: string,
+  settings: StoreSettings,
+  appBaseUrl = 'https://libertysport-veloce.com'
+): Promise<SendEmailResponsePayload> {
+  if (!isValidEmail(email)) {
+    throw new Error('Adresse e-mail invalide pour l’inscription newsletter.');
+  }
+
+  const zohoEmail = resolveZohoReplyToEmail(settings);
+  const template = getEmailTemplate('newsletter_optin', settings);
+
+  const logoSrc = settings.branding.logoUrl?.startsWith('/')
+    ? `${appBaseUrl}${settings.branding.logoUrl}`
+    : settings.branding.logoUrl || '';
+  const logoHtml = logoSrc
+    ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(settings.legal.companyName)}" style="max-height:46px;width:auto;display:inline-block;"/>`
+    : `<strong style="font-size:20px;color:#003314;">${escapeHtml(settings.legal.companyName)}</strong>`;
+
+  const escapedVars: Record<string, string> = {
+    companyName: settings.legal.companyName,
+    supportEmail: settings.legal.email,
+    confirmUrl,
+    storeUrl: appBaseUrl,
+  };
+  const rawHtmlVars: Record<string, string> = {
+    logoHtml,
+    legalFooterHtml:
+      template.legalFooterHtml ||
+      `${escapeHtml(settings.legal.companyName)} · ${escapeHtml(settings.legal.hqAddress)}`,
+  };
+
+  const subject = interpolateTemplateString(template.subject, escapedVars);
+  const html = interpolateTemplateString(
+    template.bodyHtml,
+    escapedVars,
+    rawHtmlVars
+  );
+
+  const result = await sendViaResendApi({
+    to: email.trim(),
+    replyTo: zohoEmail,
+    subject,
+    html,
+  });
+
+  const log: EmailDispatchLog = {
+    id: `mail-nl-${Date.now()}`,
+    orderNumber: 'NEWSLETTER',
+    recipientType: 'customer',
+    recipientEmail: email.trim(),
+    recipientName: email.trim(),
     subject,
     htmlPreview: html,
     mode: result.sentLive ? 'live' : 'sandbox-preview',

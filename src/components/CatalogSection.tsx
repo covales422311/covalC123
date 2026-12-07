@@ -1,16 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Check,
   Clock,
-  FileText,
   SlidersHorizontal,
   ShoppingBag,
-  ShieldCheck,
-  Truck,
   RotateCcw,
   CarFront,
   ChevronLeft,
   ChevronRight,
+  Home,
 } from 'lucide-react';
 import type {
   Currency,
@@ -21,7 +19,7 @@ import type {
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { formatPrice } from '../utils/currency';
-import { estimateProductMaxBonusEur } from '../utils/ecoBonus';
+import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
 
@@ -34,6 +32,7 @@ export type SpeedFilter = 'all' | '25' | '45';
 
 interface CatalogSectionProps {
   products: Product[];
+  allProducts?: Product[];
   language: Language;
   currency: Currency;
   selectedCategory: ProductCategory | 'all';
@@ -128,14 +127,19 @@ function ProductCard({
     (activeColor?.inStock ?? true) &&
     (activeBattery?.inStock ?? true);
 
-  const unitPriceEur =
-    product.priceEur +
-    (activeColor?.priceDeltaEur ?? 0) +
-    (activeBattery?.priceDeltaEur ?? 0);
+  const deltaEur =
+    (activeColor?.priceDeltaEur ?? 0) + (activeBattery?.priceDeltaEur ?? 0);
+  const unitPriceEur = product.priceEur + deltaEur;
+  const originalUnitPriceEur =
+    typeof product.originalPriceEur === 'number' &&
+    product.originalPriceEur > product.priceEur
+      ? product.originalPriceEur + deltaEur
+      : undefined;
 
-  const displayedRange =
-    activeBattery?.rangeOverride?.[language] ??
-    product.highlights.range[language];
+  const discountPct = computeDiscountBadgePercent(
+    unitPriceEur,
+    originalUnitPriceEur
+  );
 
   const handleAdd = () => {
     onAddToCart(
@@ -148,9 +152,16 @@ function ProductCard({
     window.setTimeout(() => setJustAdded(false), 1400);
   };
 
+  const variantLine = [
+    activeColor?.label[language],
+    activeBattery?.label[language],
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col min-w-0 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md">
-      {/* Studio Product Image */}
+      {/* Studio Product Image + Red Promo Badge top-left */}
       <button
         type="button"
         onClick={() =>
@@ -158,25 +169,36 @@ function ProductCard({
         }
         className="aspect-[4/3] w-full bg-[#F3F4F6] overflow-hidden border-b border-slate-100 block text-left cursor-pointer relative"
       >
+        {discountPct > 0 && (
+          <span className="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded bg-red-600 text-white text-[11px] sm:text-xs font-bold tabular-nums shadow-xs">
+            -{discountPct}%
+          </span>
+        )}
         <ProductImage
           src={product.image}
           alt={product.name[language]}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
       </button>
 
       {/* Card Body */}
-      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4 min-w-0">
-        <div className="space-y-3 min-w-0">
-          {/* Unboxed Metadata */}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mb-1">
-              <span className="font-medium text-slate-700">{categoryLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono text-[11px] break-all">{product.sku}</span>
-            </div>
+      <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-3 min-w-0">
+        <div className="space-y-2 min-w-0">
+          {/* Brand in UPPERCASE */}
+          <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="truncate">
+              {(product.brand || categoryLabel).toUpperCase()}
+            </span>
+            {product.subCategory && (
+              <span className="text-[10px] font-medium normal-case text-slate-400 truncate">
+                {product.subCategory}
+              </span>
+            )}
+          </div>
 
-            <h3 className="text-base font-bold text-[var(--brand-primary,#1E293B)] leading-snug break-words">
+          {/* Full Title + Variants */}
+          <div>
+            <h3 className="text-sm sm:text-[15px] font-bold text-[var(--brand-primary,#1E293B)] leading-snug break-words">
               <button
                 type="button"
                 onClick={() =>
@@ -191,245 +213,107 @@ function ProductCard({
                 {product.name[language]}
               </button>
             </h3>
-
-            <div className="mt-1.5">
-              <StarRating
-                rating={product.rating}
-                reviewCount={product.reviewCount}
-                reviewsLabel={t.catalog.reviews}
-              />
-            </div>
-          </div>
-
-          {/* Clickable Variants: Color & Battery Capacity */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-500 min-w-0">
-                {t.catalog.colorLabel} :{' '}
-                <span className="text-[var(--brand-primary,#1E293B)] font-medium">
-                  {activeColor?.label[language]}
-                </span>
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                {product.colorOptions.map((col) => {
-                  const selected = col.id === activeColor?.id;
-                  return (
-                    <button
-                      key={col.id}
-                      type="button"
-                      onClick={() => setSelectedColorId(col.id)}
-                      title={col.label[language]}
-                      aria-label={col.label[language]}
-                      aria-pressed={selected}
-                      className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
-                        selected
-                          ? 'ring-2 ring-offset-1 ring-[var(--brand-highlight,#10B981)] scale-110 border-[var(--brand-primary,#1E293B)]'
-                          : 'border-slate-300 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: col.colorHex }}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
-                {t.catalog.batteryLabel}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {product.batteryOptions.map((bat) => {
-                  const selected = bat.id === activeBattery?.id;
-                  return (
-                    <button
-                      key={bat.id}
-                      type="button"
-                      onClick={() => setSelectedBatteryId(bat.id)}
-                      aria-pressed={selected}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
-                        selected
-                          ? 'border-[var(--brand-accent,#059669)] bg-slate-100 text-[var(--brand-primary,#1E293B)] font-semibold'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                      }`}
-                    >
-                      {bat.label[language]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Scannable Technical Characteristics Table */}
-          <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
-            <table className="w-full table-fixed border-collapse">
-              <tbody className="divide-y divide-slate-100">
-                <tr className="bg-slate-50/80">
-                  <th
-                    scope="row"
-                    className="py-1.5 px-2.5 text-left font-medium text-slate-500"
-                  >
-                    {t.catalog.specRange}
-                  </th>
-                  <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-[#1E293B] tabular-nums">
-                    {displayedRange}
-                  </td>
-                </tr>
-                <tr className="bg-white">
-                  <th
-                    scope="row"
-                    className="py-1.5 px-2.5 text-left font-medium text-slate-500"
-                  >
-                    {t.catalog.specSpeed}
-                  </th>
-                  <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-[#1E293B] tabular-nums">
-                    {product.highlights.maxSpeed[language]}
-                  </td>
-                </tr>
-                <tr className="bg-slate-50/80">
-                  <th
-                    scope="row"
-                    className="py-1.5 px-2.5 text-left font-medium text-slate-500"
-                  >
-                    {t.catalog.specPower}
-                  </th>
-                  <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-[#1E293B] tabular-nums">
-                    {product.highlights.power[language]}
-                  </td>
-                </tr>
-                <tr className="bg-white">
-                  <th
-                    scope="row"
-                    className="py-1.5 px-2.5 text-left font-medium text-slate-500"
-                  >
-                    {t.catalog.specWeight}
-                  </th>
-                  <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-[#1E293B] tabular-nums">
-                    {product.highlights.weight[language]}
-                  </td>
-                </tr>
-                {product.highlights.chargingTime && (
-                  <tr className="bg-slate-50/80">
-                    <th
-                      scope="row"
-                      className="py-1.5 px-2.5 text-left font-medium text-slate-500"
-                    >
-                      {t.catalog.specCharging}
-                    </th>
-                    <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-[#1E293B] tabular-nums">
-                      {product.highlights.chargingTime[language]}
-                    </td>
-                  </tr>
-                )}
-                <tr className="bg-white">
-                  <th
-                    scope="row"
-                    className="py-1.5 px-2.5 text-left font-medium text-slate-500 w-[44%] align-top"
-                  >
-                    {t.catalog.specCe}
-                  </th>
-                  <td className="py-1.5 px-2.5 text-right font-medium text-slate-800 break-words">
-                    {product.homologation[language]}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Non-Blocking Stock / Pre-order Availability */}
-          <div className="space-y-1.5 text-xs">
-            {isInStock ? (
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[#065F46] font-semibold">
-                <Truck className="w-3.5 h-3.5 shrink-0 text-[#059669]" />
-                <span>{t.catalog.inStock}</span>
-              </div>
-            ) : (
-              <div className="flex items-start gap-2 px-2.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold leading-snug">
-                <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700" />
-                <span>{t.catalog.reservationBadge}</span>
-              </div>
-            )}
-            <div className="flex items-center gap-1.5 text-slate-600">
-              <ShieldCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span>{t.catalog.warrantyShort}</span>
-            </div>
-            {estimateProductMaxBonusEur(product, 'rfr_low') > 0 && (
-              <div className="text-[11px] font-semibold text-[#059669]">
-                {t.catalog.ecoEligiblePrefix}{' '}
-                <span className="font-mono tabular-nums">
-                  {formatPrice(
-                    estimateProductMaxBonusEur(product, 'rfr_low'),
-                    currency,
-                    language
-                  )}
-                </span>
-              </div>
-            )}
-            {product.compatibiliteTags && product.compatibiliteTags.length > 0 && (
-              <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-2 py-1">
-                <span className="font-semibold text-slate-700">{t.catalog.garageFilterBadge} </span>
-                <span>{product.compatibiliteTags.join(', ')}</span>
-              </div>
+            {variantLine && (
+              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                {variantLine}
+              </p>
             )}
           </div>
+
+          {/* Review Stars */}
+          <div>
+            <StarRating
+              rating={product.rating}
+              reviewCount={product.reviewCount}
+              reviewsLabel={t.catalog.reviews}
+            />
+          </div>
+
+          {/* Compact Swatches */}
+          {product.colorOptions.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {product.colorOptions.map((col) => {
+                const selected = col.id === activeColor?.id;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => setSelectedColorId(col.id)}
+                    title={col.label[language]}
+                    aria-label={col.label[language]}
+                    aria-pressed={selected}
+                    className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                      selected
+                        ? 'ring-2 ring-offset-1 ring-[var(--brand-highlight,#10B981)] scale-110 border-[var(--brand-primary,#1E293B)]'
+                        : 'border-slate-300 hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: col.colorHex }}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Price & Non-Blocking Actions */}
-        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0">
+        {/* Pricing + Green Availability Status + Action */}
+        <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2 flex-wrap">
             <div className="flex items-baseline gap-1.5 flex-wrap">
-              <span className="text-xl font-bold text-[var(--brand-primary,#1E293B)] tabular-nums font-mono">
+              {originalUnitPriceEur && (
+                <span className="text-xs text-slate-400 line-through font-mono tabular-nums">
+                  {formatPrice(originalUnitPriceEur, currency, language)}
+                </span>
+              )}
+              <span
+                className={`text-base sm:text-lg font-bold font-mono tabular-nums ${
+                  discountPct > 0
+                    ? 'text-red-600'
+                    : 'text-[var(--brand-primary,#1E293B)]'
+                }`}
+              >
                 {formatPrice(unitPriceEur, currency, language)}
               </span>
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-[10px] font-semibold text-slate-500">
                 {t.nav.ttcLabel}
               </span>
             </div>
-            <div className="text-[11px] text-slate-500">
-              {language === 'de' ? 'inkl. 19 % MwSt.' : 'TVA 20 %'}
-            </div>
+
+            {isInStock ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span>En stock</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>Réservation</span>
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() =>
-                onSelectProduct(
-                  product,
-                  activeColor?.id ?? '',
-                  activeBattery?.id ?? ''
-                )
-              }
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-[var(--brand-primary,#1E293B)] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer min-h-[40px]"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.catalog.viewSpecs}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAdd}
-              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer min-h-[40px] ${
-                justAdded
-                  ? 'bg-[var(--brand-accent-hover,#047857)] text-white'
-                  : 'bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] text-white'
-              }`}
-            >
-              {justAdded ? (
-                <>
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.catalog.added}</span>
-                </>
-              ) : (
-                <>
-                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {isInStock ? t.catalog.addToCart : t.catalog.reserveToCart}
-                  </span>
-                </>
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleAdd}
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer min-h-[38px] ${
+              justAdded
+                ? 'bg-[var(--brand-accent-hover,#047857)] text-white'
+                : 'bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] text-white'
+            }`}
+          >
+            {justAdded ? (
+              <>
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.catalog.added}</span>
+              </>
+            ) : (
+              <>
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isInStock ? t.catalog.addToCart : t.catalog.reserveToCart}
+                </span>
+              </>
+            )}
+          </button>
         </div>
       </div>
     </article>
@@ -438,6 +322,7 @@ function ProductCard({
 
 export function CatalogSection({
   products,
+  allProducts,
   language,
   currency,
   selectedCategory,
@@ -519,16 +404,53 @@ export function CatalogSection({
     { id: 'accessories', label: t.catalog.accessories },
   ];
 
-  const subCategoryOptions: Array<{ id: string; label: string }> = [
-    { id: 'all', label: 'Tous les segments' },
-    { id: 'vtt', label: 'VTT Électriques' },
-    { id: 'cargo', label: 'Vélos-Cargo' },
-    { id: 'biporteur', label: 'Biporteurs' },
-    { id: 'triporteur', label: 'Triporteurs' },
-    { id: 'poussette', label: 'Vélos-Poussettes' },
-    { id: 'remorque', label: 'Remorques' },
-    { id: 'vsp', label: 'VSP Électriques (Dropship)' },
-  ];
+  // Extract clickable sub-categories dynamically from real base products
+  const dynamicSubCategories = useMemo(() => {
+    const sourceList = (allProducts && allProducts.length > 0 ? allProducts : products).filter(
+      (p) =>
+        selectedCategory === 'all' ||
+        p.category === selectedCategory ||
+        Boolean(p.extraCategories?.includes(selectedCategory))
+    );
+    const countsMap = new Map<string, number>();
+    for (const p of sourceList) {
+      if (p.subCategory && p.subCategory.trim()) {
+        const key = p.subCategory.trim();
+        countsMap.set(key, (countsMap.get(key) || 0) + 1);
+      }
+    }
+
+    const fromDb = Array.from(countsMap.entries())
+      .map(([name, count]) => ({ id: name, label: name, count }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+
+    if (fromDb.length > 0) return fromDb;
+
+    // Smart fallback segments when subCategory is not yet filled in DB
+    const segmentCounts: Array<{ id: string; label: string; count: number }> = [
+      {
+        id: 'vtt',
+        label: 'VTT Électriques',
+        count: sourceList.filter((p) =>
+          `${p.name.fr} ${p.subtitle.fr}`.toLowerCase().includes('vtt')
+        ).length,
+      },
+      {
+        id: 'cargo',
+        label: 'Vélos-Cargo & Famille',
+        count: sourceList.filter((p) =>
+          `${p.name.fr} ${p.subtitle.fr}`.toLowerCase().includes('cargo')
+        ).length,
+      },
+      {
+        id: 'vsp',
+        label: 'Quadricycles L6e',
+        count: sourceList.filter((p) => p.category === 'quadricycles').length,
+      },
+    ].filter((s) => s.count > 0);
+
+    return segmentCounts;
+  }, [allProducts, products, selectedCategory]);
 
   const hasActiveSidebarFilters =
     selectedCategory !== 'all' ||
@@ -545,13 +467,53 @@ export function CatalogSection({
     searchQuery.trim().length > 0;
 
   return (
-    <section id="catalog" className="py-12 lg:py-16 border-b border-slate-200">
+    <section id="catalog" className="py-10 lg:py-14 border-b border-slate-200">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Top Breadcrumb */}
+        <nav
+          aria-label="Fil d'Ariane"
+          className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mb-5 pb-3 border-b border-slate-100"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onSelectCategory('all');
+              onSubCategoryChange?.('all');
+            }}
+            className="inline-flex items-center gap-1 hover:text-[var(--brand-accent,#059669)] font-medium cursor-pointer"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Accueil</span>
+          </button>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          <button
+            type="button"
+            onClick={() => onSubCategoryChange?.('all')}
+            className={`hover:text-[var(--brand-accent,#059669)] cursor-pointer ${
+              subCategoryFilter === 'all' ? 'font-bold text-[#1E293B]' : ''
+            }`}
+          >
+            {selectedCategory === 'all'
+              ? 'Catalogue complet'
+              : categoryLabels[selectedCategory]}
+          </button>
+          {subCategoryFilter !== 'all' && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <span className="font-bold text-[var(--brand-primary,#1E293B)]">
+                {subCategoryFilter}
+              </span>
+            </>
+          )}
+        </nav>
+
         {/* Section Header & Top Bar */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-6">
           <div className="min-w-0">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--brand-primary,#1E293B)]">
-              {t.catalog.sectionTitle}
+              {selectedCategory === 'all'
+                ? t.catalog.sectionTitle
+                : categoryLabels[selectedCategory]}
             </h2>
             <p className="text-sm text-slate-500 mt-1 tabular-nums break-words">
               {products.length} {t.catalog.showingCount}
@@ -560,7 +522,6 @@ export function CatalogSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 min-w-0">
-            {/* Category Quick Tabs */}
             <div
               role="tablist"
               aria-label={t.catalog.sectionTitle}
@@ -587,7 +548,6 @@ export function CatalogSection({
               })}
             </div>
 
-            {/* Sort Dropdown */}
             <div className="flex flex-wrap items-center gap-2 max-w-full">
               <label
                 htmlFor="catalog-sort"
@@ -658,9 +618,8 @@ export function CatalogSection({
           </div>
         )}
 
-        {/* Amazon-style Layout: Left Sidebar Filters + Product Grid */}
+        {/* Left Sidebar (Clickable Sub-Categories + Filters) + Right Product Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          {/* Left Filter Sidebar */}
           <aside className="lg:col-span-3 min-w-0 bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-5 lg:sticky lg:top-20">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--brand-primary,#1E293B)]">
@@ -679,8 +638,53 @@ export function CatalogSection({
               )}
             </div>
 
-            {/* Filter 1: Category */}
-            <div className="space-y-2">
+            {/* Clickable Sub-Categories from DB */}
+            {onSubCategoryChange && dynamicSubCategories.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Sous-catégories
+                </div>
+                <ul className="space-y-1 text-xs">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => onSubCategoryChange('all')}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
+                        subCategoryFilter === 'all'
+                          ? 'bg-emerald-50 text-[#003314] font-bold border border-emerald-200'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>Toutes les sous-catégories</span>
+                    </button>
+                  </li>
+                  {dynamicSubCategories.map((seg) => {
+                    const active = subCategoryFilter === seg.id;
+                    return (
+                      <li key={seg.id}>
+                        <button
+                          type="button"
+                          onClick={() => onSubCategoryChange(seg.id)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-emerald-50 text-[#003314] font-bold border border-emerald-200'
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="truncate pr-2">{seg.label}</span>
+                          <span className="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">
+                            {seg.count}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {/* Category Radio */}
+            <div className="space-y-2 pt-3 border-t border-slate-200">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t.catalog.filterCategory}
               </div>
@@ -711,7 +715,7 @@ export function CatalogSection({
               </div>
             </div>
 
-            {/* Filter 2: Stock & Pre-order */}
+            {/* Stock & Pre-order */}
             <div className="space-y-2 pt-3 border-t border-slate-200">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t.catalog.filterAvailability}
@@ -749,7 +753,7 @@ export function CatalogSection({
               </div>
             </div>
 
-            {/* Filter 3: Budget & Dynamic Max Price Slider */}
+            {/* Budget & Max Price Slider */}
             <div className="space-y-3 pt-3 border-t border-slate-200">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t.catalog.filterBudget}
@@ -782,7 +786,7 @@ export function CatalogSection({
                 <input
                   type="range"
                   aria-label={t.catalog.filterMaxPriceLabel}
-                  min={300}
+                  min={100}
                   max={sliderMax}
                   step={100}
                   value={Math.min(maxPriceEur, sliderMax)}
@@ -792,7 +796,7 @@ export function CatalogSection({
               </div>
             </div>
 
-            {/* Filter 4: Minimum Range */}
+            {/* Minimum Range */}
             <div className="space-y-2 pt-3 border-t border-slate-200">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t.catalog.filterAutonomy}
@@ -830,7 +834,7 @@ export function CatalogSection({
               </div>
             </div>
 
-            {/* Filter 5: Motor Power */}
+            {/* Motor Power */}
             <div className="space-y-2 pt-3 border-t border-slate-200">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t.catalog.filterPower}
@@ -868,7 +872,7 @@ export function CatalogSection({
               </div>
             </div>
 
-            {/* Filter 5: Homologation */}
+            {/* Homologation */}
             <div className="space-y-2 pt-3 border-t border-slate-200">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t.catalog.filterHomologation}
@@ -905,68 +909,8 @@ export function CatalogSection({
                 ))}
               </div>
             </div>
-            {/* Filter 6: Segment / Sous-catégorie (VTT, Cargo, Biporteurs, Triporteurs, Poussettes, Remorques, VSP) */}
-            {onSubCategoryChange && (
-              <div className="space-y-2 pt-3 border-t border-slate-200">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Segment / Format
-                </div>
-                <select
-                  aria-label="Filtrer par segment"
-                  value={subCategoryFilter}
-                  onChange={(e) => onSubCategoryChange(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#10B981] cursor-pointer"
-                >
-                  {subCategoryOptions.map((seg) => (
-                    <option key={seg.id} value={seg.id}>
-                      {seg.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
-            {/* Filter 7: Vitesse maximale */}
-            {onSpeedChange && (
-              <div className="space-y-2 pt-3 border-t border-slate-200">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  {t.catalog.specSpeed}
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  {(
-                    [
-                      { id: 'all', label: 'Toutes vitesses' },
-                      { id: '25', label: '≤ 25 km/h (VAE / EDPM)' },
-                      { id: '45', label: '≥ 45 km/h (VSP L6e)' },
-                    ] as const
-                  ).map((opt) => (
-                    <label
-                      key={opt.id}
-                      className="flex items-center gap-2 text-slate-700 cursor-pointer hover:text-[#1E293B]"
-                    >
-                      <input
-                        type="radio"
-                        name="sidebar-speed"
-                        checked={speedFilter === opt.id}
-                        onChange={() => onSpeedChange(opt.id)}
-                        className="accent-[#059669]"
-                      />
-                      <span
-                        className={
-                          speedFilter === opt.id
-                            ? 'font-semibold text-[#1E293B]'
-                            : ''
-                        }
-                      >
-                        {opt.label}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Filter 8: Marque / Constructeur */}
+            {/* Brand */}
             {onBrandChange && availableBrands.length > 0 && (
               <div className="space-y-2 pt-3 border-t border-slate-200">
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -989,7 +933,7 @@ export function CatalogSection({
             )}
           </aside>
 
-          {/* Right Product Grid + Large-Catalog Pagination */}
+          {/* Right Product Grid: 3 columns desktop, 2 columns mobile */}
           <div className="lg:col-span-9 min-w-0 space-y-6">
             {products.length === 0 ? (
               <div className="border border-slate-200 rounded-xl bg-slate-50 p-10 text-center max-w-xl mx-auto my-8">
@@ -1009,7 +953,7 @@ export function CatalogSection({
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
                   {paginatedProducts.map((product) => (
                     <ProductCard
                       key={product.id}
@@ -1024,7 +968,6 @@ export function CatalogSection({
                   ))}
                 </div>
 
-                {/* Pagination Bar (supports 500 to 2,000+ products smoothly) */}
                 {(products.length > pageSize || totalPages > 1) && (
                   <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-200 text-xs">
                     <div className="flex items-center gap-2 text-slate-600">

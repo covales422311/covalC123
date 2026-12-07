@@ -29,6 +29,7 @@ import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
 import { formatPrice } from '../utils/currency';
 import { estimateProductMaxBonusEur } from '../utils/ecoBonus';
 import { downloadProductSpecSheetPdf } from '../utils/invoicePdf';
+import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
@@ -144,10 +145,18 @@ export function ProductDetailModal({
     (activeColor?.inStock ?? true) &&
     (activeBattery?.inStock ?? true);
 
-  const unitPriceEur =
-    product.priceEur +
-    (activeColor?.priceDeltaEur ?? 0) +
-    (activeBattery?.priceDeltaEur ?? 0);
+  const deltaEur =
+    (activeColor?.priceDeltaEur ?? 0) + (activeBattery?.priceDeltaEur ?? 0);
+  const unitPriceEur = product.priceEur + deltaEur;
+  const originalUnitPriceEur =
+    typeof product.originalPriceEur === 'number' &&
+    product.originalPriceEur > product.priceEur
+      ? product.originalPriceEur + deltaEur
+      : undefined;
+  const discountPct = computeDiscountBadgePercent(
+    unitPriceEur,
+    originalUnitPriceEur
+  );
   const defaultVatPct = product.vatRatePercent ?? (language === 'de' ? 19 : 20);
   const unitPriceHtEur =
     typeof product.priceHtEur === 'number' &&
@@ -293,6 +302,13 @@ export function ProductDetailModal({
                       className="w-full h-full object-cover"
                     />
                   </div>
+
+                  {/* Promo Discount Badge */}
+                  {discountPct > 0 && (
+                    <span className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded bg-red-600 text-white text-xs font-bold tabular-nums shadow-sm pointer-events-none">
+                      -{discountPct}%
+                    </span>
+                  )}
 
                   {/* Zoom Toggle & Counter */}
                   <button
@@ -601,8 +617,22 @@ export function ProductDetailModal({
             <aside className="lg:col-span-3 min-w-0 lg:sticky lg:top-20">
               <div className="border border-slate-200 rounded-xl bg-white shadow-sm p-4 sm:p-5 space-y-4">
                 <div className="pb-3 border-b border-slate-100 space-y-1">
+                  {discountPct > 0 && originalUnitPriceEur && (
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-bold tabular-nums">
+                        -{discountPct}%
+                      </span>
+                      <span className="text-sm text-slate-400 line-through font-mono tabular-nums">
+                        {formatPrice(originalUnitPriceEur, currency, language)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-baseline gap-1.5 flex-wrap">
-                    <span className="text-2xl sm:text-3xl font-bold text-[#1E293B] font-mono tabular-nums">
+                    <span
+                      className={`text-2xl sm:text-3xl font-bold font-mono tabular-nums ${
+                        discountPct > 0 ? 'text-red-600' : 'text-[#1E293B]'
+                      }`}
+                    >
                       {formatPrice(unitPriceEur, currency, language)}
                     </span>
                     <span className="text-xs font-bold text-slate-800">

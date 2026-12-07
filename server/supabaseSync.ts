@@ -202,6 +202,21 @@ export async function pullSupabaseOrdersIntoMemory(
           countryLabel: String(cust.countryLabel || 'France'),
         },
         items: itemsByOrder.get(ordNo) || [],
+        bulkySurchargeEur:
+          typeof row.bulky_surcharge_eur === 'number'
+            ? Number(row.bulky_surcharge_eur)
+            : undefined,
+        discountEur:
+          typeof row.discount_eur === 'number'
+            ? Number(row.discount_eur)
+            : undefined,
+        promoCodeApplied: row.promo_code_applied
+          ? String(row.promo_code_applied)
+          : undefined,
+        shippingAddress:
+          row.shipping_address && typeof row.shipping_address === 'object'
+            ? (row.shipping_address as OrderRecord['shippingAddress'])
+            : undefined,
       });
       changed = true;
     }
@@ -242,6 +257,28 @@ export async function pushOrderToSupabase(order: OrderRecord): Promise<boolean> 
       balance_on_delivery_eur: order.balanceOnDeliveryEur,
       customer: order.customer,
     });
+
+    if (!error) {
+      const extOrderPatch: Record<string, unknown> = {};
+      if (typeof order.bulkySurchargeEur === 'number') {
+        extOrderPatch.bulky_surcharge_eur = order.bulkySurchargeEur;
+      }
+      if (typeof order.discountEur === 'number') {
+        extOrderPatch.discount_eur = order.discountEur;
+      }
+      if (order.promoCodeApplied) {
+        extOrderPatch.promo_code_applied = order.promoCodeApplied;
+      }
+      if (order.shippingAddress) {
+        extOrderPatch.shipping_address = order.shippingAddress;
+      }
+      if (Object.keys(extOrderPatch).length > 0) {
+        await db
+          .from('orders')
+          .update(extOrderPatch)
+          .eq('order_number', order.orderNumber);
+      }
+    }
 
     if (!error && Array.isArray(order.items) && order.items.length > 0) {
       const { data: existingItems } = await db
@@ -432,6 +469,20 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
       resolvedMode === 'dropshipping' && product.emailFabricant?.trim()
         ? product.emailFabricant.trim()
         : null;
+    if (
+      typeof product.originalPriceEur === 'number' &&
+      product.originalPriceEur > 0
+    ) {
+      extendedPatch.original_price_eur = product.originalPriceEur;
+    } else if (product.originalPriceEur === undefined) {
+      extendedPatch.original_price_eur = null;
+    }
+    if (Array.isArray(product.extraCategories)) {
+      extendedPatch.extra_categories = product.extraCategories;
+    }
+    if (typeof product.isBulky === 'boolean') {
+      extendedPatch.is_bulky = product.isBulky;
+    }
 
     if (Object.keys(extendedPatch).length > 0) {
       await db
@@ -441,6 +492,85 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
     }
   } catch {
     // Non-blocking
+  }
+}
+
+export async function pullSupabaseProductsIntoMemory(
+  liveProducts: Product[]
+): Promise<boolean> {
+  if (!publicClient) return false;
+  try {
+    const { data, error } = await publicClient
+      .from('products')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return false;
+    }
+
+    const mapped: Product[] = data.map((row: Record<string, unknown>) => ({
+      id: String(row.id),
+      sku: String(row.sku),
+      ean: row.ean ? String(row.ean) : undefined,
+      brand: row.brand ? String(row.brand) : undefined,
+      category: row.category as Product['category'],
+      extraCategories: Array.isArray(row.extra_categories)
+        ? (row.extra_categories as Product['category'][])
+        : undefined,
+      subCategory: row.sub_category ? String(row.sub_category) : undefined,
+      name: row.name as Product['name'],
+      subtitle: row.subtitle as Product['subtitle'],
+      description: row.description as Product['description'],
+      priceEur: Number(row.price_eur),
+      originalPriceEur:
+        typeof row.original_price_eur === 'number'
+          ? Number(row.original_price_eur)
+          : undefined,
+      priceHtEur:
+        typeof row.price_ht_eur === 'number'
+          ? Number(row.price_ht_eur)
+          : undefined,
+      vatRatePercent:
+        typeof row.vat_rate_percent === 'number'
+          ? Number(row.vat_rate_percent)
+          : undefined,
+      weightKg: Number(row.weight_kg),
+      dimensions: row.dimensions ? String(row.dimensions) : undefined,
+      image: String(row.image),
+      gallery: (row.gallery as string[]) || [String(row.image)],
+      videoUrl: row.video_url ? String(row.video_url) : undefined,
+      isDropship:
+        row.mode_expedition === 'dropshipping' ||
+        (typeof row.is_dropship === 'boolean' ? Boolean(row.is_dropship) : false),
+      modeExpedition:
+        row.mode_expedition === 'dropshipping' || Boolean(row.is_dropship)
+          ? 'dropshipping'
+          : 'stock_propre',
+      emailFabricant: row.email_fabricant
+        ? String(row.email_fabricant)
+        : undefined,
+      isBulky: typeof row.is_bulky === 'boolean' ? Boolean(row.is_bulky) : undefined,
+      inStock: Boolean(row.in_stock),
+      stockCount: Number(row.stock_count),
+      rating: Number(row.rating),
+      reviewCount: Number(row.review_count),
+      homologation: row.homologation as Product['homologation'],
+      deliveryWindow: row.delivery_window as Product['deliveryWindow'],
+      warranty: row.warranty as Product['warranty'],
+      highlights: row.highlights as Product['highlights'],
+      colorOptions: (row.color_options as Product['colorOptions']) || [],
+      batteryOptions:
+        (row.battery_options as Product['batteryOptions']) || [],
+      specs: (row.specs as Product['specs']) || [],
+      reviews: (row.reviews as Product['reviews']) || [],
+      supplierId: row.supplier_id ? String(row.supplier_id) : undefined,
+    }));
+
+    liveProducts.splice(0, liveProducts.length, ...mapped);
+    return true;
+  } catch {
+    return false;
   }
 }
 

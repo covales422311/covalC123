@@ -42,6 +42,7 @@ import {
   Star,
   X,
   DownloadCloud,
+  Tag,
 } from 'lucide-react';
 import type {
   AdminSessionInfo,
@@ -100,6 +101,8 @@ import { CustomizationStudioPanel } from './admin/CustomizationStudioPanel';
 import { CommunicationsWorkflowPanel } from './admin/CommunicationsWorkflowPanel';
 import { AiSourcingPanel } from './admin/AiSourcingPanel';
 import { CatalogImporterPanel } from './admin/CatalogImporterPanel';
+import { CampaignsManagerPanel } from './admin/CampaignsManagerPanel';
+import { EmailTemplatesPanel } from './admin/EmailTemplatesPanel';
 import { MediaUploadProgress } from './admin/MediaUploadProgress';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import {
@@ -130,6 +133,7 @@ type AdminTab =
   | 'logistics'
   | 'catalog_orders'
   | 'catalog_import'
+  | 'campaigns'
   | 'ai_sourcing';
 type CatalogOrdersSubTab = 'catalog' | 'suppliers' | 'orders';
 
@@ -195,9 +199,14 @@ const IMAGE_PRESETS: { label: string; url: string }[] = [
 interface ProductDraft {
   nameFr: string;
   sku: string;
+  brand: string;
+  subCategory: string;
   category: ProductCategory;
+  extraCategories: ProductCategory[];
   priceEur: number;
+  originalPriceEur: number;
   weightKg: number;
+  isBulky: boolean;
   stockCount: number;
   reserveStockCount: number;
   inStock: boolean;
@@ -375,13 +384,18 @@ export function AdminPage({
       map[p.id] = {
         nameFr: p.name.fr,
         sku: p.sku,
+        brand: p.brand || '',
+        subCategory: p.subCategory || '',
         category: p.category,
+        extraCategories: Array.isArray(p.extraCategories) ? p.extraCategories : [],
         priceEur: p.priceEur,
+        originalPriceEur: Number(p.originalPriceEur || 0),
         weightKg: p.weightKg,
+        isBulky: Boolean(p.isBulky),
         stockCount: p.stockCount,
         reserveStockCount:
           typeof p.reserveStockCount === 'number' ? p.reserveStockCount : 10,
-        inStock: p.inStock,
+        inStock: productInStockFallback(p),
         supplierId: resolveProductSupplierId(p),
         modeExpedition:
           p.modeExpedition === 'dropshipping' || p.isDropship
@@ -392,6 +406,10 @@ export function AdminPage({
     }
     return map;
   };
+
+  function productInStockFallback(p: Product): boolean {
+    return Boolean(p.inStock);
+  }
 
   const loadAdminData = async (sessionToken: string) => {
     setEmailLogs(getSavedEmailLogs());
@@ -631,6 +649,7 @@ export function AdminPage({
       logistics: p.manageSettings,
       catalog_orders: !p.hideCatalog || p.viewOrders,
       catalog_import: p.editCatalog || p.manageXpAkontche,
+      campaigns: p.manageBranding || p.manageSettings || p.editCatalog,
       ai_sourcing: p.manageXpAkontche,
     };
     if (!tabAllowed[activeTab]) {
@@ -1201,9 +1220,17 @@ export function AdminPage({
         ...p,
         name: { ...p.name, fr: draft.nameFr.trim() || p.name.fr },
         sku: draft.sku,
+        brand: draft.brand.trim() || undefined,
+        subCategory: draft.subCategory.trim() || undefined,
         category: draft.category,
+        extraCategories: draft.extraCategories.filter((c) => c !== draft.category),
         priceEur: Math.max(0, Math.round(Number(draft.priceEur))),
+        originalPriceEur:
+          Number(draft.originalPriceEur) > 0
+            ? Math.round(Number(draft.originalPriceEur))
+            : undefined,
         weightKg: Math.max(0.1, Number(draft.weightKg)),
+        isBulky: Boolean(draft.isBulky),
         stockCount: draft.inStock ? Math.max(1, qty) : 0,
         reserveStockCount: reserveQty,
         inStock,
@@ -1230,9 +1257,19 @@ export function AdminPage({
             body: JSON.stringify({
               nameFr: draft.nameFr,
               sku: draft.sku,
+              brand: draft.brand,
+              subCategory: draft.subCategory,
               category: draft.category,
+              extraCategories: draft.extraCategories.filter(
+                (c) => c !== draft.category
+              ),
               priceEur: Number(draft.priceEur),
+              originalPriceEur:
+                Number(draft.originalPriceEur) > 0
+                  ? Math.round(Number(draft.originalPriceEur))
+                  : null,
               weightKg: Number(draft.weightKg),
+              isBulky: Boolean(draft.isBulky),
               stockCount: Number(draft.stockCount),
               reserveStockCount: Number(draft.reserveStockCount ?? 10),
               inStock: draft.inStock,
@@ -2045,7 +2082,7 @@ export function AdminPage({
                   }`}
                 >
                   <Mail className="w-4 h-4 shrink-0" />
-                  <span>Emails T1–T4</span>
+                  <span>Emails &amp; Modèles</span>
                 </button>
               )}
               {can('managePayments') && (
@@ -2105,6 +2142,20 @@ export function AdminPage({
                 >
                   <Package className="w-4 h-4 shrink-0" />
                   <span>Catalogue &amp; Commandes</span>
+                </button>
+              )}
+              {(can('manageBranding') || can('manageSettings') || can('editCatalog')) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('campaigns')}
+                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'campaigns'
+                      ? 'bg-[#059669] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Tag className="w-4 h-4 shrink-0" />
+                  <span>Campagnes &amp; Promos</span>
                 </button>
               )}
               {(can('editCatalog') || can('manageXpAkontche')) && (
@@ -3365,13 +3416,21 @@ export function AdminPage({
               />
             )}
 
-            {/* COMMUNICATIONS WORKFLOW T1-T4 */}
+            {/* COMMUNICATIONS WORKFLOW & EDITABLE TEMPLATES */}
             {activeTab === 'comms' && can('manageCommunications') && (
-              <CommunicationsWorkflowPanel
-                token={token}
-                onNotify={notifySaved}
-                onError={notifyError}
-              />
+              <div className="space-y-8">
+                <EmailTemplatesPanel
+                  token={token}
+                  settings={settingsDraft}
+                  onNotify={notifySaved}
+                  onError={notifyError}
+                />
+                <CommunicationsWorkflowPanel
+                  token={token}
+                  onNotify={notifySaved}
+                  onError={notifyError}
+                />
+              </div>
             )}
 
             {/* TAB 2: PASSERELLES DE PAIEMENT (API KEYS) */}
@@ -4114,6 +4173,27 @@ export function AdminPage({
                       className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Supplément colis volumineux (€)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={settingsDraft.logistics.bulkySurchargeEur ?? 0}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          logistics: {
+                            ...prev.logistics,
+                            bulkySurchargeEur: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
                 </div>
 
                 {/* Local Courier Rates */}
@@ -4432,12 +4512,19 @@ export function AdminPage({
                           </thead>
                           <tbody className="divide-y divide-slate-200">
                             {products.map((product) => {
-                              const draft = productDrafts[product.id] || {
+                              const draft: ProductDraft = productDrafts[product.id] || {
                                 nameFr: product.name.fr,
                                 sku: product.sku,
+                                brand: product.brand || '',
+                                subCategory: product.subCategory || '',
                                 category: product.category,
+                                extraCategories: Array.isArray(product.extraCategories)
+                                  ? product.extraCategories
+                                  : [],
                                 priceEur: product.priceEur,
+                                originalPriceEur: Number(product.originalPriceEur || 0),
                                 weightKg: product.weightKg,
+                                isBulky: Boolean(product.isBulky),
                                 stockCount: product.stockCount,
                                 reserveStockCount:
                                   typeof product.reserveStockCount === 'number'
@@ -4475,6 +4562,40 @@ export function AdminPage({
                                       }
                                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold text-[#1E293B] mb-1"
                                     />
+                                    <div className="grid grid-cols-2 gap-1 mb-1">
+                                      <input
+                                        type="text"
+                                        aria-label={`Marque ${product.sku}`}
+                                        value={draft.brand}
+                                        onChange={(e) =>
+                                          setProductDrafts((prev) => ({
+                                            ...prev,
+                                            [product.id]: {
+                                              ...draft,
+                                              brand: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="Marque"
+                                        className="px-2 py-1 border border-slate-200 rounded text-[11px]"
+                                      />
+                                      <input
+                                        type="text"
+                                        aria-label={`Sous-catégorie ${product.sku}`}
+                                        value={draft.subCategory}
+                                        onChange={(e) =>
+                                          setProductDrafts((prev) => ({
+                                            ...prev,
+                                            [product.id]: {
+                                              ...draft,
+                                              subCategory: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="Sous-catégorie"
+                                        className="px-2 py-1 border border-slate-200 rounded text-[11px]"
+                                      />
+                                    </div>
                                     <div className="font-mono text-[11px] text-slate-500">
                                       {draft.sku}
                                     </div>
@@ -4571,8 +4692,51 @@ export function AdminPage({
                                         className="w-full px-2 py-1 border border-emerald-300 rounded-lg bg-emerald-50/50 text-[11px] font-mono text-[#1E293B]"
                                       />
                                     )}
+                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                      {(
+                                        [
+                                          ['ebikes', 'VAE'],
+                                          ['quadricycles', 'VSP'],
+                                          ['scooters', 'Trott.'],
+                                          ['evolutive', 'Évol.'],
+                                          ['accessories', 'Acc.'],
+                                        ] as Array<[ProductCategory, string]>
+                                      )
+                                        .filter(([catKey]) => catKey !== draft.category)
+                                        .map(([catKey, catLbl]) => {
+                                          const checked = draft.extraCategories.includes(catKey);
+                                          return (
+                                            <label
+                                              key={catKey}
+                                              className="inline-flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer"
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={() =>
+                                                  setProductDrafts((prev) => {
+                                                    const curr = draft.extraCategories;
+                                                    const next = curr.includes(catKey)
+                                                      ? curr.filter((x) => x !== catKey)
+                                                      : [...curr, catKey];
+                                                    return {
+                                                      ...prev,
+                                                      [product.id]: {
+                                                        ...draft,
+                                                        extraCategories: next,
+                                                      },
+                                                    };
+                                                  })
+                                                }
+                                                className="accent-[#059669]"
+                                              />
+                                              <span>+{catLbl}</span>
+                                            </label>
+                                          );
+                                        })}
+                                    </div>
                                   </td>
-                                  <td className="py-3 px-3.5">
+                                  <td className="py-3 px-3.5 space-y-1">
                                     <input
                                       type="number"
                                       min={0}
@@ -4589,8 +4753,25 @@ export function AdminPage({
                                       }
                                       className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono tabular-nums"
                                     />
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      aria-label={`Prix barré ${product.sku}`}
+                                      value={draft.originalPriceEur || ''}
+                                      placeholder="Barré €"
+                                      onChange={(e) =>
+                                        setProductDrafts((prev) => ({
+                                          ...prev,
+                                          [product.id]: {
+                                            ...draft,
+                                            originalPriceEur: Number(e.target.value) || 0,
+                                          },
+                                        }))
+                                      }
+                                      className="w-24 px-2 py-1 border border-slate-200 rounded font-mono text-[11px] text-slate-500 tabular-nums"
+                                    />
                                   </td>
-                                  <td className="py-3 px-3.5">
+                                  <td className="py-3 px-3.5 space-y-1">
                                     <input
                                       type="number"
                                       min={0.1}
@@ -4608,6 +4789,23 @@ export function AdminPage({
                                       }
                                       className="w-20 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono tabular-nums"
                                     />
+                                    <label className="flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={draft.isBulky}
+                                        onChange={(e) =>
+                                          setProductDrafts((prev) => ({
+                                            ...prev,
+                                            [product.id]: {
+                                              ...draft,
+                                              isBulky: e.target.checked,
+                                            },
+                                          }))
+                                        }
+                                        className="accent-[#059669]"
+                                      />
+                                      <span>Encombrant</span>
+                                    </label>
                                   </td>
                                   <td className="py-3 px-3.5">
                                     <input
@@ -5481,6 +5679,21 @@ export function AdminPage({
                     onProductsUpdated(updatedProducts);
                     saveLocalProductsSnapshot(updatedProducts);
                   }}
+                  onNotify={notifySaved}
+                  onError={notifyError}
+                />
+              )}
+
+            {/* TAB 6B: CAMPAGNES SAISONNIÈRES & PROMOS */}
+            {activeTab === 'campaigns' &&
+              token &&
+              (can('manageBranding') ||
+                can('manageSettings') ||
+                can('editCatalog')) && (
+                <CampaignsManagerPanel
+                  token={token}
+                  products={products}
+                  companyName={settingsDraft.legal.companyName}
                   onNotify={notifySaved}
                   onError={notifyError}
                 />

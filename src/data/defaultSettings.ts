@@ -109,6 +109,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     vatRateEu: 20,
     vatRateNonEu: 0,
     freeShippingThresholdEur: 3000,
+    bulkySurchargeEur: 0,
     courierRates: {
       metroLyon: 19,
       rhone: 35,
