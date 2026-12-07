@@ -1,5 +1,5 @@
 import type { StoreSettings } from '../types/store';
-import { createDefaultHomeLayoutSettings } from '../utils/homeLayout';
+import { createDefaultHomeLayoutSettings } from '../utils/homeLayout.js';
 
 // Remplacez cette constante par votre URL Cloudinary directe si vous souhaitez changer le logo par défaut hors Supabase
 export const DEFAULT_BRAND_LOGO_URL = '/uploads/brand-logo-freiheitssport.jpg';
