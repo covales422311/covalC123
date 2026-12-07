@@ -404,25 +404,39 @@ export function AuthModal({
     { token: string; session?: AdminSessionInfo; setupRequired?: boolean } | null
   > => {
     try {
-      const res = await fetch('/api/admin/login', {
+      const payload = JSON.stringify({
+        identifier: cleanIdentifier,
+        password: adminPwd,
+      });
+      let res = await fetch('/api/admin-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: cleanIdentifier, password: adminPwd }),
+        body: payload,
       });
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        const data = (await res.json()) as {
+      let parsed = await safeParseJson<{
+        token?: string;
+        session?: AdminSessionInfo;
+        code?: string;
+      }>(res);
+
+      if (parsed.apiUnavailable) {
+        res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        parsed = await safeParseJson<{
           token?: string;
           session?: AdminSessionInfo;
-        };
-        return data.token ? { token: data.token, session: data.session } : null;
+          code?: string;
+        }>(res);
       }
-      if (res.status === 403 && contentType.includes('application/json')) {
-        const errData = (await res.json()) as { code?: string };
-        if (errData.code === 'ADMIN_SETUP_REQUIRED') {
-          return { token: '', setupRequired: true };
-        }
-        return null;
+
+      if (parsed.ok && parsed.data?.token) {
+        return { token: parsed.data.token, session: parsed.data.session };
+      }
+      if (res.status === 403 && parsed.data?.code === 'ADMIN_SETUP_REQUIRED') {
+        return { token: '', setupRequired: true };
       }
       if (res.status === 401) {
         return null;

@@ -17,9 +17,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       // Keep original req.url
     }
   }
-  if (!appPromise) {
-    appPromise = createApp();
+  try {
+    if (!appPromise) {
+      appPromise = createApp().catch((err) => {
+        appPromise = null;
+        throw err;
+      });
+    }
+    const app = await appPromise;
+    return app(req as Parameters<typeof app>[0], res as Parameters<typeof app>[1]);
+  } catch {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(
+      JSON.stringify({
+        error: "Erreur d'initialisation du serveur API.",
+      })
+    );
   }
-  const app = await appPromise;
-  return app(req as Parameters<typeof app>[0], res as Parameters<typeof app>[1]);
 }

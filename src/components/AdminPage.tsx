@@ -692,20 +692,35 @@ export function AdminPage({
     }
     setIsLoggingIn(true);
     try {
-      const res = await fetch('/api/admin/login', {
+      const payload = JSON.stringify({
+        identifier: loginIdentifier.trim() || undefined,
+        password,
+      });
+      let res = await fetch('/api/admin-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier: loginIdentifier.trim() || undefined,
-          password,
-        }),
+        body: payload,
       });
-      const parsed = await safeParseJson<{
+      let parsed = await safeParseJson<{
         token?: string;
         session?: AdminSessionInfo;
         error?: string;
         code?: string;
       }>(res);
+
+      if (parsed.apiUnavailable) {
+        res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        parsed = await safeParseJson<{
+          token?: string;
+          session?: AdminSessionInfo;
+          error?: string;
+          code?: string;
+        }>(res);
+      }
 
       if (parsed.ok && parsed.data?.token) {
         if (parsed.data.session) updateAdminSession(parsed.data.session);

@@ -114,7 +114,10 @@ import {
 } from './server/campaignsAndEmails.ts';
 import { detectSeasonalPeriodPreset } from './src/utils/seasonalCampaigns.ts';
 
-const __filename = fileURLToPath(import.meta.url);
+const __filename =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? fileURLToPath(import.meta.url)
+    : path.resolve(process.cwd(), 'server.ts');
 const __dirname = path.dirname(__filename);
 
 function resolveServerPort(): number {
@@ -778,31 +781,59 @@ interface PaymentRequestPayload {
 
 export async function createApp(): Promise<express.Express> {
   initSupabaseClients();
-  await loadPersistedState();
-  const pulledSupabaseSettings = await pullSupabaseSettingsIntoMemory();
-  if (pulledSupabaseSettings) {
-    liveSettings = mergeSupabaseSettingsPreservingSecrets(
-      liveSettings,
-      pulledSupabaseSettings
-    );
-    await persistStoreState();
+  try {
+    await loadPersistedState();
+  } catch {
+    // Non-blocking on read-only / ephemeral serverless runtime
   }
-  const pulledProductsFromSupabase = await pullSupabaseProductsIntoMemory(liveProducts);
-  if (pulledProductsFromSupabase) {
-    await persistStoreState();
+  try {
+    const pulledSupabaseSettings = await pullSupabaseSettingsIntoMemory();
+    if (pulledSupabaseSettings) {
+      liveSettings = mergeSupabaseSettingsPreservingSecrets(
+        liveSettings,
+        pulledSupabaseSettings
+      );
+      await persistStoreState().catch(() => undefined);
+    }
+  } catch {
+    // Non-blocking
   }
-  await loadStockAlerts();
-  await loadSourcingCache();
-  if (ensureReserveStockDefaults(liveProducts)) {
-    await persistStoreState();
+  try {
+    const pulledProductsFromSupabase = await pullSupabaseProductsIntoMemory(liveProducts);
+    if (pulledProductsFromSupabase) {
+      await persistStoreState().catch(() => undefined);
+    }
+  } catch {
+    // Non-blocking
+  }
+  try {
+    await loadStockAlerts();
+    await loadSourcingCache();
+    if (ensureReserveStockDefaults(liveProducts)) {
+      await persistStoreState().catch(() => undefined);
+    }
+  } catch {
+    // Non-blocking
   }
   await initRbacAndWorkflows();
-  const pulledOrdersFromSupabase = await pullSupabaseOrdersIntoMemory(liveOrders);
-  if (pulledOrdersFromSupabase) {
-    await persistStoreState();
+  try {
+    const pulledOrdersFromSupabase = await pullSupabaseOrdersIntoMemory(liveOrders);
+    if (pulledOrdersFromSupabase) {
+      await persistStoreState().catch(() => undefined);
+    }
+  } catch {
+    // Non-blocking
   }
-  await initCampaignsAndEmails(liveSettings);
-  await initPaymentStore(liveOrders, liveSettings);
+  try {
+    await initCampaignsAndEmails(liveSettings);
+  } catch {
+    // Non-blocking
+  }
+  try {
+    await initPaymentStore(liveOrders, liveSettings);
+  } catch {
+    // Non-blocking
+  }
   if (!IS_VERCEL_RUNTIME) {
     setInterval(() => {
       void processDueCommunicationJobs();
@@ -1464,8 +1495,8 @@ export async function createApp(): Promise<express.Express> {
     return false;
   }
 
-  // Admin & Staff Authentication
-  app.post('/api/admin/login', async (req: Request, res: Response) => {
+  // Admin & Staff Authentication (mounted on both /api/admin-login and /api/admin/login)
+  const handleAdminLogin = async (req: Request, res: Response): Promise<void> => {
     const { identifier, password } = (req.body || {}) as {
       identifier?: string;
       password?: string;
@@ -1524,7 +1555,10 @@ export async function createApp(): Promise<express.Express> {
         permissions: staffAuth.account.permissions,
       } satisfies AdminSessionInfo,
     });
-  });
+  };
+
+  app.post('/api/admin/login', handleAdminLogin);
+  app.post('/api/admin-login', handleAdminLogin);
 
   app.post('/api/admin/supabase-login', async (req: Request, res: Response) => {
     const { accessToken, adminPassword } = (req.body || {}) as {
