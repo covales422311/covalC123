@@ -48,6 +48,7 @@ import { LegalDocId, LegalPagesModal } from './components/LegalPagesModal';
 import { Footer, InfoModal, InfoModalType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { applyBrandingTheme } from './utils/theme';
+import { normalizeHomeLayoutSettings } from './utils/homeLayout';
 import {
   getLocalCustomerPortal,
   safeParseJson,
@@ -956,41 +957,78 @@ export default function App() {
           </div>
         )}
 
-        <HeroSection
-          t={t}
-          companyName={settings.legal.companyName}
-          cityLabel={cityLabel}
-          heroMedia={settings.branding.heroMedia}
-          onExploreCatalog={scrollToCatalog}
-          onExploreQuadricycles={() => handleSelectCategory('quadricycles')}
-          onQuickCategory={(cat) => handleSelectCategory(cat)}
-        />
-
-        <SeasonalCampaignBanner
-          campaigns={campaigns}
-          products={products}
-          language={language}
-          currency={currency}
-          appliedPromoCode={appliedPromoCode}
-          onApplyPromoCode={handleApplyPromoCode}
-          onSelectProduct={(product) =>
-            setActiveSelection({ productId: product.id })
+        {normalizeHomeLayoutSettings(settings.homeLayout).sections.map((sec) => {
+          if (!sec.visible) return null;
+          if (sec.id === 'hero') {
+            return (
+              <HeroSection
+                key="hero"
+                t={t}
+                companyName={settings.legal.companyName}
+                cityLabel={cityLabel}
+                heroMedia={settings.branding.heroMedia}
+                layoutConfig={sec}
+                onExploreCatalog={scrollToCatalog}
+                onExploreQuadricycles={() => handleSelectCategory('quadricycles')}
+                onQuickCategory={(cat) => handleSelectCategory(cat)}
+              />
+            );
           }
-          onAddToCart={handleAddToCartWithConfirm}
-        />
-
-        <CategoriesSection
-          t={t}
-          language={language}
-          currency={currency}
-          products={products}
-          counts={categoryCounts}
-          onSelectCategory={handleSelectCategory}
-          onSelectProduct={(product) =>
-            setActiveSelection({ productId: product.id })
+          if (sec.id === 'campaign_banner') {
+            return (
+              <SeasonalCampaignBanner
+                key="campaign_banner"
+                displayMode="banner_only"
+                layoutConfig={sec}
+                campaigns={campaigns}
+                products={products}
+                language={language}
+                currency={currency}
+                appliedPromoCode={appliedPromoCode}
+                onApplyPromoCode={handleApplyPromoCode}
+                onSelectProduct={(product) =>
+                  setActiveSelection({ productId: product.id })
+                }
+                onAddToCart={handleAddToCartWithConfirm}
+              />
+            );
           }
-          onAddToCart={handleAddToCartWithConfirm}
-        />
+          if (sec.id === 'promo_carousel') {
+            return (
+              <SeasonalCampaignBanner
+                key="promo_carousel"
+                displayMode="carousel_only"
+                layoutConfig={sec}
+                campaigns={campaigns}
+                products={products}
+                language={language}
+                currency={currency}
+                appliedPromoCode={appliedPromoCode}
+                onApplyPromoCode={handleApplyPromoCode}
+                onSelectProduct={(product) =>
+                  setActiveSelection({ productId: product.id })
+                }
+                onAddToCart={handleAddToCartWithConfirm}
+              />
+            );
+          }
+          return (
+            <CategoriesSection
+              key="universes_spotlight"
+              t={t}
+              language={language}
+              currency={currency}
+              products={products}
+              counts={categoryCounts}
+              layoutConfig={sec}
+              onSelectCategory={handleSelectCategory}
+              onSelectProduct={(product) =>
+                setActiveSelection({ productId: product.id })
+              }
+              onAddToCart={handleAddToCartWithConfirm}
+            />
+          );
+        })}
 
         <CatalogSection
           products={filteredProducts}

@@ -43,6 +43,8 @@ import {
   X,
   DownloadCloud,
   Tag,
+  LayoutTemplate,
+  Eraser,
 } from 'lucide-react';
 import type {
   AdminSessionInfo,
@@ -103,6 +105,8 @@ import { AiSourcingPanel } from './admin/AiSourcingPanel';
 import { CatalogImporterPanel } from './admin/CatalogImporterPanel';
 import { CampaignsManagerPanel } from './admin/CampaignsManagerPanel';
 import { EmailTemplatesPanel } from './admin/EmailTemplatesPanel';
+import { HomeLayoutManagerPanel } from './admin/HomeLayoutManagerPanel';
+import { CatalogCleanupPanel } from './admin/CatalogCleanupPanel';
 import { MediaUploadProgress } from './admin/MediaUploadProgress';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import {
@@ -126,6 +130,7 @@ interface AdminPageProps {
 type AdminTab =
   | 'legal'
   | 'studio'
+  | 'home_layout'
   | 'staff'
   | 'comms'
   | 'payments'
@@ -133,6 +138,7 @@ type AdminTab =
   | 'logistics'
   | 'catalog_orders'
   | 'catalog_import'
+  | 'cleanup'
   | 'campaigns'
   | 'ai_sourcing';
 type CatalogOrdersSubTab = 'catalog' | 'suppliers' | 'orders';
@@ -642,6 +648,7 @@ export function AdminPage({
     const tabAllowed: Record<AdminTab, boolean> = {
       legal: p.manageSettings,
       studio: p.manageBranding,
+      home_layout: p.manageBranding || p.manageSettings,
       staff: false,
       comms: p.manageCommunications,
       payments: p.managePayments,
@@ -649,14 +656,17 @@ export function AdminPage({
       logistics: p.manageSettings,
       catalog_orders: !p.hideCatalog || p.viewOrders,
       catalog_import: p.editCatalog || p.manageXpAkontche,
+      cleanup: p.editCatalog,
       campaigns: p.manageBranding || p.manageSettings || p.editCatalog,
       ai_sourcing: p.manageXpAkontche,
     };
     if (!tabAllowed[activeTab]) {
       const order: AdminTab[] = [
         'catalog_orders',
+        'cleanup',
         'catalog_import',
         'ai_sourcing',
+        'home_layout',
         'studio',
         'comms',
         'payment_hub',
@@ -2057,6 +2067,20 @@ export function AdminPage({
                   <span>Style &amp; Facturation</span>
                 </button>
               )}
+              {(can('manageBranding') || can('manageSettings')) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home_layout')}
+                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'home_layout'
+                      ? 'bg-[#059669] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <LayoutTemplate className="w-4 h-4 shrink-0" />
+                  <span>Mise en page Accueil</span>
+                </button>
+              )}
               {isRoot && (
                 <button
                   type="button"
@@ -2170,6 +2194,20 @@ export function AdminPage({
                 >
                   <DownloadCloud className="w-4 h-4 shrink-0" />
                   <span>Importation Catalogue</span>
+                </button>
+              )}
+              {can('editCatalog') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('cleanup')}
+                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'cleanup'
+                      ? 'bg-red-600 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Eraser className="w-4 h-4 shrink-0" />
+                  <span>Nettoyage</span>
                 </button>
               )}
               {can('manageXpAkontche') && (
@@ -5698,6 +5736,39 @@ export function AdminPage({
                   onError={notifyError}
                 />
               )}
+
+            {/* TAB 6C: MISE EN PAGE ACCUEIL */}
+            {activeTab === 'home_layout' &&
+              token &&
+              (can('manageBranding') || can('manageSettings')) && (
+                <HomeLayoutManagerPanel
+                  token={token}
+                  settings={settingsDraft}
+                  onSettingsUpdated={(nextSettings) => {
+                    const merged = mergeSettings(nextSettings);
+                    setSettingsDraft(merged);
+                    onSettingsUpdated(merged);
+                    saveLocalSettingsSnapshot(merged);
+                  }}
+                  onNotify={notifySaved}
+                  onError={notifyError}
+                />
+              )}
+
+            {/* TAB 6D: NETTOYAGE CATALOGUE & MÉDIAS */}
+            {activeTab === 'cleanup' && token && can('editCatalog') && (
+              <CatalogCleanupPanel
+                token={token}
+                products={products}
+                onProductsUpdated={(updatedProducts) => {
+                  setProducts(updatedProducts);
+                  onProductsUpdated(updatedProducts);
+                  saveLocalProductsSnapshot(updatedProducts);
+                }}
+                onNotify={notifySaved}
+                onError={notifyError}
+              />
+            )}
 
             {/* TAB 7: MODULE IA DE SOURCING & VEILLE INTERNATIONALE */}
             {activeTab === 'ai_sourcing' && token && can('manageXpAkontche') && (

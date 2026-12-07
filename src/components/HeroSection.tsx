@@ -14,7 +14,15 @@ import {
   Package,
 } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { HeroMediaSettings, ProductCategory } from '../types/store';
+import type {
+  HeroMediaSettings,
+  HomeSectionLayoutConfig,
+  ProductCategory,
+} from '../types/store';
+import {
+  getHomeContainerClass,
+  resolveSectionTargetHeightPx,
+} from '../utils/homeLayout';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import { ProductImage } from './ProductImage';
 
@@ -23,6 +31,7 @@ interface HeroSectionProps {
   companyName: string;
   cityLabel: string;
   heroMedia?: HeroMediaSettings;
+  layoutConfig?: HomeSectionLayoutConfig;
   onExploreCatalog: () => void;
   onExploreQuadricycles: () => void;
   onQuickCategory?: (category: ProductCategory, subQuery?: string) => void;
@@ -36,6 +45,7 @@ export function HeroSection({
   companyName,
   cityLabel,
   heroMedia,
+  layoutConfig,
   onExploreCatalog,
   onExploreQuadricycles,
   onQuickCategory,
@@ -153,7 +163,15 @@ export function HeroSection({
         </div>
       )}
 
-      <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+      <div
+        className={`relative z-10 ${getHomeContainerClass(
+          layoutConfig?.containerWidth
+        )} mx-auto px-4 sm:px-6 lg:px-8`}
+        style={{
+          paddingTop: `${layoutConfig?.verticalPaddingPx ?? 40}px`,
+          paddingBottom: `${layoutConfig?.verticalPaddingPx ?? 40}px`,
+        }}
+      >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           {/* Left Copy Column */}
           <div className="lg:col-span-5 min-w-0 flex flex-col justify-center py-2">
@@ -215,7 +233,12 @@ export function HeroSection({
           {/* Right Hero Visual: Dynamic Sliding Photo Carousel or Interactive Video Player */}
           <div className="lg:col-span-7 min-w-0">
             <div
-              className="relative h-full min-h-[260px] sm:min-h-[340px] lg:min-h-[420px] rounded-xl overflow-hidden border border-white/15 bg-slate-900 group shadow-2xl"
+              className="relative h-full min-h-[260px] sm:min-h-[320px] rounded-xl overflow-hidden border border-white/15 bg-slate-900 group shadow-2xl"
+              style={{
+                minHeight: `${
+                  resolveSectionTargetHeightPx(layoutConfig, 'hero') ?? 420
+                }px`,
+              }}
               onMouseEnter={() => setIsPaused(true)}
               onMouseLeave={() => setIsPaused(false)}
             >
@@ -226,7 +249,12 @@ export function HeroSection({
                     title={`${companyName} Showcase Video`}
                     allow="autoplay; encrypted-media; picture-in-picture"
                     allowFullScreen
-                    className="w-full h-full min-h-[260px] sm:min-h-[340px] lg:min-h-[420px] border-0"
+                    className="w-full h-full min-h-[260px] border-0"
+                    style={{
+                      minHeight: `${
+                        resolveSectionTargetHeightPx(layoutConfig, 'hero') ?? 420
+                      }px`,
+                    }}
                   />
                 ) : (
                   <video
@@ -239,7 +267,12 @@ export function HeroSection({
                     loop
                     playsInline
                     controls
-                    className="w-full h-full object-cover min-h-[260px] sm:min-h-[340px] lg:min-h-[420px]"
+                    className="w-full h-full object-cover min-h-[260px]"
+                    style={{
+                      minHeight: `${
+                        resolveSectionTargetHeightPx(layoutConfig, 'hero') ?? 420
+                      }px`,
+                    }}
                   />
                 )
               ) : (
@@ -334,8 +367,18 @@ export function HeroSection({
           </div>
         </div>
 
-        {/* 4-Column Reassurance Strip directly below Hero Split */}
-        <div className="mt-8 pt-6 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {/* Reassurance Strip directly below Hero Split */}
+        <div
+          className={`mt-8 pt-6 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 ${
+            layoutConfig?.desktopColumns === 3
+              ? 'lg:grid-cols-3'
+              : layoutConfig?.desktopColumns === 5
+              ? 'lg:grid-cols-5'
+              : layoutConfig?.desktopColumns === 6
+              ? 'lg:grid-cols-6'
+              : 'lg:grid-cols-4'
+          } gap-5`}
+        >
           {reassurances.map((item) => {
             const Icon = item.icon;
             return (

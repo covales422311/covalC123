@@ -11,11 +11,17 @@ import {
 } from 'lucide-react';
 import type {
   Currency,
+  HomeSectionLayoutConfig,
   Language,
   Product,
   SeasonalCampaign,
 } from '../types/store';
 import { formatPrice } from '../utils/currency';
+import {
+  getDesktopGridColumnsClass,
+  getHomeContainerClass,
+  resolveSectionTargetHeightPx,
+} from '../utils/homeLayout';
 import {
   computeDiscountBadgePercent,
   getPromotedProductsForCampaign,
@@ -29,6 +35,8 @@ interface SeasonalCampaignBannerProps {
   language: Language;
   currency: Currency;
   appliedPromoCode?: string;
+  displayMode?: 'full' | 'banner_only' | 'carousel_only';
+  layoutConfig?: HomeSectionLayoutConfig;
   onApplyPromoCode: (code: string, discountPercent: number) => void;
   onSelectProduct: (product: Product) => void;
   onAddToCart: (
@@ -69,6 +77,8 @@ export function SeasonalCampaignBanner({
   language,
   currency,
   appliedPromoCode,
+  displayMode = 'full',
+  layoutConfig,
   onApplyPromoCode,
   onSelectProduct,
   onAddToCart,
@@ -89,12 +99,31 @@ export function SeasonalCampaignBanner({
     return () => window.clearInterval(timer);
   }, [activeCampaign?.endDate]);
 
+  const maxCards =
+    layoutConfig?.desktopColumns === 3
+      ? 6
+      : layoutConfig?.desktopColumns === 4
+      ? 8
+      : layoutConfig?.desktopColumns === 5
+      ? 5
+      : 6;
+
   const promotedProducts = useMemo(
-    () => getPromotedProductsForCampaign(activeCampaign, products).slice(0, 6),
-    [activeCampaign, products]
+    () =>
+      getPromotedProductsForCampaign(activeCampaign, products).slice(
+        0,
+        maxCards
+      ),
+    [activeCampaign, products, maxCards]
   );
 
   if (!activeCampaign) return null;
+
+  const showBanner = displayMode === 'full' || displayMode === 'banner_only';
+  const showCarousel = displayMode === 'full' || displayMode === 'carousel_only';
+  if (displayMode === 'carousel_only' && promotedProducts.length === 0) {
+    return null;
+  }
 
   const countdown = computeCountdown(activeCampaign.endDate, nowMs);
   const gradFrom = activeCampaign.bannerGradientFrom || '#003314';
@@ -116,19 +145,49 @@ export function SeasonalCampaignBanner({
     onApplyPromoCode(normalizedPromo, activeCampaign.discountPercent);
   };
 
+  const containerClass = getHomeContainerClass(layoutConfig?.containerWidth);
+  const paddingY = layoutConfig?.verticalPaddingPx ?? 24;
+  const targetBannerHeight = resolveSectionTargetHeightPx(
+    layoutConfig,
+    'campaign_banner'
+  );
+  const gridColsClass = getDesktopGridColumnsClass(
+    layoutConfig?.desktopColumns ?? 6
+  );
+  const cardAspectClass =
+    layoutConfig?.heightPreset === 'compact'
+      ? 'aspect-[16/9]'
+      : layoutConfig?.heightPreset === 'large'
+      ? 'aspect-square'
+      : 'aspect-[4/3]';
+  const customCardMinHeight =
+    layoutConfig?.heightPreset === 'custom'
+      ? resolveSectionTargetHeightPx(layoutConfig, 'promo_carousel')
+      : undefined;
+
   return (
     <section
-      aria-label={activeCampaign.title}
-      className="bg-white border-b border-slate-200 py-6 sm:py-8"
+      aria-label={
+        displayMode === 'carousel_only'
+          ? `Sélection Spéciale ${activeCampaign.title}`
+          : activeCampaign.title
+      }
+      className="bg-white border-b border-slate-200"
+      style={{
+        paddingTop: `${paddingY}px`,
+        paddingBottom: `${paddingY}px`,
+      }}
     >
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className={`${containerClass} mx-auto px-4 sm:px-6 lg:px-8 space-y-6`}>
         {/* Green-harmonized seasonal hero strip */}
-        <div
-          className="relative overflow-hidden rounded-2xl border border-emerald-900/20 text-white shadow-sm"
-          style={{
-            background: `linear-gradient(125deg, ${gradFrom} 0%, ${gradTo} 100%)`,
-          }}
-        >
+        {showBanner && (
+          <div
+            className="relative overflow-hidden rounded-2xl border border-emerald-900/20 text-white shadow-sm flex items-center"
+            style={{
+              background: `linear-gradient(125deg, ${gradFrom} 0%, ${gradTo} 100%)`,
+              minHeight: targetBannerHeight ? `${targetBannerHeight}px` : undefined,
+            }}
+          >
           {activeCampaign.bannerImageUrl && (
             <img
               src={activeCampaign.bannerImageUrl}
@@ -137,7 +196,7 @@ export function SeasonalCampaignBanner({
             />
           )}
 
-          <div className="relative z-10 p-5 sm:p-7 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="relative z-10 w-full p-5 sm:p-7 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="space-y-2.5 max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-white/15 backdrop-blur-sm border border-white/20 text-[11px] font-bold uppercase tracking-wider text-emerald-100">
                 <Sparkles className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
@@ -233,9 +292,10 @@ export function SeasonalCampaignBanner({
             </div>
           </div>
         </div>
+        )}
 
         {/* Sélection Spéciale Période */}
-        {promotedProducts.length > 0 && (
+        {showCarousel && promotedProducts.length > 0 && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -255,7 +315,7 @@ export function SeasonalCampaignBanner({
               </a>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+            <div className={`grid ${gridColsClass} gap-3 sm:gap-4`}>
               {promotedProducts.map((product) => {
                 const badgeDiscount = computeDiscountBadgePercent(
                   product.priceEur,
@@ -281,12 +341,17 @@ export function SeasonalCampaignBanner({
                 return (
                   <article
                     key={product.id}
+                    style={
+                      customCardMinHeight
+                        ? { minHeight: `${customCardMinHeight}px` }
+                        : undefined
+                    }
                     className="group bg-white border border-slate-200 hover:border-emerald-300 rounded-xl overflow-hidden flex flex-col transition-shadow hover:shadow-md"
                   >
                     <button
                       type="button"
                       onClick={() => onSelectProduct(product)}
-                      className="relative aspect-[4/3] bg-[#F3F4F6] overflow-hidden cursor-pointer block w-full text-left"
+                      className={`relative ${cardAspectClass} bg-[#F3F4F6] overflow-hidden cursor-pointer block w-full text-left`}
                     >
                       <ProductImage
                         src={product.image}

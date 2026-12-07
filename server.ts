@@ -72,6 +72,7 @@ import {
 import {
   checkLiveSupabaseConnectivity,
   deleteProductInSupabase,
+  deleteProductsInSupabase,
   getSupabaseConnectionInfo,
   initSupabaseClients,
   pullSupabaseOrdersIntoMemory,
@@ -81,7 +82,9 @@ import {
   pushOrderToSupabase,
   pushProductToSupabase,
   pushSettingsToSupabase,
+  updateProductImagesInSupabase,
 } from './server/supabaseSync.ts';
+import { normalizeHomeLayoutSettings } from './src/utils/homeLayout.ts';
 import {
   buildProductFromNormalizedRow,
   normalizeImportRow,
@@ -191,6 +194,7 @@ function formatAmountString(amount: number): string {
 // Live server store seeded with demo products, orders, and turnkey StoreSettings
 let liveProducts: Product[] = structuredClone(PRODUCTS);
 let liveSettings: StoreSettings = structuredClone(DEFAULT_STORE_SETTINGS);
+let deletedProductIds: string[] = [];
 
 function mergeServerSettings(
   base: StoreSettings,
@@ -319,6 +323,9 @@ function mergeServerSettings(
       ...base.emailjs,
       ...(incoming.emailjs || {}),
     },
+    homeLayout: normalizeHomeLayoutSettings(
+      incoming.homeLayout || base.homeLayout
+    ),
   };
 }
 
@@ -513,6 +520,7 @@ async function persistStoreState(): Promise<void> {
       settings: liveSettings,
       products: liveProducts,
       orders: liveOrders,
+      deletedProductIds,
       updatedAt: new Date().toISOString(),
     },
     null,
@@ -530,15 +538,24 @@ async function loadPersistedState(): Promise<void> {
       settings?: Partial<StoreSettings>;
       products?: Product[];
       orders?: OrderRecord[];
+      deletedProductIds?: string[];
     };
+    if (Array.isArray(parsed.deletedProductIds)) {
+      deletedProductIds = Array.from(
+        new Set(parsed.deletedProductIds.map((id) => String(id)))
+      );
+    }
+    const deletedSet = new Set(deletedProductIds);
+
     if (parsed.settings) {
       liveSettings = mergeServerSettings(liveSettings, parsed.settings);
     }
-    if (Array.isArray(parsed.products) && parsed.products.length > 0) {
-      // Preserve every existing product on disk and append any newly introduced seed products (e.g. scooters, evolutive)
+    if (Array.isArray(parsed.products)) {
+      // Preserve every existing product on disk and append any newly introduced seed products not intentionally deleted
       const byId = new Map<string, Product>(parsed.products.map((p) => [p.id, p]));
       let catalogUpgraded = false;
       for (const seed of PRODUCTS) {
+        if (deletedSet.has(seed.id)) continue;
         const existing = byId.get(seed.id);
         if (!existing) {
           parsed.products.push(structuredClone(seed));
@@ -940,9 +957,15 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Public Catalog API
+  // Public Catalog & Home Layout API
   app.get('/api/products', (_req: Request, res: Response) => {
     res.json({ products: liveProducts });
+  });
+
+  app.get('/api/home-layout', (_req: Request, res: Response) => {
+    res.json({
+      homeLayout: normalizeHomeLayoutSettings(liveSettings.homeLayout),
+    });
   });
 
   // Persist customer product reviews
@@ -1652,11 +1675,13 @@ export async function createApp(): Promise<express.Express> {
         if (session.permissions.manageBranding) {
           if (incoming.branding) restrictedPatch.branding = incoming.branding;
           if (incoming.invoiceTemplate) restrictedPatch.invoiceTemplate = incoming.invoiceTemplate;
+          if (incoming.homeLayout) restrictedPatch.homeLayout = incoming.homeLayout;
         }
         if (session.permissions.manageSettings) {
           if (incoming.logistics) restrictedPatch.logistics = incoming.logistics;
           if (incoming.suppliers) restrictedPatch.suppliers = incoming.suppliers;
           if (incoming.tracking) restrictedPatch.tracking = incoming.tracking;
+          if (incoming.homeLayout) restrictedPatch.homeLayout = incoming.homeLayout;
         }
         liveSettings = mergeServerSettings(liveSettings, restrictedPatch);
       } else {
@@ -1667,6 +1692,58 @@ export async function createApp(): Promise<express.Express> {
       res.json({
         settings:
           session.role === 'root' ? liveSettings : sanitizePublicSettings(liveSettings),
+      });
+    }
+  );
+
+  // Admin Home Layout Manager Endpoint
+  app.put(
+    '/api/admin/home-layout',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const session = (req as AdminRequest).adminSession!;
+      if (
+        session.role !== 'root' &&
+        !session.permissions.manageBranding &&
+        !session.permissions.manageSettings
+      ) {
+        res.status(403).json({
+          error: 'Permission requise pour modifier la mise en page de l’accueil.',
+        });
+        return;
+      }
+      const body = req.body as {
+        homeLayout?: StoreSettings['homeLayout'];
+        sections?: StoreSettings['homeLayout'] extends infer T
+          ? T extends { sections: infer S }
+            ? S
+            : never
+          : never;
+      };
+      const rawLayout = body?.homeLayout
+        ? body.homeLayout
+        : Array.isArray(body?.sections)
+        ? { sections: body.sections }
+        : null;
+      if (!rawLayout) {
+        res.status(400).json({ error: 'Configuration de mise en page invalide.' });
+        return;
+      }
+      const normalized = normalizeHomeLayoutSettings({
+        ...rawLayout,
+        updatedAt: new Date().toISOString(),
+      });
+      liveSettings = mergeServerSettings(liveSettings, {
+        homeLayout: normalized,
+      });
+      await persistStoreState();
+      await pushSettingsToSupabase(liveSettings);
+      res.json({
+        homeLayout: liveSettings.homeLayout,
+        settings:
+          session.role === 'root'
+            ? liveSettings
+            : sanitizePublicSettings(liveSettings),
       });
     }
   );
@@ -2457,6 +2534,129 @@ export async function createApp(): Promise<express.Express> {
     }
   );
 
+  app.post(
+    '/api/admin/products/refresh-supabase',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (_req: Request, res: Response) => {
+      const refreshed = await pullSupabaseProductsIntoMemory(liveProducts);
+      if (refreshed) {
+        await persistStoreState();
+      }
+      res.json({ refreshed, products: liveProducts });
+    }
+  );
+
+  app.post(
+    '/api/admin/products/bulk-delete',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const body = (req.body || {}) as { productIds?: unknown };
+      const rawIds = Array.isArray(body.productIds) ? body.productIds : [];
+      const idsToDelete = Array.from(
+        new Set(rawIds.map((v) => String(v || '').trim()).filter(Boolean))
+      );
+      if (idsToDelete.length === 0) {
+        res.status(400).json({ error: 'Aucun produit sélectionné à supprimer.' });
+        return;
+      }
+
+      const idSet = new Set(idsToDelete);
+      const beforeCount = liveProducts.length;
+      liveProducts = liveProducts.filter((p) => !idSet.has(p.id));
+      const deletedCount = beforeCount - liveProducts.length;
+
+      deletedProductIds = Array.from(new Set([...deletedProductIds, ...idsToDelete]));
+
+      await persistStoreState();
+      const supabaseDeleted = await deleteProductsInSupabase(idsToDelete);
+      res.json({
+        deletedCount,
+        supabaseSynced: supabaseDeleted,
+        products: liveProducts,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/products/cleanup-images',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const body = (req.body || {}) as {
+        items?: Array<{ productId?: unknown; removeUrls?: unknown }>;
+      };
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) {
+        res.status(400).json({ error: 'Aucune image sélectionnée.' });
+        return;
+      }
+
+      let updatedProductsCount = 0;
+      let removedImagesCount = 0;
+
+      for (const entry of items) {
+        const productId = String(entry?.productId || '').trim();
+        const removeList = Array.isArray(entry?.removeUrls)
+          ? entry.removeUrls.map((u) => String(u || '').trim()).filter(Boolean)
+          : [];
+        if (!productId || removeList.length === 0) continue;
+
+        const product = liveProducts.find((p) => p.id === productId);
+        if (!product) continue;
+
+        const removeSet = new Set(removeList);
+        const existingGallery = Array.isArray(product.gallery)
+          ? product.gallery
+          : product.image
+          ? [product.image]
+          : [];
+
+        const nextGallery = existingGallery.filter((url) => !removeSet.has(url));
+        const mainWasRemoved = removeSet.has(product.image);
+        const nextMainImage = mainWasRemoved
+          ? nextGallery[0] || ''
+          : product.image;
+
+        const normalizedGallery =
+          nextGallery.length > 0
+            ? nextGallery
+            : nextMainImage
+            ? [nextMainImage]
+            : [];
+
+        const prevAllCount = new Set(
+          [product.image, ...existingGallery].filter(Boolean)
+        ).size;
+        const nextAllCount = new Set(
+          [nextMainImage, ...normalizedGallery].filter(Boolean)
+        ).size;
+
+        product.image = nextMainImage;
+        product.gallery = normalizedGallery;
+        removedImagesCount += Math.max(0, prevAllCount - nextAllCount);
+        updatedProductsCount += 1;
+
+        await updateProductImagesInSupabase(
+          product.id,
+          product.image,
+          product.gallery
+        );
+      }
+
+      if (updatedProductsCount > 0) {
+        await persistStoreState();
+      }
+
+      res.json({
+        updatedProductsCount,
+        removedImagesCount,
+        products: liveProducts,
+      });
+    }
+  );
+
   app.delete(
     '/api/admin/products/:id',
     requireAdmin,
@@ -2468,11 +2668,8 @@ export async function createApp(): Promise<express.Express> {
         res.status(404).json({ error: 'Product not found' });
         return;
       }
-      if (liveProducts.length <= 1) {
-        res.status(400).json({ error: 'Cannot delete the last product' });
-        return;
-      }
       liveProducts.splice(idx, 1);
+      deletedProductIds = Array.from(new Set([...deletedProductIds, id]));
       await persistStoreState();
       void deleteProductInSupabase(id);
       res.json({ products: liveProducts });

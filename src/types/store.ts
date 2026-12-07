@@ -273,6 +273,31 @@ export interface HeroMediaSettings {
   autoplaySeconds: number;
 }
 
+export type HomeSectionId =
+  | 'hero'
+  | 'campaign_banner'
+  | 'promo_carousel'
+  | 'universes_spotlight';
+
+export type HomeHeightPreset = 'compact' | 'normal' | 'large' | 'custom';
+export type HomeContainerWidth = 'full' | 'wide_1400' | 'standard_1200';
+export type HomeDesktopColumns = 3 | 4 | 5 | 6;
+
+export interface HomeSectionLayoutConfig {
+  id: HomeSectionId;
+  visible: boolean;
+  heightPreset: HomeHeightPreset;
+  customHeightPx: number;
+  containerWidth: HomeContainerWidth;
+  desktopColumns: HomeDesktopColumns;
+  verticalPaddingPx: number;
+}
+
+export interface HomeLayoutSettings {
+  sections: HomeSectionLayoutConfig[];
+  updatedAt?: string;
+}
+
 export interface BrandingSettings {
   logoUrl: string;
   logoAlt: string;
@@ -466,6 +491,7 @@ export interface StoreSettings {
   };
   suppliers: SupplierPartner[];
   emailjs: EmailJsConfig;
+  homeLayout?: HomeLayoutSettings;
 }
 
 export interface SeasonalCampaign {

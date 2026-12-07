@@ -378,6 +378,19 @@ export async function pullSupabaseSettingsIntoMemory(): Promise<Partial<StoreSet
     if (row.emailjs && typeof row.emailjs === 'object') {
       result.emailjs = row.emailjs as StoreSettings['emailjs'];
     }
+    const rawHomeLayout =
+      (row.home_layout &&
+      typeof row.home_layout === 'object' &&
+      Array.isArray((row.home_layout as { sections?: unknown[] }).sections)
+        ? row.home_layout
+        : null) ||
+      row.homeLayout ||
+      (row.branding && typeof row.branding === 'object'
+        ? (row.branding as Record<string, unknown>).homeLayout
+        : undefined);
+    if (rawHomeLayout && typeof rawHomeLayout === 'object') {
+      result.homeLayout = rawHomeLayout as StoreSettings['homeLayout'];
+    }
     return result;
   } catch {
     return null;
@@ -392,10 +405,16 @@ export async function pushSettingsToSupabase(
   try {
     const publicOnly = sanitizePublicSettings(settings);
     const nowIso = new Date().toISOString();
+    const brandingWithLayout = publicOnly.homeLayout
+      ? {
+          ...publicOnly.branding,
+          homeLayout: publicOnly.homeLayout,
+        }
+      : publicOnly.branding;
     await db.from('store_settings').upsert({
       id: 'default',
       legal: publicOnly.legal,
-      branding: publicOnly.branding,
+      branding: brandingWithLayout,
       tracking: publicOnly.tracking,
       payments: publicOnly.payments,
       logistics: publicOnly.logistics,
@@ -407,6 +426,12 @@ export async function pushSettingsToSupabase(
       await db
         .from('store_settings')
         .update({ invoice_template: publicOnly.invoiceTemplate })
+        .eq('id', 'default');
+    }
+    if (publicOnly.homeLayout) {
+      await db
+        .from('store_settings')
+        .update({ home_layout: publicOnly.homeLayout })
         .eq('id', 'default');
     }
   } catch {
@@ -581,5 +606,40 @@ export async function deleteProductInSupabase(productId: string): Promise<void> 
     await db.from('products').delete().eq('id', productId);
   } catch {
     // Non-blocking
+  }
+}
+
+export async function deleteProductsInSupabase(
+  productIds: string[]
+): Promise<boolean> {
+  const db = getSupabaseWriteClient();
+  if (!db || productIds.length === 0) return false;
+  try {
+    const { error } = await db.from('products').delete().in('id', productIds);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function updateProductImagesInSupabase(
+  productId: string,
+  image: string,
+  gallery: string[]
+): Promise<boolean> {
+  const db = getSupabaseWriteClient();
+  if (!db) return false;
+  try {
+    const { error } = await db
+      .from('products')
+      .update({
+        image,
+        gallery,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', productId);
+    return !error;
+  } catch {
+    return false;
   }
 }

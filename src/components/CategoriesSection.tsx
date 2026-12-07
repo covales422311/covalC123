@@ -2,12 +2,18 @@ import { useState } from 'react';
 import { ArrowRight, Check, ShoppingBag } from 'lucide-react';
 import type {
   Currency,
+  HomeSectionLayoutConfig,
   Language,
   Product,
   ProductCategory,
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { formatPrice } from '../utils/currency';
+import {
+  getDesktopGridColumnsClass,
+  getHomeContainerClass,
+  resolveSectionTargetHeightPx,
+} from '../utils/homeLayout';
 import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
@@ -18,6 +24,7 @@ interface CategoriesSectionProps {
   currency: Currency;
   products: Product[];
   counts: Record<ProductCategory, number>;
+  layoutConfig?: HomeSectionLayoutConfig;
   onSelectCategory: (category: ProductCategory | 'bestsellers') => void;
   onSelectProduct: (product: Product) => void;
   onAddToCart: (
@@ -34,6 +41,7 @@ export function CategoriesSection({
   currency,
   products,
   counts,
+  layoutConfig,
   onSelectCategory,
   onSelectProduct,
   onAddToCart,
@@ -82,14 +90,34 @@ export function CategoriesSection({
     },
   ];
 
+  const containerClass = getHomeContainerClass(layoutConfig?.containerWidth);
+  const paddingY = layoutConfig?.verticalPaddingPx ?? 48;
+  const gridColsClass = getDesktopGridColumnsClass(
+    layoutConfig?.desktopColumns ?? 4
+  );
+  const spotlightMinHeight =
+    resolveSectionTargetHeightPx(layoutConfig, 'universes_spotlight') ?? 320;
+  const cardAspectClass =
+    layoutConfig?.heightPreset === 'compact'
+      ? 'aspect-[16/9]'
+      : layoutConfig?.heightPreset === 'large'
+      ? 'aspect-square'
+      : 'aspect-[4/3]';
+
   // Recommended products row: prioritize top-rated vehicles across all 4 universes
   const recommendedProducts = [...products]
     .sort((a, b) => b.rating * 10 + b.reviewCount * 0.01 - (a.rating * 10 + a.reviewCount * 0.01))
-    .slice(0, 4);
+    .slice(0, layoutConfig?.desktopColumns === 5 ? 5 : layoutConfig?.desktopColumns === 6 ? 6 : layoutConfig?.desktopColumns === 3 ? 3 : 4);
 
   return (
-    <section className="py-10 lg:py-14 border-b border-slate-200 bg-slate-50">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+    <section
+      className="border-b border-slate-200 bg-slate-50"
+      style={{
+        paddingTop: `${paddingY}px`,
+        paddingBottom: `${paddingY}px`,
+      }}
+    >
+      <div className={`${containerClass} mx-auto px-4 sm:px-6 lg:px-8 space-y-12`}>
         {/* 4-Universe Mobility Grid */}
         <div>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
@@ -111,7 +139,7 @@ export function CategoriesSection({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className={`grid ${gridColsClass} gap-5`}>
             {categories.map((cat) => (
               <button
                 key={cat.id}
@@ -119,7 +147,7 @@ export function CategoriesSection({
                 onClick={() => onSelectCategory(cat.id)}
                 className="group min-w-0 bg-white border border-slate-200 rounded-xl overflow-hidden text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md flex flex-col cursor-pointer"
               >
-                <div className="aspect-[4/3] w-full bg-[#F3F4F6] overflow-hidden border-b border-slate-100">
+                <div className={`${cardAspectClass} w-full bg-[#F3F4F6] overflow-hidden border-b border-slate-100`}>
                   <ProductImage
                     src={cat.image}
                     alt={cat.alt}
@@ -148,7 +176,10 @@ export function CategoriesSection({
           </div>
 
           {/* Dedicated Evolutive Systems Spotlight Banner */}
-          <div className="mt-7 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs grid grid-cols-1 lg:grid-cols-12 items-center">
+          <div
+            className="mt-7 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs grid grid-cols-1 lg:grid-cols-12 items-stretch"
+            style={{ minHeight: `${spotlightMinHeight}px` }}
+          >
             <div className="lg:col-span-5 aspect-[16/10] lg:aspect-auto lg:h-full bg-[#F3F4F6] overflow-hidden">
               <ProductImage
                 src="/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg"
@@ -205,7 +236,7 @@ export function CategoriesSection({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className={`grid ${gridColsClass} gap-5`}>
               {recommendedProducts.map((product) => {
                 const added = justAddedId === product.id;
                 const defaultColorId = product.colorOptions[0]?.id ?? '';

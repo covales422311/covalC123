@@ -8,6 +8,7 @@ import type {
   StoreSettings,
 } from '../types/store';
 import { safeParseJson } from './localAdminFallback';
+import { normalizeHomeLayoutSettings } from '../utils/homeLayout';
 
 const LEGACY_SETTINGS_LS_KEY = 'coval_store_settings_v3';
 const LEGACY_SETTINGS_LOCAL_DIRTY_KEY = 'coval_store_settings_local_v3';
@@ -188,6 +189,7 @@ export function mergeSettings(
           ? partial.emailjs.zohoReplyToEmail
           : DEFAULT_STORE_SETTINGS.emailjs.zohoReplyToEmail,
     },
+    homeLayout: normalizeHomeLayoutSettings(partial.homeLayout),
   };
 }
 
@@ -217,6 +219,17 @@ export async function syncOrderStatusToSupabase(
 
 function mapSupabaseSettingsRow(row: Record<string, unknown>): StoreSettings {
   const rawInvoiceTpl = row.invoice_template || row.invoiceTemplate;
+  const rawHomeLayout =
+    (row.home_layout &&
+    typeof row.home_layout === 'object' &&
+    Array.isArray((row.home_layout as { sections?: unknown[] }).sections)
+      ? row.home_layout
+      : null) ||
+    row.homeLayout ||
+    (row.branding && typeof row.branding === 'object'
+      ? (row.branding as Record<string, unknown>).homeLayout
+      : undefined);
+
   return mergeSettings({
     legal: (row.legal as StoreSettings['legal']) || undefined,
     branding: (row.branding as StoreSettings['branding']) || undefined,
@@ -231,6 +244,10 @@ function mapSupabaseSettingsRow(row: Record<string, unknown>): StoreSettings {
       ? (row.suppliers as StoreSettings['suppliers'])
       : undefined,
     emailjs: (row.emailjs as StoreSettings['emailjs']) || undefined,
+    homeLayout:
+      rawHomeLayout && typeof rawHomeLayout === 'object'
+        ? (rawHomeLayout as StoreSettings['homeLayout'])
+        : undefined,
   });
 }
 

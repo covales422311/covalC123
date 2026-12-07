@@ -1,4 +1,5 @@
 import type { StoreSettings } from '../types/store';
+import { createDefaultHomeLayoutSettings } from '../utils/homeLayout';
 
 // Remplacez cette constante par votre URL Cloudinary directe si vous souhaitez changer le logo par défaut hors Supabase
 export const DEFAULT_BRAND_LOGO_URL = '/uploads/brand-logo-freiheitssport.jpg';
@@ -158,6 +159,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     enabled: true,
     zohoReplyToEmail: 'mondovelo.selestat@orange.fr',
   },
+  homeLayout: createDefaultHomeLayoutSettings(),
 };
 
 export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
