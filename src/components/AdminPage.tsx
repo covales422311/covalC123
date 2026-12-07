@@ -1839,16 +1839,29 @@ export function AdminPage({
                     htmlFor="admin-page-identifier"
                     className="block text-xs font-semibold text-slate-700 mb-1.5"
                   >
-                    Identifiant Staff / Email (optionnel pour Direction)
+                    Identifiant Staff / Email (laisser vide pour Direction)
                   </label>
-                  <input
-                    id="admin-page-identifier"
-                    type="text"
-                    value={loginIdentifier}
-                    onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="Laisser vide pour Direction ou identifiant staff..."
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
-                  />
+                  <div className="relative">
+                    <input
+                      id="admin-page-identifier"
+                      name="staff_identifier_optional"
+                      type="text"
+                      autoComplete="off"
+                      value={loginIdentifier}
+                      onChange={(e) => setLoginIdentifier(e.target.value)}
+                      placeholder="Laisser vide pour Direction ou e-mail admin..."
+                      className="w-full px-3.5 py-2.5 pr-16 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                    />
+                    {loginIdentifier && (
+                      <button
+                        type="button"
+                        onClick={() => setLoginIdentifier('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded bg-slate-100 cursor-pointer"
+                      >
+                        Effacer
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -1861,7 +1874,9 @@ export function AdminPage({
                   <div className="relative">
                     <input
                       id="admin-page-password"
+                      name="admin_password"
                       type={showLoginPwd ? 'text' : 'password'}
+                      autoComplete="current-password"
                       required
                       autoFocus
                       value={password}

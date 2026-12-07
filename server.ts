@@ -1433,6 +1433,37 @@ export async function createApp(): Promise<express.Express> {
     });
   });
 
+  function isAuthorizedRootLoginIdentifier(cleanId: string): boolean {
+    if (!cleanId) return true;
+    if (isRootEmailIdentifier(cleanId)) return true;
+    if (
+      cleanId === 'admin' ||
+      cleanId === 'direction' ||
+      cleanId === 'directeur' ||
+      cleanId === 'admin principal'
+    ) {
+      return true;
+    }
+    if (
+      liveSettings.legal.email &&
+      liveSettings.legal.email.trim().toLowerCase() === cleanId
+    ) {
+      return true;
+    }
+    const configuredAdmins = (liveSettings.legal.adminEmails || [])
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    if (configuredAdmins.includes(cleanId)) return true;
+
+    const envAdmins = String(process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    if (envAdmins.includes(cleanId)) return true;
+
+    return false;
+  }
+
   // Admin & Staff Authentication
   app.post('/api/admin/login', async (req: Request, res: Response) => {
     const { identifier, password } = (req.body || {}) as {
@@ -1446,18 +1477,19 @@ export async function createApp(): Promise<express.Express> {
 
     const cleanId = String(identifier || '').trim().toLowerCase();
 
-    // 1. Primary Root Admin login (no identifier OR root identifier)
-    if (!cleanId || isRootEmailIdentifier(cleanId)) {
+    // 1. Primary Root Admin login (no identifier, ROOT_EMAIL, shop admin emails, or direction aliases)
+    if (isAuthorizedRootLoginIdentifier(cleanId)) {
       if (verifyRootAdminPassword(password)) {
+        const resolvedId = cleanId.includes('@') ? cleanId : ROOT_EMAIL;
         const token = await issueAdminToken({
           role: 'root',
-          identifier: ROOT_EMAIL,
+          identifier: resolvedId,
         });
         res.json({
           token,
           session: {
             role: 'root',
-            identifier: ROOT_EMAIL,
+            identifier: resolvedId,
             displayName: 'Admin Principal (Direction)',
             mustChangePassword: false,
             permissions: ROOT_PERMISSIONS,
@@ -1465,14 +1497,21 @@ export async function createApp(): Promise<express.Express> {
         });
         return;
       }
-      res.status(401).json({ error: 'Mot de passe Admin Principal invalide.' });
-      return;
+
+      if (!cleanId || isRootEmailIdentifier(cleanId)) {
+        res.status(401).json({ error: 'Mot de passe Admin Principal invalide.' });
+        return;
+      }
     }
 
     // 2. Secondary Staff login
     const staffAuth = await authenticateStaffMember(cleanId, password);
     if (!staffAuth) {
-      res.status(401).json({ error: 'Identifiant ou mot de passe collaborateur invalide.' });
+      res.status(401).json({
+        error: isAuthorizedRootLoginIdentifier(cleanId)
+          ? 'Mot de passe Admin Principal invalide.'
+          : 'Identifiant ou mot de passe collaborateur invalide.',
+      });
       return;
     }
     res.json({
