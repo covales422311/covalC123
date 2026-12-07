@@ -118,9 +118,16 @@ function normalizeBaseUrl(rawUrl: string): string {
   }
 }
 
+function isCloudinaryUrl(url: string): boolean {
+  return /^https:\/\/res\.cloudinary\.com\//i.test((url || '').trim());
+}
+
 function resolveScrapedMediaUrl(rawMediaUrl: string, baseApiUrl: string): string {
   const cleaned = (rawMediaUrl || '').trim();
   if (!cleaned) return '';
+  if (isCloudinaryUrl(cleaned)) {
+    return cleaned;
+  }
   if (cleaned.startsWith('/media/') && baseApiUrl) {
     return `${baseApiUrl}${cleaned}`;
   }
@@ -477,9 +484,12 @@ export function CatalogImporterPanel({
     item: ScrapedProductItem,
     category: ProductCategory
   ): Product => {
-    const resolvedImages = item.images
+    const resolvedImagesRaw = item.images
       .map((u) => resolveScrapedMediaUrl(u, normalizedApiUrl))
       .filter(Boolean);
+    const cloudinaryImages = resolvedImagesRaw.filter(isCloudinaryUrl);
+    const resolvedImages =
+      cloudinaryImages.length > 0 ? cloudinaryImages : resolvedImagesRaw;
 
     const primaryImage =
       resolvedImages[0] || '/src/assets/images/bike_urban_pro_1795076866358.jpg';
@@ -1063,7 +1073,7 @@ export function CatalogImporterPanel({
                 onChange={(e) => setDownloadMedia(e.target.checked)}
                 className="rounded border-slate-300 text-[#059669] focus:ring-[#10B981]"
               />
-              <span>Télécharger médias HD &amp; vidéos (yt-dlp)</span>
+              <span>Héberger médias HD &amp; vidéos sur Cloudinary</span>
             </label>
           </div>
         </div>
@@ -1242,8 +1252,13 @@ export function CatalogImporterPanel({
                         {resolvedImages.length} photo
                         {resolvedImages.length > 1 ? 's' : ''} HD
                       </span>
+                      {resolvedImages.some(isCloudinaryUrl) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#059669] text-white text-[10px] font-semibold">
+                          Cloudinary
+                        </span>
+                      )}
                       {item.video_url && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-semibold">
                           <Film className="w-3 h-3" />
                           Vidéo
                         </span>

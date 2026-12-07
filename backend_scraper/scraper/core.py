@@ -16,7 +16,11 @@ from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
 from pydantic import BaseModel, Field
 
-from .media import download_product_media, upgrade_image_url_to_hd
+from .media import (
+    download_product_media,
+    pick_best_srcset_url,
+    upgrade_image_url_to_hd,
+)
 from .sitemap import discover_product_urls, validate_public_http_url
 
 
@@ -230,13 +234,43 @@ def _parse_product_html(
         if sku_el:
             sku = sku_el.get_text(" ", strip=True)
 
-    # 5. HD Images
+    # 5. HD Images (prioritizing highest resolution in srcset & skipping small <300px icons)
+    def _is_obviously_small_img(tag: Any) -> bool:
+        for attr in ("width", "height"):
+            raw_dim = tag.get(attr)
+            if raw_dim is not None:
+                m_dim = re.match(r"^\s*(\d+)", str(raw_dim))
+                if m_dim and int(m_dim.group(1)) < 300:
+                    return True
+        return False
+
+    def _extract_best_node_image(node: Any) -> Optional[str]:
+        if node.name == "img" and _is_obviously_small_img(node):
+            return None
+        for srcset_attr in ("data-srcset", "srcset"):
+            raw_srcset = node.get(srcset_attr)
+            if isinstance(raw_srcset, str) and raw_srcset.strip():
+                best = pick_best_srcset_url(raw_srcset)
+                if best:
+                    return urljoin(page_url, best)
+        candidate = (
+            node.get("data-large_image")
+            or node.get("data-zoom-image")
+            or node.get("data-src")
+            or node.get("data-lazy-src")
+            or node.get("href")
+            or node.get("src")
+        )
+        if candidate and isinstance(candidate, str) and not candidate.strip().startswith("data:image/"):
+            return urljoin(page_url, candidate.strip())
+        return None
+
     raw_images: List[str] = []
     if profile == "custom" and custom and custom.images:
         for img in soup.select(custom.images):
-            src = img.get("data-src") or img.get("data-lazy-src") or img.get("src") or img.get("href")
-            if src:
-                raw_images.append(urljoin(page_url, src.strip()))
+            best_img = _extract_best_node_image(img)
+            if best_img:
+                raw_images.append(best_img)
 
     ld_imgs = ld.get("image")
     if isinstance(ld_imgs, str):
@@ -258,26 +292,20 @@ def _parse_product_html(
     )
     for sel in gallery_selectors:
         for node in soup.select(sel):
-            candidate = (
-                node.get("data-large_image")
-                or node.get("data-zoom-image")
-                or node.get("data-src")
-                or node.get("href")
-                or node.get("src")
-            )
-            if candidate and not candidate.startswith("data:image/"):
-                raw_images.append(urljoin(page_url, candidate.strip()))
+            best_img = _extract_best_node_image(node)
+            if best_img:
+                raw_images.append(best_img)
 
-    og_img = soup.select_one('meta[property="og:image"]')
+    og_img = soup.select_one('meta[property="og:image:secure_url"], meta[property="og:image"]')
     if og_img and og_img.get("content"):
         raw_images.append(urljoin(page_url, og_img["content"].strip()))
 
-    # Deduplicate + upgrade to HD
+    # Deduplicate + clean CDN resize params/suffixes to HD
     clean_images: List[str] = []
     seen_imgs = set()
     for im in raw_images:
         hd = upgrade_image_url_to_hd(im)
-        if hd and not any(skip in hd.lower() for skip in ("logo", "favicon", "sprite", "placeholder")):
+        if hd and not any(skip in hd.lower() for skip in ("logo", "favicon", "sprite", "placeholder", ".svg")):
             if hd not in seen_imgs:
                 seen_imgs.add(hd)
                 clean_images.append(hd)

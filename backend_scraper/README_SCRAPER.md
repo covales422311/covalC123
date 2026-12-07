@@ -12,6 +12,7 @@ Ce dossier contient le microservice Python **FastAPI + Playwright + BeautifulSou
 3. Ajoutez les **Variables d'environnement** suivantes dans les paramètres du service :
    - `SCRAPER_API_KEY` : choisissez un secret robuste (ex. généré aléatoirement, 32+ caractères).
    - `ALLOWED_ORIGINS` *(optionnel, recommandé en production)* : l'URL exacte de votre boutique (ex. `https://votre-domaine.com`), ou `*` pour les tests.
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` *(recommandé sur Render/Railway)* : permettent d'héberger automatiquement toutes les photos HD et vidéos extraites dans le dossier Cloudinary `coval_catalogue/` et de supprimer immédiatement les fichiers temporaires pour économiser la RAM.
 4. Déployez et copiez l'URL publique générée (ex. `https://mon-scraper.up.railway.app`).
 
 ### Option B — Serveur VPS / Docker local
