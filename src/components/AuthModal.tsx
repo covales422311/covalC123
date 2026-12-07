@@ -459,13 +459,6 @@ export function AuthModal({
       if (mode === 'login') {
         // Check server-side Root Admin or Staff credentials first
         const directAdmin = await tryServerAdminPasswordLogin(cleanEmail, password);
-        if (directAdmin?.setupRequired) {
-          setAdminSetupNeeded(true);
-          setErrorMsg(
-            "La sécurité admin a été renforcée : l'ancien mot de passe par défaut a été désactivé. Définissez votre mot de passe personnel dans l'Espace Admin (ou via ADMIN_PASSWORD dans vos secrets)."
-          );
-          return;
-        }
         if (directAdmin && directAdmin.token && onAdminLogin) {
           completeAdminRedirect(directAdmin.token, directAdmin.session);
           return;

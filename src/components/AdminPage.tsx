@@ -240,9 +240,6 @@ export function AdminPage({
   const [showLoginPwd, setShowLoginPwd] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
-  const [setupPassword, setSetupPassword] = useState('');
-  const [setupPasswordConfirm, setSetupPasswordConfirm] = useState('');
 
   // Staff mandatory first-login password change
   const [pwdCurrent, setPwdCurrent] = useState('');
@@ -617,25 +614,6 @@ export function AdminPage({
     }
   };
 
-  // Check initial admin password setup status when logged out
-  useEffect(() => {
-    if (token) return;
-    let cancelled = false;
-    fetch('/api/admin/auth-status', { cache: 'no-store' })
-      .then((res) => safeParseJson<{ needsInitialSetup?: boolean }>(res))
-      .then((parsed) => {
-        if (!cancelled && parsed.ok) {
-          setNeedsInitialSetup(Boolean(parsed.data?.needsInitialSetup));
-        }
-      })
-      .catch(() => {
-        // ignore offline check
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
   // Keep activeTab compatible with RBAC permissions
   const sessionRole = session?.role ?? null;
   const sessionPermsKey = session?.permissions ? JSON.stringify(session.permissions) : '';
@@ -676,50 +654,6 @@ export function AdminPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionRole, sessionPermsKey, activeTab, catalogOrdersSubTab]);
 
-  const handleInitialSetup = async (e: FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    if (setupPassword.trim().length < 8) {
-      setAuthError('Choisissez un mot de passe d’au moins 8 caractères.');
-      return;
-    }
-    if (setupPassword !== setupPasswordConfirm) {
-      setAuthError('Les deux mots de passe ne correspondent pas.');
-      return;
-    }
-    setIsLoggingIn(true);
-    try {
-      const res = await fetch('/api/admin/setup-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: setupPassword }),
-      });
-      const parsed = await safeParseJson<{
-        token?: string;
-        session?: AdminSessionInfo;
-        error?: string;
-      }>(res);
-      if (!parsed.ok || !parsed.data?.token) {
-        setAuthError(
-          parsed.error || 'Impossible de configurer le mot de passe initial.'
-        );
-        return;
-      }
-      if (parsed.data.session) updateAdminSession(parsed.data.session);
-      updateAdminToken(parsed.data.token);
-      setNeedsInitialSetup(false);
-      setSetupPassword('');
-      setSetupPasswordConfirm('');
-      notifySaved('Mot de passe Admin Principal enregistré.');
-    } catch {
-      setAuthError(
-        'Erreur réseau lors de la configuration du mot de passe administrateur.'
-      );
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -751,14 +685,6 @@ export function AdminPage({
           setPwdCurrent(password);
         }
         setPassword('');
-        return;
-      }
-
-      if (parsed.data?.code === 'ADMIN_SETUP_REQUIRED') {
-        setNeedsInitialSetup(true);
-        setAuthError(
-          parsed.error || 'Veuillez définir le mot de passe administrateur initial.'
-        );
         return;
       }
 
@@ -1860,58 +1786,6 @@ export function AdminPage({
               </div>
             )}
 
-            {needsInitialSetup ? (
-              <form onSubmit={handleInitialSetup} className="space-y-4">
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-                  <strong>Configuration requise du mot de passe Admin :</strong> par sécurité, l’ancien mot de passe par défaut a été désactivé. Définissez ci-dessous votre mot de passe Direction (min. 8 caractères — vous pouvez saisir celui de votre choix) ou renseignez <code className="font-mono font-semibold">ADMIN_PASSWORD</code> dans vos secrets serveur.
-                </div>
-                <div>
-                  <label
-                    htmlFor="admin-setup-password"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Nouveau mot de passe Admin Principal (min. 8 caractères)
-                  </label>
-                  <input
-                    id="admin-setup-password"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={setupPassword}
-                    onChange={(e) => setSetupPassword(e.target.value)}
-                    placeholder="Minimum 8 caractères"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="admin-setup-password-confirm"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Confirmer le mot de passe
-                  </label>
-                  <input
-                    id="admin-setup-password-confirm"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={setupPasswordConfirm}
-                    onChange={(e) => setSetupPasswordConfirm(e.target.value)}
-                    placeholder="Confirmez le mot de passe"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={isLoggingIn}
-                  className="w-full py-2.5 bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-                >
-                  {isLoggingIn
-                    ? 'Configuration...'
-                    : 'Enregistrer et accéder au tableau de bord'}
-                </button>
-              </form>
-            ) : (
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label
@@ -1973,7 +1847,6 @@ export function AdminPage({
                     : 'Accéder au tableau de bord'}
                 </button>
               </form>
-            )}
           </div>
         ) : session?.mustChangePassword ? (
           <div className="max-w-md mx-auto mt-10 bg-white border border-amber-300 rounded-2xl shadow-sm p-6 sm:p-8 space-y-5">
