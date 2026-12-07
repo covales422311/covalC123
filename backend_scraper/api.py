@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 
 from scraper import ScrapeJobRequest, ScraperEngine
 
-DATA_DIR = Path(os.getenv("SCRAPER_DATA_DIR", "/app/data/jobs")).resolve()
+DATA_DIR = Path(os.getenv("SCRAPER_DATA_DIR", "exports")).resolve()
 JOB_ID_PATTERN = re.compile(r"^[a-f0-9-]{8,64}$")
 
 app = FastAPI(
@@ -86,30 +86,23 @@ async def start_scrape_job(payload: ScrapeJobRequest):
 async def get_scrape_status(job_id: str):
     clean_id = _validate_job_id(job_id)
     job = engine.get_job(clean_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job d'extraction introuvable.")
+    if job:
+        return job.to_status_dict()
 
-    return {
-        "job_id": job.job_id,
-        "status": job.status,
-        "progress": job.progress,
-        "stage": job.stage,
-        "logs": job.logs,
-        "products_count": len(job.products),
-        "products": [p.model_dump() for p in job.products],
-        "download_ready": bool(job.zip_path and job.zip_path.exists()),
-        "error": job.error,
-    }
+    persisted = engine.load_job_status_from_disk(clean_id)
+    if persisted:
+        return persisted
+
+    raise HTTPException(status_code=404, detail="Job d'extraction introuvable.")
 
 
 @app.get("/api/download/{job_id}", dependencies=[Depends(verify_api_key)])
 async def download_scrape_archive(job_id: str):
     clean_id = _validate_job_id(job_id)
-    job = engine.get_job(clean_id)
-    if not job or not job.zip_path or not job.zip_path.exists():
+    resolved_zip = engine.get_zip_path_for_job(clean_id)
+    if not resolved_zip:
         raise HTTPException(status_code=404, detail="Archive ZIP non disponible.")
 
-    resolved_zip = job.zip_path.resolve()
     if not resolved_zip.is_relative_to(DATA_DIR):
         raise HTTPException(status_code=403, detail="Chemin d'archive non autorisé.")
 

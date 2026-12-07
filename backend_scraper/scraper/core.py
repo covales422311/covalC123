@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import gc
 import json
+import os
 import re
 import uuid
 import zipfile
@@ -73,6 +75,23 @@ class JobState:
         self.logs.append(f"[{stamp}] {msg}")
         if len(self.logs) > 250:
             self.logs = self.logs[-250:]
+
+    def to_status_dict(self) -> Dict[str, Any]:
+        return {
+            "job_id": self.job_id,
+            "target_url": self.target_url,
+            "profile": self.profile,
+            "status": self.status,
+            "progress": self.progress,
+            "stage": self.stage,
+            "logs": self.logs,
+            "products_count": len(self.products),
+            "products": [p.model_dump() for p in self.products],
+            "download_ready": bool(self.zip_path and self.zip_path.exists()),
+            "zip_filename": self.zip_path.name if (self.zip_path and self.zip_path.exists()) else None,
+            "error": self.error,
+            "created_at": self.created_at,
+        }
 
 
 def _parse_price(raw_text: str) -> float:
@@ -342,6 +361,64 @@ class ScraperEngine:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.jobs: Dict[str, JobState] = {}
 
+    def _status_file(self, job_id: str) -> Path:
+        job_dir = (self.data_dir / job_id).resolve()
+        if not job_dir.is_relative_to(self.data_dir):
+            raise ValueError("Chemin de job invalide.")
+        return (job_dir / "status.json").resolve()
+
+    def save_job_status(self, job: JobState) -> None:
+        """Atomically persist job status and extracted products to exports/{job_id}/status.json."""
+        try:
+            status_path = self._status_file(job.job_id)
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = status_path.with_suffix(".json.tmp")
+            tmp_path.write_text(
+                json.dumps(job.to_status_dict(), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            os.replace(tmp_path, status_path)
+        except Exception:
+            pass
+
+    def load_job_status_from_disk(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """Reload persisted job state from exports/{job_id}/status.json after a server restart."""
+        try:
+            status_path = self._status_file(job_id)
+            if not status_path.is_file():
+                return None
+            raw = json.loads(status_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return None
+            # If the server restarted while the job was still running, surface already-extracted products cleanly
+            if raw.get("status") in ("queued", "running"):
+                products_list = raw.get("products") or []
+                if len(products_list) > 0:
+                    raw["status"] = "completed"
+                    raw["progress"] = 100
+                    raw["stage"] = (
+                        f"Serveur redémarré — {len(products_list)} produit(s) déjà extrait(s) récupéré(s)"
+                    )
+                else:
+                    raw["status"] = "failed"
+                    raw["stage"] = "Extraction interrompue (redémarrage serveur)"
+                    raw["error"] = (
+                        raw.get("error")
+                        or "Le serveur a redémarré avant la fin de l'extraction (limite RAM 512 Mo). Relancez avec une limite de produits réduite."
+                    )
+            return raw
+        except Exception:
+            return None
+
+    def get_zip_path_for_job(self, job_id: str) -> Optional[Path]:
+        mem_job = self.jobs.get(job_id)
+        if mem_job and mem_job.zip_path and mem_job.zip_path.is_file():
+            return mem_job.zip_path.resolve()
+        candidate = (self.data_dir / job_id / f"catalogue_{job_id[:8]}.zip").resolve()
+        if candidate.is_relative_to(self.data_dir) and candidate.is_file():
+            return candidate
+        return None
+
     def get_job(self, job_id: str) -> Optional[JobState]:
         return self.jobs.get(job_id)
 
@@ -355,6 +432,7 @@ class ScraperEngine:
         )
         state.add_log(f"Job créé ({req.profile}) pour {state.target_url}")
         self.jobs[job_id] = state
+        self.save_job_status(state)
         return state
 
     async def run_job(self, job_id: str, req: ScrapeJobRequest) -> None:
@@ -362,6 +440,7 @@ class ScraperEngine:
         job.status = "running"
         job.progress = 5
         job.stage = "Découverte des fiches produits..."
+        self.save_job_status(job)
 
         job_dir = (self.data_dir / job_id).resolve()
         media_dir = (job_dir / "media").resolve()
@@ -382,71 +461,120 @@ class ScraperEngine:
                     "Aucune fiche produit détectée. Essayez de fournir l'URL d'une collection ou utilisez le profil CSS personnalisé."
                 )
 
-            job.add_log(f"{len(product_urls)} fiche(s) produit(s) trouvée(s). Lancement de Playwright...")
+            job.add_log(f"{len(product_urls)} fiche(s) produit(s) trouvée(s). Lancement de Playwright (mode économie RAM)...")
             job.progress = 15
             job.stage = f"Extraction de {len(product_urls)} fiches via Playwright..."
+            self.save_job_status(job)
 
             async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True)
-                context = await browser.new_context(
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                    viewport={"width": 1366, "height": 900},
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-dev-shm-usage",
+                        "--no-sandbox",
+                        "--disable-gpu",
+                        "--disable-extensions",
+                        "--disable-background-networking",
+                        "--mute-audio",
+                        "--renderer-process-limit=1",
+                    ],
                 )
-                page = await context.new_page()
 
-                total = len(product_urls)
-                for index, prod_url in enumerate(product_urls, start=1):
+                async def _open_fresh_context():
+                    ctx = await browser.new_context(
+                        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                        viewport={"width": 1280, "height": 800},
+                    )
+                    pg = await ctx.new_page()
+                    return ctx, pg
+
+                context, page = await _open_fresh_context()
+                try:
+                    total = len(product_urls)
+                    # Concurrency = 1 (sequential) + periodic context restart + gc.collect() for 512MB RAM cap
+                    for index, prod_url in enumerate(product_urls, start=1):
+                        html = ""
+                        parsed: Optional[Dict[str, Any]] = None
+                        try:
+                            validate_public_http_url(prod_url)
+                            job.stage = f"Analyse produit {index}/{total}..."
+                            await page.goto(prod_url, wait_until="domcontentloaded", timeout=30000)
+                            # Trigger lazy-loaded images & video iframes
+                            await page.evaluate(
+                                """async () => {
+                                    window.scrollTo(0, document.body.scrollHeight * 0.45);
+                                    await new Promise(r => setTimeout(r, 350));
+                                    window.scrollTo(0, document.body.scrollHeight * 0.85);
+                                    await new Promise(r => setTimeout(r, 350));
+                                }"""
+                            )
+                            html = await page.content()
+                            parsed = _parse_product_html(html, prod_url, req.profile, req.custom_selectors)
+
+                            resolved_images, resolved_video = await download_product_media(
+                                parsed["images"],
+                                parsed["video_url"],
+                                dest_dir=media_dir,
+                                public_prefix=f"/media/{job_id}",
+                                download_media=req.download_media,
+                                log=job.add_log,
+                            )
+
+                            sku = parsed["sku"] or f"IMP-{job_id[:6].upper()}-{index:03d}"
+                            item = ScrapedProduct(
+                                id=f"imp-{job_id[:8]}-{index}",
+                                source_url=prod_url,
+                                title=parsed["title"],
+                                price_eur=parsed["price_eur"],
+                                sku=sku,
+                                description=parsed["description"],
+                                images=resolved_images,
+                                video_url=resolved_video,
+                                specs=parsed["specs"],
+                            )
+                            job.products.append(item)
+                            job.add_log(
+                                f"[{index}/{total}] {item.title[:45]} · {item.price_eur:.2f} € · {len(item.images)} photo(s)"
+                                + (" · Vidéo OK" if item.video_url else "")
+                            )
+                        except Exception as item_err:
+                            job.add_log(f"[{index}/{total}] Ignoré ({prod_url}) : {item_err}")
+                        finally:
+                            del html
+                            del parsed
+                            job.progress = min(92, 15 + int((index / total) * 77))
+                            self.save_job_status(job)
+                            gc.collect()
+
+                        # Close and relaunch Playwright page context every 3 products to reclaim Chromium RAM
+                        if index % 3 == 0 and index < total:
+                            job.add_log(f"Libération mémoire Playwright ({index}/{total})...")
+                            try:
+                                await page.close()
+                            except Exception:
+                                pass
+                            try:
+                                await context.close()
+                            except Exception:
+                                pass
+                            gc.collect()
+                            context, page = await _open_fresh_context()
+                finally:
                     try:
-                        validate_public_http_url(prod_url)
-                        job.stage = f"Analyse produit {index}/{total}..."
-                        await page.goto(prod_url, wait_until="domcontentloaded", timeout=30000)
-                        # Trigger lazy-loaded images & video iframes
-                        await page.evaluate(
-                            """async () => {
-                                window.scrollTo(0, document.body.scrollHeight * 0.45);
-                                await new Promise(r => setTimeout(r, 350));
-                                window.scrollTo(0, document.body.scrollHeight * 0.85);
-                                await new Promise(r => setTimeout(r, 350));
-                            }"""
-                        )
-                        html = await page.content()
-                        parsed = _parse_product_html(html, prod_url, req.profile, req.custom_selectors)
+                        await page.close()
+                    except Exception:
+                        pass
+                    try:
+                        await context.close()
+                    except Exception:
+                        pass
+                    try:
+                        await browser.close()
+                    except Exception:
+                        pass
+                    gc.collect()
 
-                        resolved_images, resolved_video = await download_product_media(
-                            parsed["images"],
-                            parsed["video_url"],
-                            dest_dir=media_dir,
-                            public_prefix=f"/media/{job_id}",
-                            download_media=req.download_media,
-                            log=job.add_log,
-                        )
-
-                        sku = parsed["sku"] or f"IMP-{job_id[:6].upper()}-{index:03d}"
-                        item = ScrapedProduct(
-                            id=f"imp-{job_id[:8]}-{index}",
-                            source_url=prod_url,
-                            title=parsed["title"],
-                            price_eur=parsed["price_eur"],
-                            sku=sku,
-                            description=parsed["description"],
-                            images=resolved_images,
-                            video_url=resolved_video,
-                            specs=parsed["specs"],
-                        )
-                        job.products.append(item)
-                        job.add_log(
-                            f"[{index}/{total}] {item.title[:45]} · {item.price_eur:.2f} € · {len(item.images)} photo(s)"
-                            + (" · Vidéo OK" if item.video_url else "")
-                        )
-                    except Exception as item_err:
-                        job.add_log(f"[{index}/{total}] Ignoré ({prod_url}) : {item_err}")
-
-                    job.progress = min(92, 15 + int((index / total) * 77))
-
-                await context.close()
-                await browser.close()
-
-            # Build export archive (JSON + CSV + downloaded media)
+            # Build export archive (JSON + CSV + any remaining local media)
             job.stage = "Génération de l'archive ZIP & JSON..."
             json_path = job_dir / "products.json"
             csv_path = job_dir / "products.csv"
@@ -483,9 +611,11 @@ class ScraperEngine:
             job.status = "completed"
             job.stage = f"Extraction terminée ({len(job.products)} produits)"
             job.add_log(f"Terminé : {len(job.products)} produit(s) extrait(s) et archive prête.")
+            self.save_job_status(job)
 
         except Exception as err:
             job.status = "failed"
             job.error = str(err)
             job.stage = "Erreur lors de l'extraction"
             job.add_log(f"ÉCHEC : {err}")
+            self.save_job_status(job)

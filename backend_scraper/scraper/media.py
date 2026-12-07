@@ -385,21 +385,20 @@ async def download_product_media(
     resolved_video: Optional[str] = video_url
 
     async with httpx.AsyncClient(headers=headers, timeout=30.0) as client:
-        tasks = [
-            download_image_file(
-                client,
-                src,
-                dest_dir,
-                public_prefix,
-                cloudinary_enabled=cloudinary_enabled,
-                log=log,
-            )
-            for src in hd_sources[:12]
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for res in results:
-            if isinstance(res, str) and res and res not in resolved_images:
-                resolved_images.append(res)
+        for src in hd_sources[:12]:
+            try:
+                res = await download_image_file(
+                    client,
+                    src,
+                    dest_dir,
+                    public_prefix,
+                    cloudinary_enabled=cloudinary_enabled,
+                    log=log,
+                )
+                if isinstance(res, str) and res and res not in resolved_images:
+                    resolved_images.append(res)
+            except Exception:
+                continue
 
         if cloudinary_enabled and resolved_images and log:
             cloud_count = sum(1 for u in resolved_images if "res.cloudinary.com" in u)

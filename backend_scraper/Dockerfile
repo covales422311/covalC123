@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/playwright/python:v1.49.0-noble
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8000 \
-    SCRAPER_DATA_DIR=/app/data/jobs
+    SCRAPER_DATA_DIR=/app/exports
 
 WORKDIR /app
 
@@ -18,7 +18,7 @@ RUN playwright install chromium && playwright install-deps chromium && rm -rf /v
 
 COPY . .
 
-RUN mkdir -p /app/data/jobs
+RUN mkdir -p /app/exports
 
 EXPOSE 8000
 
