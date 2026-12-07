@@ -277,20 +277,23 @@ async function syncTemplateToSupabase(tpl: EmailTemplateConfig): Promise<void> {
   const db = getSupabaseServiceClient();
   if (!db) return;
   try {
-    await db.from('email_templates').upsert({
-      template_key: tpl.templateKey,
-      subject: tpl.subject,
-      body_html: tpl.bodyHtml,
-      legal_footer_html: tpl.legalFooterHtml,
-      bank_holder: tpl.bankHolder || null,
-      bank_iban: tpl.bankIban || null,
-      bank_bic: tpl.bankBic || null,
-      bank_account_number: tpl.bankAccountNumber || null,
-      bank_code: tpl.bankCode || null,
-      bank_name: tpl.bankName || null,
-      legal_notice_text: tpl.legalNoticeText || null,
-      updated_at: new Date().toISOString(),
-    });
+    await db.from('email_templates').upsert(
+      {
+        template_key: tpl.templateKey,
+        subject: tpl.subject,
+        body_html: tpl.bodyHtml,
+        legal_footer_html: tpl.legalFooterHtml,
+        bank_holder: tpl.bankHolder || null,
+        bank_iban: tpl.bankIban || null,
+        bank_bic: tpl.bankBic || null,
+        bank_account_number: tpl.bankAccountNumber || null,
+        bank_code: tpl.bankCode || null,
+        bank_name: tpl.bankName || null,
+        legal_notice_text: tpl.legalNoticeText || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'template_key' }
+    );
   } catch {
     // Non-blocking
   }

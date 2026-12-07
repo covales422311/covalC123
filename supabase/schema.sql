@@ -271,52 +271,70 @@ CREATE TABLE IF NOT EXISTS public.legal_documents (
 -- 8. Campagnes Promotionnelles Saisonnières Automatiques
 CREATE TABLE IF NOT EXISTS public.campagnes_saisonnieres (
   id TEXT PRIMARY KEY,
-  slug TEXT UNIQUE NOT NULL,
-  name TEXT NOT NULL,
-  period_key TEXT NOT NULL DEFAULT 'custom',
-  title TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
   subtitle TEXT NOT NULL DEFAULT '',
-  cta_label TEXT NOT NULL DEFAULT 'Voir la sélection',
+  season_type TEXT NOT NULL DEFAULT 'noel',
+  badge_text TEXT NOT NULL DEFAULT 'OFFRE SPÉCIALE',
   promo_code TEXT NOT NULL DEFAULT '',
   discount_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
-  banner_image_url TEXT NOT NULL DEFAULT '',
-  banner_bg_color TEXT NOT NULL DEFAULT '#003314',
-  banner_accent_color TEXT NOT NULL DEFAULT '#059669',
-  start_date TIMESTAMPTZ NOT NULL,
-  end_date TIMESTAMPTZ NOT NULL,
-  is_active BOOLEAN NOT NULL DEFAULT FALSE,
-  featured_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  banner_image_url TEXT,
+  banner_gradient_from TEXT NOT NULL DEFAULT '#064e3b',
+  banner_gradient_to TEXT NOT NULL DEFAULT '#047857',
+  start_date TIMESTAMPTZ,
+  end_date TIMESTAMPTZ,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  promoted_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.campagnes_saisonnieres ADD COLUMN IF NOT EXISTS season_type TEXT NOT NULL DEFAULT 'noel';
+ALTER TABLE public.campagnes_saisonnieres ADD COLUMN IF NOT EXISTS badge_text TEXT NOT NULL DEFAULT 'OFFRE SPÉCIALE';
+ALTER TABLE public.campagnes_saisonnieres ADD COLUMN IF NOT EXISTS banner_gradient_from TEXT NOT NULL DEFAULT '#064e3b';
+ALTER TABLE public.campagnes_saisonnieres ADD COLUMN IF NOT EXISTS banner_gradient_to TEXT NOT NULL DEFAULT '#047857';
+ALTER TABLE public.campagnes_saisonnieres ADD COLUMN IF NOT EXISTS promoted_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 -- 9. Modèles d'E-mails Transactionnels Éditables (Accusé réception, Virement bancaire, Newsletter Double Opt-in)
 CREATE TABLE IF NOT EXISTS public.email_templates (
-  id TEXT PRIMARY KEY,
-  template_key TEXT UNIQUE NOT NULL CHECK (template_key IN ('order_ack', 'bank_transfer', 'newsletter_optin')),
-  subject TEXT NOT NULL,
-  html_body TEXT NOT NULL,
-  bank_holder TEXT NOT NULL DEFAULT '',
-  bank_iban TEXT NOT NULL DEFAULT '',
-  bank_bic TEXT NOT NULL DEFAULT '',
-  bank_account_number TEXT NOT NULL DEFAULT '',
-  bank_code TEXT NOT NULL DEFAULT '',
-  bank_name TEXT NOT NULL DEFAULT '',
-  legal_address TEXT NOT NULL DEFAULT '',
-  withdrawal_text TEXT NOT NULL DEFAULT '',
+  template_key TEXT PRIMARY KEY CHECK (template_key IN ('order_ack', 'bank_transfer', 'newsletter_optin')),
+  subject TEXT NOT NULL DEFAULT '',
+  body_html TEXT NOT NULL DEFAULT '',
   legal_footer_html TEXT NOT NULL DEFAULT '',
+  bank_holder TEXT,
+  bank_iban TEXT,
+  bank_bic TEXT,
+  bank_account_number TEXT,
+  bank_code TEXT,
+  bank_name TEXT,
+  legal_notice_text TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS body_html TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS legal_footer_html TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS bank_holder TEXT;
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS bank_iban TEXT;
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS bank_bic TEXT;
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS bank_account_number TEXT;
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS bank_code TEXT;
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS bank_name TEXT;
+ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS legal_notice_text TEXT;
 
 -- 10. Abonnés Newsletter Double Opt-in
 CREATE TABLE IF NOT EXISTS public.newsletter_subscribers (
   email TEXT PRIMARY KEY,
-  first_name TEXT NOT NULL DEFAULT '',
+  id TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'unsubscribed')),
-  confirm_token TEXT NOT NULL,
-  confirmed_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  token TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'footer',
+  subscribed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  confirmed_at TIMESTAMPTZ
 );
+
+ALTER TABLE public.newsletter_subscribers ADD COLUMN IF NOT EXISTS id TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.newsletter_subscribers ADD COLUMN IF NOT EXISTS token TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.newsletter_subscribers ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'footer';
+ALTER TABLE public.newsletter_subscribers ADD COLUMN IF NOT EXISTS subscribed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- Indexation haute performance pour catalogue 500 à 2 000+ produits
 CREATE INDEX IF NOT EXISTS idx_products_category ON public.products(category);
