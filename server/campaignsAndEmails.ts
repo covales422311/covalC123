@@ -635,8 +635,14 @@ export function formatOrderEmailVariables(params: {
   liveProducts: Product[];
   template: EmailTemplateConfig;
   appBaseUrl: string;
+  bankDetailsOverride?: {
+    beneficiaryName?: string;
+    bankName?: string;
+    iban?: string;
+    bic?: string;
+  };
 }) {
-  const { order, settings, liveProducts, template, appBaseUrl } = params;
+  const { order, settings, liveProducts, template, appBaseUrl, bankDetailsOverride } = params;
   const firstName =
     order.customer.firstName?.trim() ||
     order.customer.fullName.trim().split(/\s+/)[0] ||
@@ -700,6 +706,32 @@ export function formatOrderEmailVariables(params: {
     ? `<img src="${escapeVal(logoSrc)}" alt="${escapeVal(settings.legal.companyName)}" style="max-height:48px;width:auto;display:inline-block;"/>`
     : `<strong style="font-size:20px;color:#003314;">${escapeVal(settings.legal.companyName)}</strong>`;
 
+  const bankHolderResolved =
+    order.bankTransferDetails?.beneficiaryName?.trim() ||
+    bankDetailsOverride?.beneficiaryName?.trim() ||
+    template.bankHolder ||
+    `${settings.legal.companyName} SAS`;
+  const bankIbanResolved =
+    order.bankTransferDetails?.iban?.trim() ||
+    bankDetailsOverride?.iban?.trim() ||
+    template.bankIban ||
+    'FR76 3000 4000 1200 0123 4567 890';
+  const bankBicResolved =
+    order.bankTransferDetails?.bic?.trim() ||
+    bankDetailsOverride?.bic?.trim() ||
+    template.bankBic ||
+    'BNPAFRPPXXX';
+  const bankNameResolved =
+    order.bankTransferDetails?.bankName?.trim() ||
+    bankDetailsOverride?.bankName?.trim() ||
+    template.bankName ||
+    'BNP Paribas';
+
+  const amountToTransfer =
+    Number(order.paidNowEur) > 0
+      ? Number(order.paidNowEur)
+      : Number(order.grandTotalEur || 0);
+
   const escapedVars: Record<string, string> = {
     companyName: settings.legal.companyName,
     supportEmail: settings.legal.email,
@@ -722,15 +754,15 @@ export function formatOrderEmailVariables(params: {
         ? 'Offerte (0,00 €)'
         : `${Number(order.deliveryFeeEur).toFixed(2)} €`,
     grandTotalTtc: `${Number(order.grandTotalEur || 0).toFixed(2)} €`,
-    amountDueNow: `${Number(order.paidNowEur || order.grandTotalEur || 0).toFixed(2)} €`,
+    amountDueNow: `${amountToTransfer.toFixed(2)} €`,
     orderTrackingUrl: `${appBaseUrl}/?order=${encodeURIComponent(order.orderNumber)}`,
     storeUrl: appBaseUrl,
-    bankHolder: template.bankHolder || `${settings.legal.companyName} SAS`,
-    bankIban: template.bankIban || 'FR76 3000 4000 1200 0123 4567 890',
-    bankBic: template.bankBic || 'BNPAFRPPXXX',
+    bankHolder: bankHolderResolved,
+    bankIban: bankIbanResolved,
+    bankBic: bankBicResolved,
     bankAccountNumber: template.bankAccountNumber || '00012345678',
     bankCode: template.bankCode || '30004',
-    bankName: template.bankName || 'BNP Paribas',
+    bankName: bankNameResolved,
   };
 
   const renderedLegalNotice = interpolateTemplateString(

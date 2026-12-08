@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   provider TEXT NOT NULL,
   payment_plan TEXT NOT NULL CHECK (payment_plan IN ('full', 'deposit30')),
-  payment_status TEXT NOT NULL CHECK (payment_status IN ('En attente de virement', 'Acompte payé', 'Payé intégralement')),
+  payment_status TEXT NOT NULL CHECK (payment_status IN ('En attente de virement bancaire', 'En attente de règlement', 'En attente de virement', 'Acompte payé', 'Payé intégralement')),
   fulfillment_status TEXT NOT NULL CHECK (
     fulfillment_status IN ('En préparation', 'Sur réservation (15 j.)', 'Expédiée', 'Livrée')
   ),
@@ -216,7 +216,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
 
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
 ALTER TABLE public.orders ADD CONSTRAINT orders_payment_status_check
-  CHECK (payment_status IN ('En attente de virement', 'Acompte payé', 'Payé intégralement'));
+  CHECK (payment_status IN ('En attente de virement bancaire', 'En attente de règlement', 'En attente de virement', 'Acompte payé', 'Payé intégralement'));
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS user_id UUID;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS registration_fee_eur NUMERIC(10, 2) NOT NULL DEFAULT 0;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS bulky_surcharge_eur NUMERIC(10, 2) NOT NULL DEFAULT 0;

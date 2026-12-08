@@ -32,12 +32,15 @@ import { fetchCatalogProducts } from '../services/storeRepository';
 import { PRODUCTS as SEED_PRODUCTS } from '../data/products';
 import {
   CSV_MAPPING_FIELDS,
+  WEB_SCRAPER_DEFAULT_CATEGORIES,
   autoDetectCsvMapping,
   buildProductFromNormalizedRow,
+  cleanWebScraperRawCsv,
   generateSampleCsvTemplate,
   normalizeImportRow,
   parseCsvTable,
   type CsvColumnMapping,
+  type WebScraperCleanStats,
 } from '../utils/csvCatalogImport';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import { MediaUploadProgress } from './admin/MediaUploadProgress';
@@ -137,6 +140,12 @@ export function XpAkontcheModule({
   const [batchRaw, setBatchRaw] = useState('');
   const [columnMapping, setColumnMapping] = useState<Partial<CsvColumnMapping>>({});
   const [isImportingBatch, setIsImportingBatch] = useState(false);
+  const [defaultImportCategory, setDefaultImportCategory] = useState<string>(
+    WEB_SCRAPER_DEFAULT_CATEGORIES[0]
+  );
+  const [rawWebScraperSource, setRawWebScraperSource] = useState<string>('');
+  const [webScraperStats, setWebScraperStats] =
+    useState<WebScraperCleanStats | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
@@ -509,6 +518,8 @@ export function XpAkontcheModule({
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
+    setRawWebScraperSource('');
+    setWebScraperStats(null);
     if (file.name.toLowerCase().endsWith('.json')) {
       setBatchFormat('json');
       setBatchRaw(text);
@@ -516,6 +527,36 @@ export function XpAkontcheModule({
       setBatchFormat('csv');
       applyRawCsvContent(text);
     }
+    e.target.value = '';
+  };
+
+  const applyCleanedWebScraperContent = (
+    rawText: string,
+    categoryOverride?: string
+  ) => {
+    const targetCategory = categoryOverride ?? defaultImportCategory;
+    const { cleanedCsv, stats } = cleanWebScraperRawCsv(rawText, targetCategory);
+    setBatchFormat('csv');
+    setRawWebScraperSource(rawText);
+    setWebScraperStats(stats);
+    applyRawCsvContent(cleanedCsv);
+    if (stats.productsCleaned > 0) {
+      setAiError(null);
+      setAiStatus(
+        `Nettoyage Web Scraper terminé : ${stats.productsCleaned} produit(s) nettoyé(s), ${stats.hdPhotosConverted} photo(s) HD convertie(s), ${stats.skusGenerated} SKU généré(s).`
+      );
+    } else {
+      setAiError(
+        'Aucune ligne produit exploitable détectée dans ce fichier Web Scraper.'
+      );
+    }
+  };
+
+  const handleWebScraperFileLoad = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    applyCleanedWebScraperContent(text);
     e.target.value = '';
   };
 
@@ -560,6 +601,8 @@ export function XpAkontcheModule({
     onCatalogImported?.(existingList);
     setAiStatus(`${importedCount} article(s) importé(s) dans le catalogue.`);
     setBatchRaw('');
+    setRawWebScraperSource('');
+    setWebScraperStats(null);
   };
 
   const handleRunBatchImport = async () => {
@@ -609,6 +652,8 @@ export function XpAkontcheModule({
       );
       setBatchRaw('');
       setColumnMapping({});
+      setRawWebScraperSource('');
+      setWebScraperStats(null);
     } catch {
       await runClientBatchFallback();
     } finally {
@@ -944,6 +989,28 @@ export function XpAkontcheModule({
               />
             </label>
 
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold shadow-xs cursor-pointer">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Import Brut Web Scraper (Nettoyage Auto)</span>
+              <input
+                type="file"
+                accept=".csv,.txt,.tsv,text/csv"
+                onChange={handleWebScraperFileLoad}
+                className="sr-only"
+              />
+            </label>
+
+            {batchFormat === 'csv' && batchRaw.trim().length > 0 && !webScraperStats && (
+              <button
+                type="button"
+                onClick={() => applyCleanedWebScraperContent(batchRaw)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-[#065F46] cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Nettoyer texte collé (Web Scraper)</span>
+              </button>
+            )}
+
             {batchFormat === 'csv' && csvPreviewTable.headers.length > 0 && (
               <span className="text-[11px] font-mono text-[#059669] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
                 {csvPreviewTable.rows.length} ligne(s) détectée(s) · Séparateur{' '}
@@ -958,10 +1025,95 @@ export function XpAkontcheModule({
             )}
           </div>
 
+          {/* Catégorie par défaut pour l'import brut Web Scraper */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label
+                htmlFor="xp-default-import-cat"
+                className="text-xs font-bold text-[#1E293B]"
+              >
+                Catégorie par défaut pour cet import :
+              </label>
+              <select
+                id="xp-default-import-cat"
+                value={defaultImportCategory}
+                onChange={(e) => {
+                  const nextCat = e.target.value;
+                  setDefaultImportCategory(nextCat);
+                  if (rawWebScraperSource) {
+                    applyCleanedWebScraperContent(rawWebScraperSource, nextCat);
+                  }
+                }}
+                className="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-[#1E293B]"
+              >
+                {WEB_SCRAPER_DEFAULT_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Remplit automatiquement « Catégorie » si absente, convertit les images &lt; 800 px en{' '}
+              <code className="font-mono font-semibold text-emerald-700">1200 px HD</code> et génère{' '}
+              <code className="font-mono font-semibold text-slate-700">IMP-001…</code>
+            </p>
+          </div>
+
+          {webScraperStats && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#065F46] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#059669]" />
+                  <span>Résumé Nettoyage Auto Web Scraper</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <span className="px-2.5 py-1 rounded bg-white border border-emerald-200 text-[#065F46] tabular-nums">
+                    {webScraperStats.productsCleaned} produits nettoyés
+                  </span>
+                  <span className="px-2.5 py-1 rounded bg-white border border-emerald-200 text-[#065F46] tabular-nums">
+                    {webScraperStats.hdPhotosConverted} photos HD converties
+                    {webScraperStats.totalPhotos > 0
+                      ? ` (${webScraperStats.totalPhotos} au total)`
+                      : ''}
+                  </span>
+                  <span className="px-2.5 py-1 rounded bg-white border border-emerald-200 text-[#065F46] tabular-nums">
+                    {webScraperStats.skusGenerated} SKU générés
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-900/80">
+                <span>Colonnes détectées :</span>
+                {webScraperStats.detectedColumns.nameCol && (
+                  <span className="px-2 py-0.5 rounded bg-white/80 border border-emerald-200 font-mono">
+                    Nom ← {webScraperStats.detectedColumns.nameCol}
+                  </span>
+                )}
+                {webScraperStats.detectedColumns.priceCol && (
+                  <span className="px-2 py-0.5 rounded bg-white/80 border border-emerald-200 font-mono">
+                    Prix ← {webScraperStats.detectedColumns.priceCol}
+                  </span>
+                )}
+                {webScraperStats.detectedColumns.specsCol && (
+                  <span className="px-2 py-0.5 rounded bg-white/80 border border-emerald-200 font-mono">
+                    Specs ← {webScraperStats.detectedColumns.specsCol}
+                  </span>
+                )}
+                {webScraperStats.detectedColumns.imageCols.length > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-white/80 border border-emerald-200 font-mono">
+                    Images ← {webScraperStats.detectedColumns.imageCols.join(', ')}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           <textarea
             rows={5}
             value={batchRaw}
             onChange={(e) => {
+              setWebScraperStats(null);
+              setRawWebScraperSource('');
               if (batchFormat === 'csv') {
                 applyRawCsvContent(e.target.value);
               } else {
@@ -1026,67 +1178,86 @@ export function XpAkontcheModule({
                 ))}
               </div>
 
-              {/* Live 5-row Preview */}
+              {/* Live Cleaned Preview */}
               {csvPreviewTable.rows.length > 0 && (
-                <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+                <div className="overflow-x-auto max-h-96 border border-slate-200 rounded-lg bg-white">
                   <table className="w-full text-left text-[11px] border-collapse">
-                    <thead>
+                    <thead className="sticky top-0 z-10">
                       <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
                         <th className="py-2 px-2.5 font-bold">SKU / EAN</th>
                         <th className="py-2 px-2.5 font-bold">Nom &amp; Segment</th>
                         <th className="py-2 px-2.5 font-bold">HT → TVA → TTC</th>
                         <th className="py-2 px-2.5 font-bold">Stock / Poids</th>
-                        <th className="py-2 px-2.5 font-bold">Specs &amp; Images</th>
+                        <th className="py-2 px-2.5 font-bold">Specs &amp; Photos HD</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {csvPreviewTable.rows.slice(0, 5).map((rawRow, idx) => {
-                        const preview = normalizeImportRow(rawRow, columnMapping, idx);
-                        if (!preview) {
+                      {csvPreviewTable.rows
+                        .slice(0, webScraperStats ? 50 : 10)
+                        .map((rawRow, idx) => {
+                          const preview = normalizeImportRow(
+                            rawRow,
+                            columnMapping,
+                            idx
+                          );
+                          if (!preview) {
+                            return (
+                              <tr key={`prev-${idx}`} className="bg-amber-50/50">
+                                <td colSpan={5} className="py-2 px-2.5 text-amber-800">
+                                  Ligne {idx + 1} ignorée (Nom manquant dans la colonne mappée)
+                                </td>
+                              </tr>
+                            );
+                          }
                           return (
-                            <tr key={`prev-${idx}`} className="bg-amber-50/50">
-                              <td colSpan={5} className="py-2 px-2.5 text-amber-800">
-                                Ligne {idx + 1} ignorée (Nom manquant dans la colonne mappée)
+                            <tr key={`prev-${idx}`}>
+                              <td className="py-2 px-2.5 font-mono text-slate-700">
+                                <div className="font-bold">{preview.sku}</div>
+                                {preview.ean && (
+                                  <div className="text-[10px] text-slate-500">
+                                    EAN {preview.ean}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-2.5">
+                                <div className="font-bold text-[#1E293B]">
+                                  {preview.nameFr}
+                                </div>
+                                <div className="text-[10px] text-slate-500">
+                                  {preview.category}
+                                  {preview.subCategory ? ` / ${preview.subCategory}` : ''}
+                                </div>
+                              </td>
+                              <td className="py-2 px-2.5 font-mono">
+                                {preview.priceHtEur.toFixed(2)} € HT +{' '}
+                                {preview.vatRatePercent}% →{' '}
+                                <strong className="text-[#059669]">
+                                  {preview.priceEur.toFixed(2)} € TTC
+                                </strong>
+                              </td>
+                              <td className="py-2 px-2.5 font-mono">
+                                {preview.stockCount} u. · {preview.weightKg} kg
+                                {preview.dimensions ? ` · ${preview.dimensions}` : ''}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-600">
+                                <div className="flex items-center gap-2">
+                                  {preview.image && (
+                                    <img
+                                      src={preview.image}
+                                      alt={preview.nameFr}
+                                      referrerPolicy="no-referrer"
+                                      className="w-8 h-8 rounded object-cover border border-slate-200 shrink-0 bg-slate-100"
+                                    />
+                                  )}
+                                  <span>
+                                    {preview.specs.length} carac. ·{' '}
+                                    {preview.gallery.length} photo(s)
+                                  </span>
+                                </div>
                               </td>
                             </tr>
                           );
-                        }
-                        return (
-                          <tr key={`prev-${idx}`}>
-                            <td className="py-2 px-2.5 font-mono text-slate-700">
-                              <div className="font-bold">{preview.sku}</div>
-                              {preview.ean && (
-                                <div className="text-[10px] text-slate-500">
-                                  EAN {preview.ean}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2 px-2.5">
-                              <div className="font-bold text-[#1E293B]">
-                                {preview.nameFr}
-                              </div>
-                              <div className="text-[10px] text-slate-500">
-                                {preview.category}
-                                {preview.subCategory ? ` / ${preview.subCategory}` : ''}
-                                {preview.isDropship ? ' · Dropship' : ''}
-                              </div>
-                            </td>
-                            <td className="py-2 px-2.5 font-mono">
-                              {preview.priceHtEur.toFixed(2)} € HT + {preview.vatRatePercent}% →{' '}
-                              <strong className="text-[#059669]">
-                                {preview.priceEur.toFixed(2)} € TTC
-                              </strong>
-                            </td>
-                            <td className="py-2 px-2.5 font-mono">
-                              {preview.stockCount} u. · {preview.weightKg} kg
-                              {preview.dimensions ? ` · ${preview.dimensions}` : ''}
-                            </td>
-                            <td className="py-2 px-2.5 text-slate-600">
-                              {preview.specs.length} carac. · {preview.gallery.length} photo(s)
-                            </td>
-                          </tr>
-                        );
-                      })}
+                        })}
                     </tbody>
                   </table>
                 </div>

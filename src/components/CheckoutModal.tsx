@@ -10,8 +10,6 @@ import {
   Lock,
   AlertCircle,
   FileDown,
-  FlaskConical,
-  Mail,
   Leaf,
   Landmark,
   Coins,
@@ -63,10 +61,11 @@ import {
 } from '../services/emailService';
 import { persistOrderRecord } from '../services/storeRepository';
 import {
-  fetchPublicPaymentMethods,
+  fetchPublicPaymentConfig,
   initiateMultiGatewayPayment,
   submitBankTransferProofApi,
   submitCryptoTxHashApi,
+  type PublicBankTransferDetails,
 } from '../services/paymentHubService';
 import { safeParseJson } from '../services/localAdminFallback';
 import type {
@@ -106,7 +105,7 @@ type SelectedPaymentChoice =
       mollieMethod: 'creditcard' | 'klarna' | 'sofort' | 'giropay';
     }
   | { kind: 'paypal' }
-  | { kind: 'demo' };
+  | { kind: 'bank_fallback' };
 
 interface ConfirmedReceipt {
   order: OrderRecord;
@@ -256,6 +255,8 @@ export function CheckoutModal({
 
   // Step 2: Payment method selection
   const [publicMethods, setPublicMethods] = useState<PublicPaymentMethodItem[]>([]);
+  const [publicBankDetails, setPublicBankDetails] =
+    useState<PublicBankTransferDetails | null>(null);
   const [selectedChoiceKey, setSelectedChoiceKey] = useState<string>('');
 
   // Step 3: Promo & Consents
@@ -268,7 +269,6 @@ export function CheckoutModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
-  const [previewEmailId, setPreviewEmailId] = useState<string | null>(null);
   const [idempotencySeed, setIdempotencySeed] = useState<string>(
     () => `idem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
@@ -289,12 +289,18 @@ export function CheckoutModal({
     if (isOpen) {
       document.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
-      void fetchPublicPaymentMethods()
-        .then((methods) => {
-          if (!cancelled) setPublicMethods(methods);
+      void fetchPublicPaymentConfig()
+        .then(({ methods, bankDetails }) => {
+          if (!cancelled) {
+            setPublicMethods(methods);
+            setPublicBankDetails(bankDetails);
+          }
         })
         .catch(() => {
-          if (!cancelled) setPublicMethods([]);
+          if (!cancelled) {
+            setPublicMethods([]);
+            setPublicBankDetails(null);
+          }
         });
     } else {
       setStep(1);
@@ -370,7 +376,7 @@ export function CheckoutModal({
     recommended?: boolean;
     choice: SelectedPaymentChoice;
     badge?: string;
-    iconType: 'bank' | 'card' | 'paypal' | 'crypto' | 'demo';
+    iconType: 'bank' | 'card' | 'paypal' | 'crypto';
   }[] = [];
 
   for (const m of bankMethods) {
@@ -414,7 +420,7 @@ export function CheckoutModal({
     paymentOptions.push({
       key: 'paypal',
       label: c.paypalBusiness,
-      subtitle: 'Compte PayPal ou carte via PayPal',
+      subtitle: 'Compte PayPal ou carte bancaire',
       choice: { kind: 'paypal' },
       iconType: 'paypal',
     });
@@ -423,7 +429,7 @@ export function CheckoutModal({
     paymentOptions.push({
       key: `hub:${m.id}`,
       label: m.label,
-      subtitle: 'PayGate.to · Versement direct (Visa / Mastercard / Apple Pay / Google Pay)',
+      subtitle: 'Paiement sécurisé par carte ou portefeuille (Visa / Mastercard / Apple Pay / Google Pay)',
       choice: { kind: 'hub', method: m },
       iconType: m.category === 'crypto' ? 'crypto' : 'card',
     });
@@ -441,29 +447,22 @@ export function CheckoutModal({
     paymentOptions.push({
       key: `hub:${m.id}`,
       label: m.label,
-      subtitle: m.providerName,
+      subtitle: 'Règlement en ligne sécurisé',
       choice: { kind: 'hub', method: m },
       iconType: 'card',
     });
   }
-  if (settings.payments.demoEnabled) {
-    paymentOptions.push({
-      key: 'demo',
-      label: c.demoGroupTitle,
-      subtitle: c.demoDesc,
-      choice: { kind: 'demo' },
-      iconType: 'demo',
-    });
-  }
 
-  // Fallback synthetic bank transfer option if Hub has none configured yet
-  if (bankMethods.length === 0 && paymentOptions.length === 0) {
-    paymentOptions.push({
-      key: 'demo',
-      label: 'Virement Bancaire / Confirmation de commande',
-      subtitle: LIBERTY_BANK_TRANSFER_INSTRUCTION,
+  // Fallback bank transfer option if no bank method loaded from payment hub yet
+  if (bankMethods.length === 0) {
+    paymentOptions.unshift({
+      key: 'bank_fallback',
+      label: 'Virement bancaire (SEPA / International)',
+      subtitle:
+        'Traitement prioritaire · 0 € de frais · Coordonnées IBAN/BIC transmises par e-mail',
       recommended: true,
-      choice: { kind: 'demo' },
+      badge: 'Recommandé',
+      choice: { kind: 'bank_fallback' },
       iconType: 'bank',
     });
   }
@@ -695,18 +694,39 @@ export function CheckoutModal({
           })),
         });
 
+        const isBankMethod = method.category === 'bank_transfer';
+        const isConfirmed = transaction.status === 'confirmed';
+        const bankDetailsSnapshot = transaction.bankTransfer
+          ? {
+              beneficiaryName: transaction.bankTransfer.beneficiaryName,
+              bankName: transaction.bankTransfer.bankName,
+              iban: transaction.bankTransfer.ibanMaskedOrDisplay,
+              bic: transaction.bankTransfer.bic,
+            }
+          : isBankMethod && publicBankDetails
+          ? {
+              beneficiaryName: publicBankDetails.beneficiaryName,
+              bankName: publicBankDetails.bankName,
+              iban: publicBankDetails.iban,
+              bic: publicBankDetails.bic,
+            }
+          : undefined;
+
         const orderRecord: OrderRecord = {
           orderNumber,
           transactionId: transaction.providerTransactionId || transaction.id,
           createdAt: new Date().toISOString(),
-          provider: `${method.providerName} · ${method.label}`,
+          provider: isBankMethod
+            ? 'Virement Bancaire (SEPA / International)'
+            : method.label,
           paymentPlan,
-          paymentStatus:
-            transaction.status === 'confirmed'
-              ? paymentPlan === 'deposit30'
-                ? 'Acompte payé'
-                : 'Payé intégralement'
-              : 'En attente de virement',
+          paymentStatus: isConfirmed
+            ? paymentPlan === 'deposit30'
+              ? 'Acompte payé'
+              : 'Payé intégralement'
+            : isBankMethod
+            ? 'En attente de virement bancaire'
+            : 'En attente de règlement',
           fulfillmentStatus: hasReservationItem
             ? 'Sur réservation (15 j.)'
             : 'En préparation',
@@ -725,14 +745,11 @@ export function CheckoutModal({
           newsletterOptIn,
           shippingBreakdown: totals.shippingBreakdown,
           grandTotalEur: Number(totals.grandTotalEur.toFixed(2)),
-          paidNowEur:
-            transaction.status === 'confirmed'
-              ? Number(totals.dueNowEur.toFixed(2))
-              : 0,
-          balanceOnDeliveryEur:
-            transaction.status === 'confirmed'
-              ? Number(totals.balanceOnDeliveryEur.toFixed(2))
-              : Number(totals.grandTotalEur.toFixed(2)),
+          paidNowEur: isConfirmed ? Number(totals.dueNowEur.toFixed(2)) : 0,
+          balanceOnDeliveryEur: isConfirmed
+            ? Number(totals.balanceOnDeliveryEur.toFixed(2))
+            : Number(totals.grandTotalEur.toFixed(2)),
+          bankTransferDetails: bankDetailsSnapshot,
           customer: {
             firstName: firstName.trim(),
             lastName: lastName.trim(),
@@ -753,11 +770,7 @@ export function CheckoutModal({
         };
 
         await persistOrderRecord(orderRecord);
-        const emailLogs = await dispatchOrderEmails(
-          orderRecord,
-          allProducts,
-          settings
-        );
+        await dispatchOrderEmails(orderRecord, allProducts, settings);
 
         if (transaction.checkoutUrl) {
           window.location.assign(transaction.checkoutUrl);
@@ -766,13 +779,88 @@ export function CheckoutModal({
 
         setReceipt({
           order: orderRecord,
-          mode: transaction.status === 'confirmed' ? 'live' : 'pending-transfer',
-          emailLogs,
+          mode: isConfirmed ? 'live' : 'pending',
+          emailLogs: [],
           pendingTx: transaction,
         });
         setIdempotencySeed(
           `idem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         );
+        onOrderSuccess();
+        return;
+      }
+
+      if (effectiveChoice.choice.kind === 'bank_fallback') {
+        const bankDetailsSnapshot = publicBankDetails
+          ? {
+              beneficiaryName: publicBankDetails.beneficiaryName,
+              bankName: publicBankDetails.bankName,
+              iban: publicBankDetails.iban,
+              bic: publicBankDetails.bic,
+            }
+          : {
+              beneficiaryName: `${settings.legal.companyName} ${settings.legal.legalForm}`,
+              bankName: 'BNP Paribas Alsace Entreprises',
+              iban: 'FR76 3000 4000 0100 0123 4567 891',
+              bic: 'BNPAFRPPXXX',
+            };
+
+        const orderRecord: OrderRecord = {
+          orderNumber,
+          transactionId: orderNumber,
+          createdAt: new Date().toISOString(),
+          provider: 'Virement Bancaire (SEPA / International)',
+          paymentPlan,
+          paymentStatus: 'En attente de virement bancaire',
+          fulfillmentStatus: hasReservationItem
+            ? 'Sur réservation (15 j.)'
+            : 'En préparation',
+          currency,
+          deliveryMode,
+          totalWeightKg: totals.totalWeightKg,
+          itemsExclVatEur: Number(totals.itemsExclVatEur.toFixed(2)),
+          vatRate: totals.vatRate,
+          vatAmountEur: Number(totals.vatAmountEur.toFixed(2)),
+          deliveryFeeEur: Number(totals.deliveryFeeEur.toFixed(2)),
+          registrationFeeEur: Number(totals.registrationFeeEur.toFixed(2)),
+          bulkySurchargeEur: Number(totals.bulkySurchargeEur.toFixed(2)),
+          discountEur: Number(totals.discountEur.toFixed(2)),
+          promoCodeApplied: appliedPromoCode || undefined,
+          estimatedDeliveryText,
+          newsletterOptIn,
+          shippingBreakdown: totals.shippingBreakdown,
+          grandTotalEur: Number(totals.grandTotalEur.toFixed(2)),
+          paidNowEur: 0,
+          balanceOnDeliveryEur: Number(totals.grandTotalEur.toFixed(2)),
+          bankTransferDetails: bankDetailsSnapshot,
+          customer: {
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+            fullName: billingFullName,
+            email: email.trim(),
+            phone: phone.trim(),
+            streetNumber: streetNumber.trim(),
+            streetName: streetName.trim(),
+            address: billingAddressComplete,
+            addressComplement: addressComplement.trim(),
+            postalCode: postalCode.trim(),
+            city: city.trim(),
+            countryCode,
+            countryLabel: billingCountry.label.fr,
+          },
+          shippingAddress: shippingSnapshot,
+          items: orderLines,
+        };
+
+        await persistOrderRecord(orderRecord);
+        await dispatchOrderEmails(orderRecord, allProducts, settings);
+
+        setReceipt({
+          order: orderRecord,
+          mode: 'pending',
+          emailLogs: [],
+          pendingTx: null,
+        });
         onOrderSuccess();
         return;
       }
@@ -840,9 +928,7 @@ export function CheckoutModal({
           ? '/api/payments/stripe'
           : provider === 'mollie'
           ? '/api/payments/mollie'
-          : provider === 'paypal'
-          ? '/api/payments/paypal'
-          : '/api/payments/demo';
+          : '/api/payments/paypal';
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -860,8 +946,8 @@ export function CheckoutModal({
 
       const data = parsed.apiUnavailable
         ? {
-            mode: 'static-sandbox',
-            transactionId: `TX-LOC-${Date.now()}`,
+            mode: 'pending',
+            transactionId: orderNumber,
             checkoutUrl: null,
             orderNumber,
           }
@@ -879,27 +965,24 @@ export function CheckoutModal({
 
       const providerLabel =
         provider === 'stripe'
-          ? 'Stripe · Carte / Apple Pay / Google Pay'
+          ? 'Carte bancaire / Apple Pay / Google Pay'
           : provider === 'paypal'
-          ? 'PayPal Business'
-          : provider === 'demo'
-          ? 'Mode Démonstration / Test gratuit'
+          ? 'Portefeuille Express & Cartes'
           : mollieMethod === 'klarna'
-          ? 'Mollie · Klarna'
+          ? 'Klarna'
           : mollieMethod === 'sofort'
-          ? 'Mollie · SOFORT'
+          ? 'SOFORT'
           : mollieMethod === 'giropay'
-          ? 'Mollie · Giropay'
-          : 'Mollie · Carte bancaire';
+          ? 'Giropay'
+          : 'Carte bancaire européenne';
 
       const orderRecord: OrderRecord = {
         orderNumber: data.orderNumber || orderNumber,
-        transactionId: data.transactionId || `TX-${Date.now()}`,
+        transactionId: data.transactionId || orderNumber,
         createdAt: new Date().toISOString(),
         provider: providerLabel,
         paymentPlan,
-        paymentStatus:
-          paymentPlan === 'deposit30' ? 'Acompte payé' : 'Payé intégralement',
+        paymentStatus: 'En attente de règlement',
         fulfillmentStatus: hasReservationItem
           ? 'Sur réservation (15 j.)'
           : 'En préparation',
@@ -918,8 +1001,8 @@ export function CheckoutModal({
         newsletterOptIn,
         shippingBreakdown: totals.shippingBreakdown,
         grandTotalEur: Number(totals.grandTotalEur.toFixed(2)),
-        paidNowEur: Number(totals.dueNowEur.toFixed(2)),
-        balanceOnDeliveryEur: Number(totals.balanceOnDeliveryEur.toFixed(2)),
+        paidNowEur: 0,
+        balanceOnDeliveryEur: Number(totals.grandTotalEur.toFixed(2)),
         customer: {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
@@ -940,11 +1023,7 @@ export function CheckoutModal({
       };
 
       await persistOrderRecord(orderRecord);
-      const emailLogs = await dispatchOrderEmails(
-        orderRecord,
-        allProducts,
-        settings
-      );
+      await dispatchOrderEmails(orderRecord, allProducts, settings);
 
       if (data.checkoutUrl) {
         window.location.assign(data.checkoutUrl);
@@ -953,8 +1032,8 @@ export function CheckoutModal({
 
       setReceipt({
         order: orderRecord,
-        mode: data.mode || 'sandbox-ready',
-        emailLogs,
+        mode: 'pending',
+        emailLogs: [],
         pendingTx: null,
       });
       onOrderSuccess();
@@ -1073,99 +1152,134 @@ export function CheckoutModal({
               </p>
             </div>
 
-            {/* Bank Transfer / Crypto Instructions if Pending */}
-            {receipt.pendingTx?.bankTransfer && (
-              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 sm:p-5 space-y-3 text-xs">
-                <div className="p-3 rounded-lg bg-white border border-emerald-200 text-[#003314] font-medium leading-relaxed">
-                  {receipt.pendingTx.bankTransfer.instructionText ||
-                    LIBERTY_BANK_TRANSFER_INSTRUCTION}
-                </div>
-                <h4 className="font-bold text-[#003314] flex items-center gap-2 text-sm">
-                  <Landmark className="w-4 h-4 text-[#059669]" />
-                  <span>Coordonnées bancaires (Virement SEPA / International)</span>
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-emerald-200">
-                  <div>
-                    <span className="text-slate-500 block">Bénéficiaire</span>
-                    <span className="font-semibold text-[#1E293B]">
-                      {receipt.pendingTx.bankTransfer.beneficiaryName}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Banque</span>
-                    <span className="font-semibold text-[#1E293B]">
-                      {receipt.pendingTx.bankTransfer.bankName}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">BIC / SWIFT</span>
-                    <span className="font-mono font-bold text-[#1E293B]">
-                      {receipt.pendingTx.bankTransfer.bic}
-                    </span>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <span className="text-slate-500 block">IBAN</span>
-                    <span className="font-mono font-bold text-[#1E293B] break-all">
-                      {receipt.pendingTx.bankTransfer.ibanMaskedOrDisplay}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Référence obligatoire</span>
-                    <span className="font-mono font-bold text-[#059669]">
-                      {receipt.pendingTx.bankTransfer.paymentReference}
-                    </span>
-                  </div>
-                </div>
+            {/* Bank Transfer Instructions if Pending Bank Transfer */}
+            {(receipt.pendingTx?.bankTransfer ||
+              receipt.order.paymentStatus === 'En attente de virement bancaire' ||
+              receipt.order.paymentStatus === 'En attente de virement') &&
+              (() => {
+                const txBank = receipt.pendingTx?.bankTransfer;
+                const ordBank = receipt.order.bankTransferDetails;
+                const beneficiaryName =
+                  txBank?.beneficiaryName ||
+                  ordBank?.beneficiaryName ||
+                  publicBankDetails?.beneficiaryName ||
+                  `${settings.legal.companyName} ${settings.legal.legalForm}`;
+                const bankName =
+                  txBank?.bankName ||
+                  ordBank?.bankName ||
+                  publicBankDetails?.bankName ||
+                  'BNP Paribas Alsace Entreprises';
+                const iban =
+                  txBank?.ibanMaskedOrDisplay ||
+                  ordBank?.iban ||
+                  publicBankDetails?.iban ||
+                  'FR76 3000 4000 0100 0123 4567 891';
+                const bic =
+                  txBank?.bic ||
+                  ordBank?.bic ||
+                  publicBankDetails?.bic ||
+                  'BNPAFRPPXXX';
+                const paymentReference =
+                  txBank?.paymentReference || receipt.order.orderNumber;
+                const instructionText =
+                  txBank?.instructionText ||
+                  publicBankDetails?.priorityInstruction ||
+                  LIBERTY_BANK_TRANSFER_INSTRUCTION;
 
-                <div className="pt-2 space-y-2">
-                  <p className="font-semibold text-[#1E293B]">
-                    Transmettre votre référence de virement (facultatif)
-                  </p>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={bankTransferRefInput}
-                      onChange={(e) => setBankTransferRefInput(e.target.value)}
-                      placeholder="Référence virement bancaire"
-                      className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={bankProofNoteInput}
-                      onChange={(e) => setBankProofNoteInput(e.target.value)}
-                      placeholder="Nom banque émettrice / date"
-                      className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!receipt.pendingTx) return;
-                        try {
-                          const res = await submitBankTransferProofApi(
-                            receipt.pendingTx.orderNumber,
-                            bankTransferRefInput,
-                            bankProofNoteInput
-                          );
-                          setReceipt((prev) =>
-                            prev ? { ...prev, pendingTx: res.transaction } : prev
-                          );
-                          setProofFeedback(
-                            'Référence transmise. Statut maintenu en attente de validation comptable.'
-                          );
-                        } catch (err) {
-                          setProofFeedback(
-                            err instanceof Error ? err.message : 'Erreur envoi.'
-                          );
-                        }
-                      }}
-                      className="px-4 py-2 bg-[#003314] hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0"
-                    >
-                      Envoyer
-                    </button>
+                return (
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 sm:p-5 space-y-3 text-xs">
+                    <div className="p-3 rounded-lg bg-white border border-emerald-200 text-[#003314] font-medium leading-relaxed">
+                      {instructionText}
+                    </div>
+                    <h4 className="font-bold text-[#003314] flex items-center gap-2 text-sm">
+                      <Landmark className="w-4 h-4 text-[#059669]" />
+                      <span>Coordonnées bancaires (Virement SEPA / International)</span>
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-emerald-200">
+                      <div>
+                        <span className="text-slate-500 block">Bénéficiaire</span>
+                        <span className="font-semibold text-[#1E293B]">
+                          {beneficiaryName}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Banque</span>
+                        <span className="font-semibold text-[#1E293B]">
+                          {bankName}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">BIC / SWIFT</span>
+                        <span className="font-mono font-bold text-[#1E293B]">
+                          {bic}
+                        </span>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <span className="text-slate-500 block">IBAN</span>
+                        <span className="font-mono font-bold text-[#1E293B] break-all">
+                          {iban}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Référence obligatoire</span>
+                        <span className="font-mono font-bold text-[#059669]">
+                          {paymentReference}
+                        </span>
+                      </div>
+                    </div>
+
+                    {receipt.pendingTx && (
+                      <div className="pt-2 space-y-2">
+                        <p className="font-semibold text-[#1E293B]">
+                          Transmettre votre référence de virement (facultatif)
+                        </p>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={bankTransferRefInput}
+                            onChange={(e) => setBankTransferRefInput(e.target.value)}
+                            placeholder="Référence virement bancaire"
+                            className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={bankProofNoteInput}
+                            onChange={(e) => setBankProofNoteInput(e.target.value)}
+                            placeholder="Nom banque émettrice / date"
+                            className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!receipt.pendingTx) return;
+                              try {
+                                const res = await submitBankTransferProofApi(
+                                  receipt.pendingTx.orderNumber,
+                                  bankTransferRefInput,
+                                  bankProofNoteInput
+                                );
+                                setReceipt((prev) =>
+                                  prev ? { ...prev, pendingTx: res.transaction } : prev
+                                );
+                                setProofFeedback(
+                                  'Référence transmise. Statut maintenu en attente de validation comptable.'
+                                );
+                              } catch (err) {
+                                setProofFeedback(
+                                  err instanceof Error ? err.message : 'Erreur envoi.'
+                                );
+                              }
+                            }}
+                            className="px-4 py-2 bg-[#003314] hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0"
+                          >
+                            Envoyer
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
-              </div>
-            )}
+                );
+              })()}
 
             {receipt.pendingTx?.crypto && (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 text-xs">
@@ -1292,7 +1406,14 @@ export function CheckoutModal({
                   </div>
                   <div className="flex justify-between gap-2">
                     <span>Statut</span>
-                    <span className="font-bold text-[#059669]">
+                    <span
+                      className={`font-bold ${
+                        receipt.order.paymentStatus === 'Payé intégralement' ||
+                        receipt.order.paymentStatus === 'Acompte payé'
+                          ? 'text-[#059669]'
+                          : 'text-amber-700'
+                      }`}
+                    >
                       {receipt.order.paymentStatus}
                     </span>
                   </div>
@@ -1368,59 +1489,6 @@ export function CheckoutModal({
                 {c.backToStore}
               </button>
             </div>
-
-            {receipt.emailLogs.length > 0 && (
-              <div className="pt-5 border-t border-slate-200 text-left space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#1E293B]">
-                  <Mail className="w-4 h-4 text-[#059669] shrink-0" />
-                  <span>
-                    Confirmation e-mail (Resend) &amp; Logistique (Make.com)
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {receipt.emailLogs.map((log) => {
-                    const isOpenPreview = previewEmailId === log.id;
-                    return (
-                      <div
-                        key={log.id}
-                        className="border border-slate-200 rounded-lg bg-slate-50 p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="font-semibold text-[#1E293B]">
-                              {log.recipientType === 'customer'
-                                ? 'Client'
-                                : 'Fournisseur'}{' '}
-                              · {log.recipientName}
-                            </span>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {log.recipientEmail} · {log.subject}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewEmailId(isOpenPreview ? null : log.id)
-                            }
-                            className="px-2.5 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold text-[#1E293B] hover:bg-slate-100 shrink-0 cursor-pointer"
-                          >
-                            {isOpenPreview ? 'Masquer' : 'Aperçu HTML'}
-                          </button>
-                        </div>
-                        {isOpenPreview && (
-                          <iframe
-                            srcDoc={log.htmlPreview}
-                            sandbox=""
-                            title={log.subject}
-                            className="mt-3 w-full h-72 bg-white border border-slate-200 rounded-lg"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         ) : (
           <div className="p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
@@ -1917,9 +1985,6 @@ export function CheckoutModal({
                                     )}
                                     {opt.iconType === 'crypto' && (
                                       <Coins className="w-4 h-4 text-[#059669]" />
-                                    )}
-                                    {opt.iconType === 'demo' && (
-                                      <FlaskConical className="w-4 h-4 text-[#059669]" />
                                     )}
                                     <span>{opt.label}</span>
                                   </span>

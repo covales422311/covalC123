@@ -835,11 +835,12 @@ export const PRODUCTS: Product[] = [
     ],
   },
 
-  // ================= 3 ACCESSOIRES =================
+  // ================= ACCESSOIRES ORGANISÉS PAR UNIVERS =================
   {
     id: 'coval-pack-securite-lumos',
     sku: 'CEC-AC-SEC1',
     category: 'accessories',
+    subCategory: 'Sécurité & Sûreté',
     name: {
       fr: 'Pack Sécurité Urbain : Casque LED + Antivol Pliant',
       de: 'Urban-Sicherheitspaket: LED-Helm + Faltschloss',
@@ -975,6 +976,7 @@ export const PRODUCTS: Product[] = [
     id: 'coval-battery-charger-kit',
     sku: 'CEC-AC-BAT48',
     category: 'accessories',
+    subCategory: 'Batteries & Chargeurs',
     name: {
       fr: 'Batterie Amovible 48V + Chargeur Rapide 4A',
       de: 'Wechselakku 48V + 4A Schnellladegerät',
@@ -1103,6 +1105,7 @@ export const PRODUCTS: Product[] = [
     id: 'coval-wallbox-home-37',
     sku: 'CEC-AC-WB37',
     category: 'accessories',
+    subCategory: 'Batteries & Chargeurs',
     name: {
       fr: 'Borne Murale Compacte 3,7 kW Type 2 / Schuko',
       de: 'Kompakte Wallbox 3,7 kW Typ 2 / Schuko',
@@ -1699,11 +1702,12 @@ export const PRODUCTS: Product[] = [
     ],
   },
 
-  // ================= 1 ACCESSOIRE UNIVERSEL =================
+  // ================= ACCESSOIRE UNIVERSEL =================
   {
     id: 'coval-acc-ulock-kit',
     sku: 'CEC-AC-ULOCK',
     category: 'accessories',
+    subCategory: 'Sécurité & Sûreté',
     name: {
       fr: 'Kit Sécurité U-Lock Acier + Support Smartphone Alu + Sacoche Charge',
       de: 'Sicherheitsset U-Bügelschloss + Alu-Handyhalter + Ladetasche',
@@ -1808,5 +1812,533 @@ export const PRODUCTS: Product[] = [
         },
       },
     ],
+  },
+
+  // ================= 6 NOUVEAUX ACCESSOIRES SPÉCIALISÉS =================
+  {
+    id: 'coval-acc-rack-pannier-25l',
+    sku: 'CEC-AC-BAG25',
+    category: 'accessories',
+    subCategory: 'Stockage & Transport',
+    name: {
+      fr: 'Porte-Bagages MIK HD 27 kg + Double Sacoche Étanche 25L',
+      de: 'MIK HD Gepäckträger 27 kg + Wasserdichte Doppeltasche 25L',
+      en: 'MIK HD 27 kg Rear Rack + Waterproof 25L Double Pannier',
+    },
+    subtitle: {
+      fr: 'Tissus TPU étanches IPX6 · Fixation rapide sans outil · Charge 27 kg',
+      de: 'IPX6 TPU-Gewebe · Werkzeuglose Schnellbefestigung · 27 kg Traglast',
+      en: 'IPX6 waterproof TPU · Tool-free quick release · 27 kg load rated',
+    },
+    description: {
+      fr: 'Transportez courses, ordinateur 16 pouces et équipements en toute sécurité par tous les temps. Porte-bagages aluminium renforcé compatible système MIK HD et sacoche double 25L thermosoudée avec sangles réfléchissantes.',
+      de: 'Sicherer Transport von Einkäufen und Laptop bei jedem Wetter: Verstärkter Aluminiumträger (MIK HD) mit wasserdichter 25L-Tasche.',
+      en: 'Carry groceries, a 16-inch laptop, and gear safely in any weather with a reinforced MIK HD alloy rack and heat-welded 25L waterproof pannier set.',
+    },
+    priceEur: 139,
+    weightKg: 2.1,
+    compatibiliteTags: [
+      'Urban Glide S7',
+      'Terra Trek X9',
+      'Fold Cargo C4',
+    ],
+    image: '/src/assets/images/acc_bike_rack_bag_1796710682828.jpg',
+    gallery: [
+      '/src/assets/images/acc_bike_rack_bag_1796710682828.jpg',
+      '/src/assets/images/bike_urban_pro_1795076866358.jpg',
+    ],
+    inStock: true,
+    stockCount: 22,
+    rating: 4.9,
+    reviewCount: 38,
+    homologation: {
+      fr: 'CE · ISO 11243 (27 kg) · Étanchéité IPX6',
+      de: 'CE · ISO 11243 (27 kg) · IPX6 wasserdicht',
+      en: 'CE · ISO 11243 (27 kg) · IPX6 waterproof',
+    },
+    deliveryWindow: {
+      fr: 'Expédition sous 24h · Livraison assurée 48h',
+      de: 'Versand innerhalb 24 Std. · 48 Std.',
+      en: 'Dispatches within 24h · 48h delivery',
+    },
+    warranty: {
+      fr: 'Garantie 2 ans constructeur',
+      de: '2 Jahre Herstellergarantie',
+      en: '2-year warranty',
+    },
+    highlights: {
+      range: { fr: 'Volume 25 L', de: '25 L Volumen', en: '25 L capacity' },
+      maxSpeed: { fr: 'MIK HD 27 kg', de: 'MIK HD 27 kg', en: 'MIK HD 27 kg' },
+      power: { fr: 'Étanche IPX6', de: 'IPX6 Schutz', en: 'IPX6 sealed' },
+      weight: { fr: '2,10 kg', de: '2,10 kg', en: '2.10 kg' },
+      chargingTime: { fr: 'Montage 2 min', de: '2 Min. Montage', en: '2-min mount' },
+    },
+    colorOptions: [
+      {
+        id: 'slate-forest',
+        label: { fr: 'Noir Mat & Forêt', de: 'Mattschwarz & Waldgrün', en: 'Matte Black & Forest' },
+        colorHex: '#1E293B',
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    batteryOptions: [
+      {
+        id: 'pack-mik-25l',
+        label: { fr: 'Porte-bagages + Sacoche 25L', de: 'Träger + 25L Tasche', en: 'Rack + 25L Pannier' },
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    specs: [
+      {
+        label: { fr: 'Charge maximale certifiée', de: 'Maximale Zuladung', en: 'Rated Load' },
+        value: { fr: '27 kg (ISO 11243 · siège enfant MIK HD compatible)', de: '27 kg (ISO 11243 · MIK HD)', en: '27 kg (ISO 11243 · MIK HD)' },
+      },
+      {
+        label: { fr: 'Étanchéité & Matériaux', de: 'Material & Schutz', en: 'Material & Sealing' },
+        value: { fr: 'TPU 600D coutures soudées IPX6 · Aluminium 6061 anodisé', de: 'TPU 600D IPX6 · Aluminium 6061', en: 'Heat-welded 600D TPU IPX6 · 6061 Alloy' },
+      },
+    ],
+    reviews: [],
+  },
+  {
+    id: 'coval-acc-safety-repair-kit',
+    sku: 'CEC-AC-TOOL8',
+    category: 'accessories',
+    subCategory: 'Sécurité & Sûreté',
+    name: {
+      fr: 'Pack Sûreté & Dépannage : Rétroviseur HD + Mini-Pompe + Multi-Outils',
+      de: 'Pannenset: HD-Rückspiegel + Minipumpe + Multitool',
+      en: 'Safety & Roadside Kit: HD Mirror + Alloy Mini-Pump + Multi-Tool',
+    },
+    subtitle: {
+      fr: 'Rétroviseur anti-éblouissement gauche · Pompe manomètre 110 PSI · 12 embouts Cr-V',
+      de: 'Blendfreier Spiegel · 110 PSI Pumpe mit Manometer · 12-fach Multitool',
+      en: 'Anti-glare bar mirror · 110 PSI gauge pump · 12-bit Cr-V tool',
+    },
+    description: {
+      fr: 'Restez autonome sur chaque trajet. Ce pack regroupe un rétroviseur HD grand-angle certifié E-mark pour cintre 22 mm, une mini-pompe aluminium haute pression Presta/Schrader et un multi-outils acier chrome-vanadium.',
+      de: 'Unabhängig auf jeder Fahrt: E-geprüfter Weitwinkelspiegel, Hochdruck-Alupumpe mit Manometer und Chrome-Vanadium-Multitool.',
+      en: 'Stay self-sufficient on every ride with an E-marked wide-angle bar mirror, Presta/Schrader gauge mini-pump, and chrome-vanadium multi-tool.',
+    },
+    priceEur: 64,
+    weightKg: 0.78,
+    compatibiliteTags: [
+      'Urban Glide S7',
+      'Terra Trek X9',
+      'Fold Cargo C4',
+      'Aero S3 Pro',
+      'Trail GT 1000',
+    ],
+    image: '/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg',
+    gallery: [
+      '/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg',
+    ],
+    inStock: true,
+    stockCount: 35,
+    rating: 4.8,
+    reviewCount: 44,
+    homologation: {
+      fr: 'Rétroviseur homologué CE E-mark · Outillage Cr-V',
+      de: 'E-geprüfter Spiegel · Cr-V Werkzeug',
+      en: 'CE E-mark mirror · Cr-V Steel tools',
+    },
+    deliveryWindow: {
+      fr: 'Expédition sous 24h · Livraison 48h',
+      de: 'Versand innerhalb 24 Std.',
+      en: 'Dispatches within 24h · 48h delivery',
+    },
+    warranty: {
+      fr: 'Garantie 2 ans constructeur',
+      de: '2 Jahre Garantie',
+      en: '2-year warranty',
+    },
+    highlights: {
+      range: { fr: 'Pression 110 PSI', de: 'Bis 110 PSI', en: 'Up to 110 PSI' },
+      maxSpeed: { fr: 'Homologué E-mark', de: 'E-Prüfzeichen', en: 'E-mark rated' },
+      power: { fr: '12 fonctions Cr-V', de: '12 Funktionen', en: '12-in-1 Cr-V' },
+      weight: { fr: '0,78 kg', de: '0,78 kg', en: '0.78 kg' },
+      chargingTime: { fr: 'Presta & Schrader', de: 'Presta & Schrader', en: 'Dual valve' },
+    },
+    colorOptions: [
+      {
+        id: 'anodized-graphite',
+        label: { fr: 'Noir & Argent CNC', de: 'Schwarz & Silber CNC', en: 'Black & CNC Silver' },
+        colorHex: '#334155',
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    batteryOptions: [
+      {
+        id: 'kit-3-pieces',
+        label: { fr: 'Coffret complet 3 pièces', de: 'Komplett-Set 3-teilig', en: 'Complete 3-Piece Kit' },
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    specs: [
+      {
+        label: { fr: 'Rétroviseur', de: 'Rückspiegel', en: 'Mirror' },
+        value: { fr: 'Verre bleuté anti-reflets incassable · Rotule 360° aluminium', de: 'Bruchsicheres Blauglas · 360° Alu-Arm', en: 'Shatterproof blue anti-glare glass · 360° arm' },
+      },
+      {
+        label: { fr: 'Pompe & Outillage', de: 'Pumpe & Werkzeug', en: 'Pump & Tools' },
+        value: { fr: 'Corps alu usiné 7,5 bar + manomètre · Clés Allen 2–8 mm, Torx T25', de: 'Alupumpe 7,5 bar + Inbus 2–8 mm, T25', en: 'Alloy pump 7.5 bar + Hex 2–8 mm, T25' },
+      },
+    ],
+    reviews: [],
+  },
+  {
+    id: 'coval-acc-ebike-upgrade-pro',
+    sku: 'CEC-AC-UPG48',
+    category: 'accessories',
+    subCategory: 'Vélo électrique amélioré',
+    name: {
+      fr: 'Kit Upgrade Confort & Performance VAE : Tige Suspendue + Selle Gel + Pédales CNC',
+      de: 'E-Bike Komfort- & Performance-Upgrade: Federsattelstütze + Gelsattel + CNC-Pedale',
+      en: 'E-Bike Pro Upgrade Kit: Suspension Seatpost + Gel Saddle + CNC Pedals',
+    },
+    subtitle: {
+      fr: 'Parallélogramme débattement 50 mm · Selle à mémoire de forme · Pédales grip Cr-Mo',
+      de: '50 mm Parallelogramm-Federung · Memory-Foam Sattel · CNC Cr-Mo Pedale',
+      en: '50 mm parallelogram damping · Memory foam saddle · Cr-Mo CNC pedals',
+    },
+    description: {
+      fr: 'Transformez votre confort et votre rendement au pédalage : tige de selle parallélogramme filtrant chocs et pavés, selle anatomique haute densité sans pression périnéale et paire de pédales plateforme en aluminium CNC avec picots antidérapants.',
+      de: 'Spürbar mehr Komfort und Kraftübertragung: Parallelogramm-Federsattelstütze, ergonomischer Gelsattel und rutschfeste CNC-Plattformpedale.',
+      en: 'Upgrade ride plushness and pedaling efficiency with a parallelogram suspension seatpost, pressure-relief gel saddle, and sealed-bearing CNC alloy platform pedals.',
+    },
+    priceEur: 179,
+    weightKg: 1.65,
+    compatibiliteTags: [
+      'Urban Glide S7',
+      'Terra Trek X9',
+      'Fold Cargo C4',
+    ],
+    image: '/src/assets/images/acc_ebike_upgrade_kit_1796710684474.jpg',
+    gallery: [
+      '/src/assets/images/acc_ebike_upgrade_kit_1796710684474.jpg',
+      '/src/assets/images/bike_trekking_allroad_1795076865960.jpg',
+    ],
+    inStock: true,
+    stockCount: 15,
+    rating: 4.9,
+    reviewCount: 29,
+    homologation: {
+      fr: 'ISO 4210-9 · Résistance VAE / VTT électrique jusqu’à 130 kg',
+      de: 'ISO 4210-9 · Bis 130 kg Fahrergewicht',
+      en: 'ISO 4210-9 · E-Bike rated up to 130 kg',
+    },
+    deliveryWindow: {
+      fr: 'Expédition sous 24h · Livraison offerte dès 150 €',
+      de: 'Versand innerhalb 24 Std. · Gratisversand ab 150 €',
+      en: 'Dispatches within 24h · Free shipping over €150',
+    },
+    warranty: {
+      fr: 'Garantie 2 ans constructeur',
+      de: '2 Jahre Garantie',
+      en: '2-year warranty',
+    },
+    highlights: {
+      range: { fr: 'Débattement 50 mm', de: '50 mm Federweg', en: '50 mm travel' },
+      maxSpeed: { fr: 'Diamètre 27,2 / 31,6 mm', de: '27,2 / 31,6 mm', en: '27.2 / 31.6 mm' },
+      power: { fr: 'Roulements étanches CNC', de: 'Industrielager CNC', en: 'Sealed CNC bearings' },
+      weight: { fr: '1,65 kg (kit)', de: '1,65 kg (Set)', en: '1.65 kg (kit)' },
+      chargingTime: { fr: 'Installation 10 min', de: '10 Min. Einbau', en: '10-min install' },
+    },
+    colorOptions: [
+      {
+        id: 'obsidian-pro',
+        label: { fr: 'Noir Anodisé & Titane', de: 'Schwarz & Titan', en: 'Anodized Black & Titanium' },
+        colorHex: '#18181B',
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    batteryOptions: [
+      {
+        id: 'diam-31-6',
+        label: { fr: 'Diamètre 31,6 mm + adaptateur 27,2 mm inclus', de: '31,6 mm inkl. 27,2 mm Hülse', en: '31.6 mm + 27.2 mm shim included' },
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    specs: [
+      {
+        label: { fr: 'Suspension tige de selle', de: 'Federung', en: 'Seatpost Travel' },
+        value: { fr: 'Parallélogramme 4 pivots · Réglage précharge 55–130 kg', de: '4-Gelenk Parallelogramm · 55–130 kg einstellbar', en: '4-bar parallelogram · 55–130 kg preload adjust' },
+      },
+      {
+        label: { fr: 'Selle & Pédales', de: 'Sattel & Pedale', en: 'Saddle & Pedals' },
+        value: { fr: 'Gel haute densité + canal central · Pédales plateforme 9/16" Cr-Mo', de: 'Ergonomischer Gelsattel · 9/16" Cr-Mo CNC Pedale', en: 'Vented gel saddle · 9/16" Cr-Mo CNC pedals' },
+      },
+    ],
+    reviews: [],
+  },
+  {
+    id: 'coval-acc-lighting-stvz0-1200',
+    sku: 'CEC-AC-LUX12',
+    category: 'accessories',
+    subCategory: 'Éclairage & Visibilité',
+    name: {
+      fr: 'Kit Éclairage Full LED StVZO 1200 lm + Feu Stop Radar USB-C',
+      de: 'StVZO LED-Lichtset 1200 lm + Radar-Bremslicht USB-C',
+      en: 'StVZO 1200 lm Full-LED Light Set + Brake Sensor Rear Light',
+    },
+    subtitle: {
+      fr: 'Faisceau anti-éblouissement 140 m · Capteur de freinage arrière · Boîtier alu IPX6',
+      de: '140 m blendfreier Lichtkegel · Integrierter Bremssensor · IPX6 Alu-Gehäuse',
+      en: '140 m anti-glare cutoff beam · Auto brake-sensing tail light · IPX6 alloy',
+    },
+    description: {
+      fr: 'Voyez et soyez vu jusqu’à 1,2 km. Phare avant CNC de 1 200 lumens à coupure nette conforme StVZO (n’éblouit pas les véhicules en face) couplé à un feu arrière intelligent qui s’intensifie instantanément à chaque décélération.',
+      de: 'Sehen und gesehen werden bis 1,2 km: Blendfreier 1.200-Lumen StVZO-Frontscheinwerfer und intelligentes Brems-Rücklicht mit USB-C.',
+      en: 'Dual StVZO-cut front beam (1,200 lumens, 140 m throw) paired with an accelerometer rear brake light housed in waterproof IPX6 CNC aluminum.',
+    },
+    priceEur: 89,
+    weightKg: 0.34,
+    compatibiliteTags: [
+      'Urban Glide S7',
+      'Terra Trek X9',
+      'Fold Cargo C4',
+      'Aero S3 Pro',
+      'Trail GT 1000',
+      'KiddyMove 6-en-1',
+      'FlexRide 4-en-1 / 5-en-1',
+    ],
+    image: '/src/assets/images/acc_bike_lights_set_1796710684938.jpg',
+    gallery: [
+      '/src/assets/images/acc_bike_lights_set_1796710684938.jpg',
+    ],
+    inStock: true,
+    stockCount: 29,
+    rating: 4.9,
+    reviewCount: 61,
+    homologation: {
+      fr: 'StVZO / CE R10 · Étanchéité IPX6',
+      de: 'StVZO zugelassen · IPX6',
+      en: 'StVZO / CE R10 · IPX6 Rated',
+    },
+    deliveryWindow: {
+      fr: 'Expédition sous 24h · Livraison 48h',
+      de: 'Versand innerhalb 24 Std.',
+      en: 'Dispatches within 24h · 48h delivery',
+    },
+    warranty: {
+      fr: 'Garantie 2 ans constructeur',
+      de: '2 Jahre Garantie',
+      en: '2-year warranty',
+    },
+    highlights: {
+      range: { fr: 'Autonomie 36h éco', de: 'Bis 36 Std. Eco', en: 'Up to 36h Eco' },
+      maxSpeed: { fr: 'Portée 140 mètres', de: '140 m Leuchtweite', en: '140 m beam throw' },
+      power: { fr: '1 200 lm · Capteur stop', de: '1.200 lm · Bremslicht', en: '1,200 lm · Brake LED' },
+      weight: { fr: '0,34 kg (paire)', de: '0,34 kg (Set)', en: '0.34 kg (pair)' },
+      chargingTime: { fr: '2h30 (USB-C)', de: '2,5 Std. (USB-C)', en: '2.5h (USB-C)' },
+    },
+    colorOptions: [
+      {
+        id: 'matte-alu',
+        label: { fr: 'Aluminium Noir Mat', de: 'Alu Mattschwarz', en: 'Matte Black Alloy' },
+        colorHex: '#18181B',
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    batteryOptions: [
+      {
+        id: 'usb-c-4000mah',
+        label: { fr: 'Pack Avant 4 000 mAh + Arrière 900 mAh', de: 'Front 4.000 mAh + Rück 900 mAh', en: 'Front 4,000 mAh + Rear 900 mAh' },
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    specs: [
+      {
+        label: { fr: 'Puissance & Faisceau', de: 'Leuchtkraft', en: 'Output & Beam' },
+        value: { fr: '1 200 lm CREE LED · Coupure optique StVZO anti-éblouissement', de: '1.200 lm CREE · Blendfreie StVZO Optik', en: '1,200 lm CREE LED · StVZO anti-glare cutoff' },
+      },
+      {
+        label: { fr: 'Batterie & Recharge', de: 'Akku & Laden', en: 'Battery & Charging' },
+        value: { fr: '4 000 mAh (6h pleine puissance / 36h éco) · USB-C charge rapide', de: '4.000 mAh · USB-C Schnellladung', en: '4,000 mAh · USB-C fast charge' },
+      },
+    ],
+    reviews: [],
+  },
+  {
+    id: 'coval-acc-gps-cockpit-pro',
+    sku: 'CEC-AC-GPS5',
+    category: 'accessories',
+    subCategory: 'Compteurs, GPS & Électronique',
+    name: {
+      fr: 'Compteur GPS Couleur ANT+/BLE + Support Smartphone Aluminium CNC',
+      de: 'ANT+/BLE Farb-GPS-Computer + CNC Alu-Handyhalter',
+      en: 'ANT+/BLE Color GPS Bike Computer + CNC Alloy Phone Mount',
+    },
+    subtitle: {
+      fr: 'Navigation virage par virage · Synchronisation batterie VAE · Fixation quart-de-tour',
+      de: 'Abbiegehinweise · E-Bike Akku-Telemetrie · Quarter-Turn CNC-Halterung',
+      en: 'Turn-by-turn navigation · E-bike telemetry · Quarter-turn CNC clamp',
+    },
+    description: {
+      fr: 'Pilotez chaque kilomètre avec précision. Compteur GPS multi-constellations (GPS + Galileo + GLONASS) à écran couleur anti-reflets 2,6" avec alertes autonomie VAE, accompagné d’un support smartphone alu usiné anti-vibrations pour cintres 22–35 mm.',
+      de: 'Präzise Navigation auf jeder Tour: Multi-GNSS Farb-Bikecomputer mit 2,6"-Display und E-Bike-Reichweitenanzeige plus gefederter Alu-Handyhalterung.',
+      en: 'Multi-GNSS 2.6" anti-glare color GPS cycling computer with live e-bike range & battery telemetry, paired with a vibration-damped CNC bar mount.',
+    },
+    priceEur: 119,
+    weightKg: 0.28,
+    compatibiliteTags: [
+      'Urban Glide S7',
+      'Terra Trek X9',
+      'Fold Cargo C4',
+      'Aero S3 Pro',
+      'Trail GT 1000',
+    ],
+    image: '/src/assets/images/acc_phone_gps_mount_1796710684031.jpg',
+    gallery: [
+      '/src/assets/images/acc_phone_gps_mount_1796710684031.jpg',
+    ],
+    inStock: true,
+    stockCount: 27,
+    rating: 4.9,
+    reviewCount: 34,
+    homologation: {
+      fr: 'CE RED · Étanchéité IPX7 immersion · ANT+ / BLE 5.2',
+      de: 'CE RED · IPX7 wasserdicht · ANT+ / BLE 5.2',
+      en: 'CE RED · IPX7 waterproof · ANT+ / BLE 5.2',
+    },
+    deliveryWindow: {
+      fr: 'Expédition sous 24h · Livraison 48h',
+      de: 'Versand innerhalb 24 Std.',
+      en: 'Dispatches within 24h · 48h delivery',
+    },
+    warranty: {
+      fr: 'Garantie 2 ans constructeur',
+      de: '2 Jahre Garantie',
+      en: '2-year warranty',
+    },
+    highlights: {
+      range: { fr: 'Autonomie 32h GPS', de: '32 Std. GPS-Laufzeit', en: '32h GPS runtime' },
+      maxSpeed: { fr: 'GPS / Galileo / GLONASS', de: 'Multi-GNSS', en: 'Multi-GNSS' },
+      power: { fr: 'ANT+ / Bluetooth 5.2', de: 'ANT+ / BLE 5.2', en: 'ANT+ / BLE 5.2' },
+      weight: { fr: '0,28 kg (pack)', de: '0,28 kg (Set)', en: '0.28 kg (set)' },
+      chargingTime: { fr: '2h00 (USB-C)', de: '2 Std. (USB-C)', en: '2h (USB-C)' },
+    },
+    colorOptions: [
+      {
+        id: 'stealth-cnc',
+        label: { fr: 'Noir CNC Anodisé', de: 'CNC Schwarz Eloxiert', en: 'Anodized Black CNC' },
+        colorHex: '#18181B',
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    batteryOptions: [
+      {
+        id: 'bundle-gps-alu',
+        label: { fr: 'Compteur GPS + Support Alu déporté', de: 'GPS-Computer + Alu-Halter', en: 'GPS Computer + Out-Front Alloy Mount' },
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    specs: [
+      {
+        label: { fr: 'Écran & Autonomie', de: 'Display & Akku', en: 'Display & Battery' },
+        value: { fr: 'LCD transflectif couleur 2,6" haute lisibilité · 32h USB-C', de: '2,6" transflexives Farbdisplay · 32 Std. Laufzeit', en: '2.6" transflective color screen · 32h USB-C' },
+      },
+      {
+        label: { fr: 'Connectivité', de: 'Konnektivität', en: 'Connectivity' },
+        value: { fr: 'ANT+ LEV (VAE), Bluetooth 5.2 (Strava/Komoot GPX sync), altimètre barométrique', de: 'ANT+ LEV, BLE 5.2, Barometer', en: 'ANT+ LEV, BLE 5.2, Barometric altimeter' },
+      },
+    ],
+    reviews: [],
+  },
+  {
+    id: 'coval-acc-sport-sensors-kit',
+    sku: 'CEC-AC-SPT3',
+    category: 'accessories',
+    subCategory: 'Sport, Performance & Capteurs',
+    name: {
+      fr: 'Pack Sport & Capteurs : Montre GPS Endurance + Cardio + Capteur Cadence',
+      de: 'Sport- & Sensoren-Set: GPS-Sportuhr + Herzfrequenzgurt + Trittfrequenzsensor',
+      en: 'Sport & Telemetry Bundle: GPS Watch + Heart Rate Strap + Cadence Sensor',
+    },
+    subtitle: {
+      fr: 'Suivi cadence, puissance & zones cardio · Double protocole ANT+ / BLE · IP68',
+      de: 'Trittfrequenz-, Leistungs- & Puls-Analyse · Dual ANT+ / BLE · IP68',
+      en: 'Cadence, wattage & HR zone tracking · Dual ANT+ / BLE · IP68',
+    },
+    description: {
+      fr: 'Optimisez vos entraînements et votre cadence sur vélo électrique ou musculaire. Inclut une montre GPS multi-sports 14 jours d’autonomie, une ceinture cardio optique/ECG et un capteur combiné vitesse/cadence sans aimant.',
+      de: 'Perfekte Leistungssteuerung beim Training und Pendeln: GPS-Sportuhr (14 Tage Akku), präziser Brustgurt und magnetloser Trittfrequenzsensor.',
+      en: 'Track pedaling efficiency, cardiac zones, and range effort with a 14-day GPS sport watch, ECG chest strap, and magnet-free cadence/speed pod.',
+    },
+    priceEur: 199,
+    weightKg: 0.22,
+    compatibiliteTags: [
+      'Urban Glide S7',
+      'Terra Trek X9',
+      'Fold Cargo C4',
+    ],
+    image: '/src/assets/images/acc_sport_sensors_watch_1796710684655.jpg',
+    gallery: [
+      '/src/assets/images/acc_sport_sensors_watch_1796710684655.jpg',
+    ],
+    inStock: true,
+    stockCount: 18,
+    rating: 4.9,
+    reviewCount: 23,
+    homologation: {
+      fr: 'CE / RoHS · Étanche 5 ATM (IP68)',
+      de: 'CE / RoHS · Wasserdicht 5 ATM',
+      en: 'CE / RoHS · 5 ATM Waterproof (IP68)',
+    },
+    deliveryWindow: {
+      fr: 'Expédition sous 24h · Livraison offerte dès 150 €',
+      de: 'Versand innerhalb 24 Std. · Gratisversand ab 150 €',
+      en: 'Dispatches within 24h · Free shipping over €150',
+    },
+    warranty: {
+      fr: 'Garantie 2 ans constructeur',
+      de: '2 Jahre Garantie',
+      en: '2-year warranty',
+    },
+    highlights: {
+      range: { fr: 'Autonomie 14 jours', de: '14 Tage Akkulaufzeit', en: '14-day battery' },
+      maxSpeed: { fr: 'GPS + Cardio + Cadence', de: 'GPS + Puls + Kadenz', en: 'GPS + HR + Cadence' },
+      power: { fr: 'Zones VO2 & Puissance', de: 'VO2 & Leistungszonen', en: 'VO2 & Power zones' },
+      weight: { fr: '0,22 kg (pack)', de: '0,22 kg (Set)', en: '0.22 kg (bundle)' },
+      chargingTime: { fr: '1h30 magnétique', de: '1,5 Std. Magnetlader', en: '1.5h magnetic' },
+    },
+    colorOptions: [
+      {
+        id: 'forest-slate',
+        label: { fr: 'Ardoise & Vert Forêt', de: 'Schiefer & Waldgrün', en: 'Slate & Forest' },
+        colorHex: '#003314',
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    batteryOptions: [
+      {
+        id: 'full-telemetry-kit',
+        label: { fr: 'Montre GPS + Ceinture Cardio + Capteur Cadence', de: 'Uhr + Brustgurt + Kadenzsensor', en: 'GPS Watch + HR Strap + Cadence Pod' },
+        priceDeltaEur: 0,
+        inStock: true,
+      },
+    ],
+    specs: [
+      {
+        label: { fr: 'Capteurs inclus', de: 'Enthaltene Sensoren', en: 'Included Sensors' },
+        value: { fr: 'Cardiofréquencemètre ±1 bpm · Capteur cadence & vitesse sans aimant', de: 'Herzfrequenz ±1 bpm · Magnetloser Kadenz- & Speedsensor', en: '±1 bpm HR strap · Magnetless cadence & speed pod' },
+      },
+      {
+        label: { fr: 'Compatibilité applications', de: 'App-Kompatibilität', en: 'App Compatibility' },
+        value: { fr: 'ANT+ & Bluetooth 5.3 · Export Strava, Komoot, Garmin & Apple Santé', de: 'ANT+ & BLE 5.3 · Strava, Komoot, Apple Health', en: 'ANT+ & BLE 5.3 · Strava, Komoot & Apple Health sync' },
+      },
+    ],
+    reviews: [],
   },
 ];

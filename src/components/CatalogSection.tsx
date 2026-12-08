@@ -535,7 +535,12 @@ export function CatalogSection({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => onSelectCategory(tab.id)}
+                    onClick={() => {
+                      onSelectCategory(tab.id);
+                      if (tab.id !== selectedCategory) {
+                        onSubCategoryChange?.('all');
+                      }
+                    }}
                     className={`px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-white text-[#1E293B] shadow-sm font-semibold'
@@ -569,6 +574,54 @@ export function CatalogSection({
             </div>
           </div>
         </div>
+
+        {/* Grouped Sub-Category Filter Strip for Accessories (7 Universes) */}
+        {selectedCategory === 'accessories' &&
+          onSubCategoryChange &&
+          dynamicSubCategories.length > 0 && (
+            <div className="mb-6 bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSubCategoryChange('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  subCategoryFilter === 'all'
+                    ? 'bg-[#1E293B] text-white border-[#1E293B]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Tous les accessoires
+              </button>
+              {dynamicSubCategories.map((seg) => {
+                const active =
+                  subCategoryFilter.toLowerCase() === seg.id.toLowerCase();
+                return (
+                  <button
+                    key={`acc-chip-${seg.id}`}
+                    type="button"
+                    onClick={() =>
+                      onSubCategoryChange(active ? 'all' : seg.id)
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                      active
+                        ? 'bg-[#059669] text-white border-[#059669]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/60'
+                    }`}
+                  >
+                    <span>{seg.label}</span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {seg.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
         {/* Virtual Garage Compatibility Filter Bar */}
         {onSelectGarageModel && (garageModels.length > 0 || selectedGarageModel) && (

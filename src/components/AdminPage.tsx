@@ -107,6 +107,7 @@ import { CampaignsManagerPanel } from './admin/CampaignsManagerPanel';
 import { EmailTemplatesPanel } from './admin/EmailTemplatesPanel';
 import { HomeLayoutManagerPanel } from './admin/HomeLayoutManagerPanel';
 import { CatalogCleanupPanel } from './admin/CatalogCleanupPanel';
+import { VideoFlowStudioPanel } from './admin/VideoFlowStudioPanel';
 import { MediaUploadProgress } from './admin/MediaUploadProgress';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import {
@@ -140,6 +141,7 @@ type AdminTab =
   | 'catalog_import'
   | 'cleanup'
   | 'campaigns'
+  | 'video_flow'
   | 'ai_sourcing';
 type CatalogOrdersSubTab = 'catalog' | 'suppliers' | 'orders';
 
@@ -199,6 +201,30 @@ const IMAGE_PRESETS: { label: string; url: string }[] = [
   {
     label: 'Kit Antivol & Clignotants Universel',
     url: '/src/assets/images/acc_universal_lock_kit_1795950023459.jpg',
+  },
+  {
+    label: 'Porte-Bagages & Sacoche 25L',
+    url: '/src/assets/images/acc_bike_rack_bag_1796710682828.jpg',
+  },
+  {
+    label: 'Compteur GPS & Support Alu',
+    url: '/src/assets/images/acc_phone_gps_mount_1796710684031.jpg',
+  },
+  {
+    label: 'Kit Éclairage StVZO 1200 lm',
+    url: '/src/assets/images/acc_bike_lights_set_1796710684938.jpg',
+  },
+  {
+    label: 'Pack Rétroviseur, Pompe & Outils',
+    url: '/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg',
+  },
+  {
+    label: 'Kit Upgrade VAE (Tige, Selle, Pédales)',
+    url: '/src/assets/images/acc_ebike_upgrade_kit_1796710684474.jpg',
+  },
+  {
+    label: 'Pack Sport Montre GPS & Capteurs',
+    url: '/src/assets/images/acc_sport_sensors_watch_1796710684655.jpg',
   },
 ];
 
@@ -658,6 +684,7 @@ export function AdminPage({
       catalog_import: p.editCatalog || p.manageXpAkontche,
       cleanup: p.editCatalog,
       campaigns: p.manageBranding || p.manageSettings || p.editCatalog,
+      video_flow: p.manageBranding || p.manageSettings || p.editCatalog,
       ai_sourcing: p.manageXpAkontche,
     };
     if (!tabAllowed[activeTab]) {
@@ -2238,6 +2265,20 @@ export function AdminPage({
                 >
                   <Eraser className="w-4 h-4 shrink-0" />
                   <span>Nettoyage</span>
+                </button>
+              )}
+              {(can('manageBranding') || can('manageSettings') || can('editCatalog')) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('video_flow')}
+                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'video_flow'
+                      ? 'bg-[#059669] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Film className="w-4 h-4 shrink-0" />
+                  <span>Studio Vidéo</span>
                 </button>
               )}
               {can('manageXpAkontche') && (
@@ -5565,9 +5606,17 @@ export function AdminPage({
                                       order.paymentStatus ===
                                       'Payé intégralement'
                                         ? 'bg-emerald-50 border-emerald-200 text-[#059669]'
+                                        : order.paymentStatus === 'Acompte payé'
+                                        ? 'bg-sky-50 border-sky-200 text-sky-700'
                                         : 'bg-amber-50 border-amber-200 text-amber-800'
                                     }`}
                                   >
+                                    <option value="En attente de virement bancaire">
+                                      En attente de virement bancaire
+                                    </option>
+                                    <option value="En attente de règlement">
+                                      En attente de règlement
+                                    </option>
                                     <option value="En attente de virement">
                                       En attente de virement
                                     </option>
@@ -5799,6 +5848,33 @@ export function AdminPage({
                 onError={notifyError}
               />
             )}
+
+            {/* TAB 6E: STUDIO VIDÉO & SCRIPTS PUBLICITAIRES */}
+            {activeTab === 'video_flow' &&
+              token &&
+              (can('manageBranding') ||
+                can('manageSettings') ||
+                can('editCatalog')) && (
+                <VideoFlowStudioPanel
+                  token={token}
+                  products={products}
+                  companyName={settingsDraft.legal.companyName}
+                  settings={settingsDraft}
+                  onProductVideoAttached={(updatedProducts) => {
+                    setProducts(updatedProducts);
+                    onProductsUpdated(updatedProducts);
+                    saveLocalProductsSnapshot(updatedProducts);
+                  }}
+                  onHeroVideoAttached={(updatedSettings) => {
+                    const merged = mergeSettings(updatedSettings);
+                    setSettingsDraft(merged);
+                    onSettingsUpdated(merged);
+                    saveLocalSettingsSnapshot(merged);
+                  }}
+                  onNotify={notifySaved}
+                  onError={notifyError}
+                />
+              )}
 
             {/* TAB 7: MODULE IA DE SOURCING & VEILLE INTERNATIONALE */}
             {activeTab === 'ai_sourcing' && token && can('manageXpAkontche') && (

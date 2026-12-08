@@ -15,6 +15,7 @@ import {
   getAdminOverview,
   getGatewayDecryptedSecrets,
   getPublicActiveMethods,
+  getPublicBankDetails,
   initiatePayment,
   listMaskedGateways,
   markAllNotificationsRead,
@@ -31,6 +32,7 @@ import {
   verifyOrderReturnStatus,
 } from './paymentStore.ts';
 import type { GatewayEnvironment, GatewayProviderId } from './types.ts';
+import { pushOrderToSupabase } from '../supabaseSync.ts';
 
 interface MountPaymentRoutesContext {
   app: Express;
@@ -98,7 +100,8 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
   // 1. Public Active Methods (strictly filtered by active, valid gateway configs, ZERO secrets)
   app.get('/api/payments/public-methods', async (_req: Request, res: Response) => {
     const methods = await getPublicActiveMethods();
-    res.json({ methods });
+    const bankDetails = getPublicBankDetails();
+    res.json({ methods, bankDetails });
   });
 
   // 2. Unified Idempotent Payment Initiation
@@ -342,10 +345,19 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
 
     const event = (req.body || {}) as {
       type?: string;
-      data?: { object?: { id?: string; amount_total?: number } };
+      data?: {
+        object?: {
+          id?: string;
+          amount_total?: number;
+          metadata?: { orderNumber?: string };
+        };
+      };
     };
     const sessionId = event.data?.object?.id || '';
-    const tx = sessionId ? findTransactionByIdOrOrder(sessionId) : undefined;
+    const metaOrderNumber = event.data?.object?.metadata?.orderNumber || '';
+    const tx =
+      (sessionId ? findTransactionByIdOrOrder(sessionId) : undefined) ||
+      (metaOrderNumber ? findTransactionByIdOrOrder(metaOrderNumber) : undefined);
 
     if (event.type === 'checkout.session.completed' && tx) {
       await confirmTransactionServerSide({
@@ -359,12 +371,35 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
         liveOrders: getLiveOrders(),
         onOrderPersisted: persistStoreState,
       });
+    } else if (
+      event.type === 'checkout.session.completed' &&
+      !tx &&
+      metaOrderNumber
+    ) {
+      const legacyOrder = getLiveOrders().find(
+        (o) => o.orderNumber === metaOrderNumber
+      );
+      if (legacyOrder) {
+        legacyOrder.paymentStatus =
+          legacyOrder.paymentPlan === 'deposit30'
+            ? 'Acompte payé'
+            : 'Payé intégralement';
+        const paidAmt = event.data?.object?.amount_total
+          ? Number((event.data.object.amount_total / 100).toFixed(2))
+          : legacyOrder.grandTotalEur;
+        legacyOrder.paidNowEur = paidAmt;
+        legacyOrder.balanceOnDeliveryEur = Number(
+          Math.max(0, legacyOrder.grandTotalEur - paidAmt).toFixed(2)
+        );
+        await persistStoreState();
+        await pushOrderToSupabase(legacyOrder);
+      }
     }
 
     await recordWebhookAudit({
       providerId: 'stripe',
       transactionId: tx?.id,
-      orderNumber: tx?.orderNumber,
+      orderNumber: tx?.orderNumber || metaOrderNumber || undefined,
       signatureValid: Boolean(webhookSecret),
       httpStatus: 200,
       summary: `Événement Stripe reçu : ${event.type || 'unknown'}`,

@@ -287,10 +287,15 @@ export async function generateFrenchInvoicePdfDoc(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
+  const showTxRef =
+    Boolean(order.transactionId) &&
+    !/^(TX-LOC|LOC-|DEMO)/i.test(order.transactionId) &&
+    (order.paymentStatus === 'Payé intégralement' ||
+      order.paymentStatus === 'Acompte payé');
   doc.text(
     `${isGermanOrder ? 'Versandart' : 'Mode de livraison'} : ${deliveryLabel}   |   ${
-      isGermanOrder ? 'Zahlungsart' : 'Passerelle'
-    } : ${order.provider} (${order.transactionId})`,
+      isGermanOrder ? 'Zahlungsart' : 'Mode de règlement'
+    } : ${order.provider}${showTxRef ? ` (${order.transactionId})` : ''}`,
     left,
     y
   );
@@ -425,48 +430,150 @@ export async function generateFrenchInvoicePdfDoc(
   );
   doc.text(eur(order.grandTotalEur), totalsXVal, y, { align: 'right' });
 
+  const isPendingTransfer =
+    order.paymentStatus === 'En attente de virement bancaire' ||
+    order.paymentStatus === 'En attente de virement';
+  const isPendingSettlement =
+    isPendingTransfer || order.paymentStatus === 'En attente de règlement';
+  const isConfirmedPaid =
+    !isPendingSettlement &&
+    (order.paymentStatus === 'Payé intégralement' ||
+      order.paymentStatus === 'Acompte payé');
+
+  const paidAmountDisplay = isConfirmedPaid ? order.paidNowEur : 0;
+  const remainingAmountDisplay = isConfirmedPaid
+    ? order.balanceOnDeliveryEur
+    : order.grandTotalEur;
+
   y += 9;
+  const showSecondRow = isPendingSettlement || remainingAmountDisplay > 0;
   doc.setFillColor(248, 250, 252);
-  doc.rect(left, y, 178, order.balanceOnDeliveryEur > 0 ? 22 : 14, 'F');
+  doc.rect(left, y, 178, showSecondRow ? 22 : 14, 'F');
   doc.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2]);
-  doc.rect(left, y, 178, order.balanceOnDeliveryEur > 0 ? 22 : 14, 'S');
+  doc.rect(left, y, 178, showSecondRow ? 22 : 14, 'S');
 
   const depositPct = Math.round(
-    (order.paidNowEur / Math.max(order.grandTotalEur, 1)) * 100
+    (paidAmountDisplay / Math.max(order.grandTotalEur, 1)) * 100
   );
   const balancePct = Math.max(0, 100 - depositPct);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.setTextColor(5, 150, 105);
-  doc.text(
-    order.paymentPlan === 'deposit30'
-      ? isGermanOrder
-        ? `Anzahlung erhalten (${depositPct} %)`
-        : `Montant réglé ce jour (Acompte ${depositPct} %)`
-      : isGermanOrder
-      ? 'Vollständig bezahlt (100 %)'
-      : 'Montant réglé ce jour (Paiement intégral 100 %)',
-    left + 4,
-    y + 6
-  );
-  doc.text(eur(order.paidNowEur), totalsXVal, y + 6, { align: 'right' });
-
-  if (order.balanceOnDeliveryEur > 0) {
-    doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+  if (isConfirmedPaid) {
+    doc.setTextColor(5, 150, 105);
+    doc.text(
+      order.paymentPlan === 'deposit30'
+        ? isGermanOrder
+          ? `Anzahlung erhalten (${depositPct} %)`
+          : `Montant réglé ce jour (Acompte ${depositPct} %)`
+        : isGermanOrder
+        ? 'Vollständig bezahlt (100 %)'
+        : 'Montant réglé ce jour (Paiement intégral 100 %)',
+      left + 4,
+      y + 6
+    );
+  } else {
+    doc.setTextColor(180, 83, 9);
     doc.text(
       isGermanOrder
+        ? 'Bereits geleisteter Betrag (Zahlung ausstehend)'
+        : `Montant réglé ce jour (${order.paymentStatus})`,
+      left + 4,
+      y + 6
+    );
+  }
+  doc.text(eur(paidAmountDisplay), totalsXVal, y + 6, { align: 'right' });
+
+  if (showSecondRow) {
+    doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.text(
+      isPendingSettlement
+        ? isGermanOrder
+          ? 'Offener Gesamtbetrag (Zahlung vor Versand erforderlich)'
+          : 'Montant restant à régler'
+        : isGermanOrder
         ? `Restbetrag bei Lieferung (${balancePct} %)`
         : `Solde restant dû à la livraison (${balancePct} %)`,
       left + 4,
       y + 15
     );
-    doc.text(eur(order.balanceOnDeliveryEur), totalsXVal, y + 15, {
+    doc.text(eur(remainingAmountDisplay), totalsXVal, y + 15, {
       align: 'right',
     });
   }
 
-  y += order.balanceOnDeliveryEur > 0 ? 30 : 22;
+  y += showSecondRow ? 28 : 20;
+
+  if (isPendingTransfer) {
+    if (y > 235) {
+      doc.addPage();
+      doc.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2]);
+      doc.setLineWidth(0.8);
+      doc.rect(8, 8, 194, 281, 'S');
+      doc.setLineWidth(0.2);
+      y = 20;
+    }
+    const bank = order.bankTransferDetails || {
+      beneficiaryName: `${legal.companyName} ${legal.legalForm}`,
+      bankName: 'BNP Paribas Alsace Entreprises',
+      iban: 'FR76 3000 4000 0100 0123 4567 891',
+      bic: 'BNPAFRPPXXX',
+    };
+    doc.setFillColor(236, 253, 245);
+    doc.rect(left, y, 178, 32, 'F');
+    doc.setDrawColor(5, 150, 105);
+    doc.rect(left, y, 178, 32, 'S');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(0, 51, 20);
+    doc.text(
+      isGermanOrder
+        ? 'ZAHLUNGSANWEISUNG — SEPA-ÜBERWEISUNG'
+        : 'INSTRUCTIONS DE RÈGLEMENT — VIREMENT BANCAIRE SEPA',
+      left + 4,
+      y + 6
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(30, 41, 59);
+    doc.text(
+      `${isGermanOrder ? 'Empfänger' : 'Bénéficiaire'} : ${bank.beneficiaryName}   |   ${
+        isGermanOrder ? 'Bank' : 'Banque'
+      } : ${bank.bankName}`,
+      left + 4,
+      y + 12.5
+    );
+    doc.setFont('helvetica', 'bold');
+    doc.text(`IBAN : ${bank.iban}   |   BIC : ${bank.bic}`, left + 4, y + 18.5);
+    doc.setTextColor(5, 150, 105);
+    doc.text(
+      `${
+        isGermanOrder ? 'Pflicht-Verwendungszweck' : 'Référence obligatoire du virement'
+      } : ${order.orderNumber}`,
+      left + 4,
+      y + 24.5
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      isGermanOrder
+        ? 'Der Versand erfolgt nach Zahlungseingang auf unserem Geschäftskonto.'
+        : 'Votre commande sera expédiée dès réception du virement sur notre compte bancaire.',
+      left + 4,
+      y + 29.5
+    );
+    y += 38;
+  }
+
+  if (y > 266) {
+    doc.addPage();
+    doc.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2]);
+    doc.setLineWidth(0.8);
+    doc.rect(8, 8, 194, 281, 'S');
+    doc.setLineWidth(0.2);
+    y = 20;
+  }
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
@@ -716,7 +823,11 @@ export async function downloadProductSpecSheetPdf(
     {
       k: isDe ? 'Verfügbarkeit / Versand' : 'Logistique & Expédition',
       v: `${product.deliveryWindow[language]}${
-        product.isDropship ? ' · Stock déporté / Dropshipping agréé' : ''
+        product.isDropship
+          ? isDe
+            ? ' · Direktversand ab Werk'
+            : ' · Expédition directe Europe'
+          : ''
       }`,
     },
   ];

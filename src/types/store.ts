@@ -151,6 +151,8 @@ export interface CartItem {
 export type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rating-desc';
 
 export type OrderPaymentStatus =
+  | 'En attente de virement bancaire'
+  | 'En attente de règlement'
   | 'En attente de virement'
   | 'Acompte payé'
   | 'Payé intégralement';
@@ -243,6 +245,12 @@ export interface OrderRecord {
     countryLabel: string;
   };
   shippingAddress?: OrderAddressSnapshot;
+  bankTransferDetails?: {
+    beneficiaryName: string;
+    bankName: string;
+    iban: string;
+    bic: string;
+  };
   items: OrderLineItem[];
 }
 

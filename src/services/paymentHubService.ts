@@ -60,17 +60,39 @@ async function apiRequest<T>(
   }
 }
 
-export async function fetchPublicPaymentMethods(): Promise<PublicPaymentMethodItem[]> {
+export interface PublicBankTransferDetails {
+  beneficiaryName: string;
+  bankName: string;
+  iban: string;
+  bic: string;
+  priorityInstruction?: string;
+}
+
+export async function fetchPublicPaymentConfig(): Promise<{
+  methods: PublicPaymentMethodItem[];
+  bankDetails: PublicBankTransferDetails | null;
+}> {
   try {
     const res = await fetch('/api/payments/public-methods');
-    const parsed = await safeParseJson<{ methods?: PublicPaymentMethodItem[] }>(res);
+    const parsed = await safeParseJson<{
+      methods?: PublicPaymentMethodItem[];
+      bankDetails?: PublicBankTransferDetails | null;
+    }>(res);
     if (parsed.ok && Array.isArray(parsed.data?.methods) && parsed.data.methods.length > 0) {
-      return parsed.data.methods;
+      return {
+        methods: parsed.data.methods,
+        bankDetails: parsed.data.bankDetails || null,
+      };
     }
-    return getLocalPublicPaymentMethods();
+    return { methods: getLocalPublicPaymentMethods(), bankDetails: null };
   } catch {
-    return getLocalPublicPaymentMethods();
+    return { methods: getLocalPublicPaymentMethods(), bankDetails: null };
   }
+}
+
+export async function fetchPublicPaymentMethods(): Promise<PublicPaymentMethodItem[]> {
+  const cfg = await fetchPublicPaymentConfig();
+  return cfg.methods;
 }
 
 export async function initiateMultiGatewayPayment(payload: {
@@ -117,7 +139,7 @@ export async function verifyOrderPaymentStatus(orderNumber: string): Promise<{
       found: true,
       verifiedPaid: false,
       status: 'pending',
-      message: 'Paiement en attente de validation conseiller (Mode Local).',
+      message: 'Paiement en attente de validation par notre service client.',
     })
   );
 }

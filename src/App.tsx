@@ -525,11 +525,12 @@ export default function App() {
       }
       if (subCategoryFilter !== 'all') {
         const corpus = `${product.subCategory || ''} ${product.name.fr} ${product.subtitle.fr} ${product.homologation.fr}`.toLowerCase();
-        if (subCategoryFilter === 'vsp') {
+        const subLower = subCategoryFilter.toLowerCase();
+        if (subLower === 'vsp') {
           if (product.category !== 'quadricycles' && !corpus.includes('l6e') && !corpus.includes('vsp')) {
             return false;
           }
-        } else if (!corpus.includes(subCategoryFilter)) {
+        } else if (!corpus.includes(subLower)) {
           return false;
         }
       }
@@ -675,6 +676,7 @@ export default function App() {
   const handleSelectCategory = (
     cat: ProductCategory | 'all' | 'bestsellers'
   ) => {
+    setSubCategoryFilter('all');
     if (cat === 'bestsellers') {
       setSelectedCategory('all');
       setSearchScope('all');

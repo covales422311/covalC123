@@ -245,14 +245,445 @@ export function autoDetectCsvMapping(headers: string[]): CsvColumnMapping {
 export function parseFrenchDecimal(raw: unknown): number | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
   if (typeof raw !== 'string') return null;
-  const cleaned = raw
-    .replace(/[\s\u00A0\u202F€$£%]/g, '')
+  // Extract the first numeric-like block (handles "À partir de 1 299,00 € TTC", "€1,299.00", "1.299,00 €")
+  const trimmed = raw
+    .replace(/[\u00A0\u202F]/g, ' ')
     .replace(/kg/gi, '')
-    .replace(/,/g, '.')
     .trim();
-  if (!cleaned) return null;
-  const n = Number(cleaned);
+  if (!trimmed) return null;
+  const numMatch = trimmed.match(/[-+]?\d[\d\s.,]*/);
+  if (!numMatch) return null;
+  let token = numMatch[0].replace(/\s+/g, '');
+  if (!token) return null;
+
+  const hasComma = token.includes(',');
+  const hasDot = token.includes('.');
+  if (hasComma && hasDot) {
+    // Whichever appears last is the decimal separator
+    if (token.lastIndexOf(',') > token.lastIndexOf('.')) {
+      token = token.replace(/\./g, '').replace(',', '.');
+    } else {
+      token = token.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    // Single comma with <=2 trailing digits or multiple commas: "1299,00" vs "1,299"
+    const parts = token.split(',');
+    if (parts.length === 2 && parts[1].length <= 2) {
+      token = `${parts[0]}.${parts[1]}`;
+    } else if (parts.length === 2 && parts[1].length === 3 && Number(parts[0]) >= 1) {
+      // Could be 1,299 (US thousands) or 1,250 kg; in FR CSV 1,250 kg -> 1.25 unless clearly >= 1000 price?
+      // Standard FR decimal comma: keep comma as decimal separator when no dots
+      token = token.replace(',', '.');
+    } else {
+      token = token.replace(/,/g, '');
+    }
+  } else if (hasDot) {
+    const parts = token.split('.');
+    if (parts.length > 2) {
+      const last = parts.pop() || '';
+      token = `${parts.join('')}.${last}`;
+    }
+  }
+
+  const n = Number(token);
   return Number.isFinite(n) ? n : null;
+}
+
+export const WEB_SCRAPER_DEFAULT_CATEGORIES = [
+  'Vélo électrique',
+  'Trottinette électrique',
+  'Voiture sans permis',
+  'KiddyMove 6-en-1',
+  'Accessoires',
+] as const;
+
+export function upgradeImageUrlToHd(rawUrl: string): {
+  url: string;
+  upgraded: boolean;
+} {
+  const cleaned = sanitizeImportedImageUrl(rawUrl);
+  if (!cleaned) return { url: '', upgraded: false };
+
+  let upgraded = false;
+  let nextUrl = cleaned.replace(
+    /([?&](?:width|w)=)(\d+)/gi,
+    (_full, prefix: string, digits: string) => {
+      const val = Number(digits);
+      if (Number.isFinite(val) && val > 0 && val < 800) {
+        upgraded = true;
+        return `${prefix}1200`;
+      }
+      return `${prefix}${digits}`;
+    }
+  );
+
+  // Also upgrade Shopify-style _160x. or _400x400. size suffixes if present
+  nextUrl = nextUrl.replace(
+    /_(\d{2,3})x(\d{0,3})(\.(?:jpe?g|png|webp|avif))/gi,
+    (_full, w: string, _h: string, ext: string) => {
+      if (Number(w) < 800) {
+        upgraded = true;
+        return `_1200x${ext}`;
+      }
+      return _full;
+    }
+  );
+
+  return { url: nextUrl, upgraded };
+}
+
+function buildSpecsJsonFromTechBlock(rawText: string): string {
+  const text = rawText.trim();
+  if (!text) return '';
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (parsed && typeof parsed === 'object') {
+      return JSON.stringify(parsed);
+    }
+  } catch {
+    // Parse raw text block
+  }
+
+  const specsObj: Record<string, string> = {};
+  const lines = text
+    .split(/\r?\n|[•|;]+/)
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 3);
+
+  for (const line of lines) {
+    const colonIdx = line.indexOf(':');
+    const dashMatch = line.match(/^([^–—-]+?)\s+[–—-]\s+(.+)$/);
+    if (colonIdx > 1 && colonIdx < 50) {
+      const k = line.slice(0, colonIdx).replace(/^[-*•\s]+/, '').trim();
+      const v = line.slice(colonIdx + 1).trim();
+      if (k && v && v.length <= 160) {
+        specsObj[k] = v;
+      }
+    } else if (dashMatch) {
+      const k = dashMatch[1].replace(/^[-*•\s]+/, '').trim();
+      const v = dashMatch[2].trim();
+      if (k && v && k.length <= 45 && v.length <= 160) {
+        specsObj[k] = v;
+      }
+    }
+  }
+
+  if (Object.keys(specsObj).length > 0) {
+    return JSON.stringify(specsObj);
+  }
+  return '';
+}
+
+export interface WebScraperCleanStats {
+  productsCleaned: number;
+  hdPhotosConverted: number;
+  totalPhotos: number;
+  skusGenerated: number;
+  detectedColumns: {
+    nameCol?: string;
+    priceCol?: string;
+    specsCol?: string;
+    descCol?: string;
+    skuCol?: string;
+    categoryCol?: string;
+    imageCols: string[];
+  };
+}
+
+export function cleanWebScraperRawCsv(
+  rawContent: string,
+  defaultCategory: string = 'Vélo électrique'
+): {
+  cleanedCsv: string;
+  stats: WebScraperCleanStats;
+} {
+  const table = parseCsvTable(rawContent);
+  if (table.headers.length === 0 || table.rows.length === 0) {
+    return {
+      cleanedCsv: rawContent,
+      stats: {
+        productsCleaned: 0,
+        hdPhotosConverted: 0,
+        totalPhotos: 0,
+        skusGenerated: 0,
+        detectedColumns: { imageCols: [] },
+      },
+    };
+  }
+
+  const headers = table.headers;
+  const rows = table.rows;
+  const ignoreHeaderRe =
+    /^(web-scraper-order|web-scraper-start-url|pagination|.*-href)$/i;
+
+  const isUrlLike = (v: string) => /^https?:\/\//i.test(v.trim());
+  const isImageUrl = (v: string) =>
+    /https?:\/\/[^\s"'<>]+/i.test(v) &&
+    (/\.(jpe?g|png|webp|avif|gif)(\?|$)/i.test(v) ||
+      /[?&](?:width|w|format)=/i.test(v) ||
+      /\/(?:cdn\/shop|images|media|img|uploads)\//i.test(v));
+
+  const findHeaderByPatterns = (patterns: RegExp[]): string => {
+    for (const pat of patterns) {
+      const hit = headers.find((h) => !ignoreHeaderRe.test(h) && pat.test(normalizeHeaderToken(h)));
+      if (hit) return hit;
+    }
+    return '';
+  };
+
+  // Detect image columns (either header hints or cell URL inspection)
+  const imageColsSet = new Set<string>();
+  for (const h of headers) {
+    if (ignoreHeaderRe.test(h)) continue;
+    const norm = normalizeHeaderToken(h);
+    if (/(image|img|photo|gallery|thumbnail|visuel|pic)/i.test(norm)) {
+      const hasAnyUrl = rows.some((r) => /https?:\/\//i.test(r[h] || ''));
+      if (hasAnyUrl) imageColsSet.add(h);
+    } else {
+      const sampleImgCount = rows
+        .slice(0, 12)
+        .filter((r) => isImageUrl(r[h] || '')).length;
+      if (sampleImgCount > 0) imageColsSet.add(h);
+    }
+  }
+  const imageCols = Array.from(imageColsSet);
+
+  let skuCol = findHeaderByPatterns([/^sku$/, /^ref/, /^reference$/, /^code/, /^ean$/]);
+  let categoryCol = findHeaderByPatterns([/categorie/, /category/, /univers/, /segment/, /type/]);
+  let priceCol = findHeaderByPatterns([
+    /prix ttc/,
+    /price_ttc/,
+    /prix/,
+    /price/,
+    /tarif/,
+    /montant/,
+    /cost/,
+  ]);
+  if (!priceCol) {
+    // Score columns by € / currency / decimal price patterns
+    priceCol =
+      headers.find(
+        (h) =>
+          !ignoreHeaderRe.test(h) &&
+          !imageColsSet.has(h) &&
+          rows.some((r) => /(?:\d[\d\s.,]*\s*(?:€|eur)|(?:€|eur)\s*\d)/i.test(r[h] || ''))
+      ) || '';
+  }
+
+  let specsCol = findHeaderByPatterns([
+    /caracteristiques/,
+    /specs/,
+    /technique/,
+    /fiche/,
+    /attributs/,
+    /details/,
+  ]);
+  let descCol = findHeaderByPatterns([/description/, /resume/, /texte/, /about/, /detail/]);
+
+  let nameCol = findHeaderByPatterns([
+    /^nom$/,
+    /^name$/,
+    /titre/,
+    /title/,
+    /produit/,
+    /product/,
+    /^h1$/,
+    /designation/,
+  ]);
+  if (!nameCol) {
+    // Pick the first non-ignored column with concise non-URL text
+    nameCol =
+      headers.find((h) => {
+        if (
+          ignoreHeaderRe.test(h) ||
+          imageColsSet.has(h) ||
+          h === priceCol ||
+          h === specsCol ||
+          h === skuCol
+        ) {
+          return false;
+        }
+        const vals = rows.map((r) => (r[h] || '').trim()).filter(Boolean);
+        if (vals.length === 0) return false;
+        const avgLen = vals.reduce((s, v) => s + v.length, 0) / vals.length;
+        return !isUrlLike(vals[0]) && avgLen >= 4 && avgLen <= 140;
+      }) || '';
+  }
+
+  if (!specsCol && descCol) {
+    // If description contains multi-line "Key: Value" specs, also feed specsCol
+    const looksStructured = rows.some((r) => /[:\n]/.test(r[descCol] || ''));
+    if (looksStructured) specsCol = descCol;
+  }
+  if (!specsCol) {
+    // Heuristic: pick column with longest multi-line technical text
+    const candidate = headers.find((h) => {
+      if (
+        ignoreHeaderRe.test(h) ||
+        imageColsSet.has(h) ||
+        h === nameCol ||
+        h === priceCol ||
+        h === skuCol
+      ) {
+        return false;
+      }
+      const vals = rows.map((r) => (r[h] || '').trim()).filter(Boolean);
+      return vals.some((v) => v.includes('\n') || (v.includes(':') && v.length > 30));
+    });
+    if (candidate) specsCol = candidate;
+  }
+
+  const outHeaders = [
+    'SKU',
+    'EAN',
+    'Nom',
+    'Catégorie',
+    'Prix HT',
+    'TVA (%)',
+    'Prix TTC',
+    'Stock',
+    'Poids',
+    'Dimensions',
+    'Description',
+    'JSON Caractéristiques',
+    'URLs Images',
+  ];
+
+  const weightCol = findHeaderByPatterns([/poids/, /weight/, /masse/]);
+  const stockCol = findHeaderByPatterns([/stock/, /qty/, /quantite/, /dispo/]);
+  const dimCol = findHeaderByPatterns([/dimension/, /taille/, /format/]);
+  const eanCol = findHeaderByPatterns([/^ean/, /gtin/, /barcode/]);
+  const vatCol = findHeaderByPatterns([/^tva/, /^vat/, /mwst/]);
+
+  let productsCleaned = 0;
+  let hdPhotosConverted = 0;
+  let totalPhotos = 0;
+  let skusGenerated = 0;
+
+  const cleanedRows: string[][] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const rawRow = rows[i];
+    const nameVal = (nameCol ? rawRow[nameCol] : '').replace(/\s+/g, ' ').trim();
+    if (!nameVal) continue;
+
+    productsCleaned += 1;
+
+    // 1. SKU (auto IMP-001, IMP-002 if missing or empty)
+    const rawSku = skuCol ? (rawRow[skuCol] || '').trim() : '';
+    let finalSku = rawSku;
+    if (!finalSku) {
+      skusGenerated += 1;
+      finalSku = `IMP-${String(productsCleaned).padStart(3, '0')}`;
+    }
+
+    const eanVal = eanCol ? (rawRow[eanCol] || '').trim() : '';
+
+    // 2. Category (use defaultCategory if column absent or empty)
+    const rawCat = categoryCol ? (rawRow[categoryCol] || '').trim() : '';
+    const finalCat = rawCat || defaultCategory || 'Vélo électrique';
+
+    // 3. Price cleaning ("1 299,00 €" -> 1299.00) & VAT/HT derivation
+    const parsedVat = vatCol ? parseFrenchDecimal(rawRow[vatCol]) : null;
+    const vatPct =
+      parsedVat !== null && parsedVat >= 0 && parsedVat <= 50 ? parsedVat : 20;
+
+    const rawPriceVal = priceCol ? rawRow[priceCol] : '';
+    const cleanedPriceTtc = parseFrenchDecimal(rawPriceVal);
+    const priceTtc =
+      cleanedPriceTtc !== null && cleanedPriceTtc > 0
+        ? Number(cleanedPriceTtc.toFixed(2))
+        : 490;
+    const priceHt = Number((priceTtc / (1 + vatPct / 100)).toFixed(2));
+
+    // 4. Stock, weight, dimensions
+    const parsedStock = stockCol ? parseFrenchDecimal(rawRow[stockCol]) : null;
+    const stockVal =
+      parsedStock !== null && parsedStock >= 0 ? Math.round(parsedStock) : 5;
+
+    const parsedWeight = weightCol ? parseFrenchDecimal(rawRow[weightCol]) : null;
+    const weightVal =
+      parsedWeight !== null && parsedWeight > 0
+        ? Number(parsedWeight.toFixed(2))
+        : 20;
+
+    const dimVal = dimCol ? (rawRow[dimCol] || '').trim() : '';
+
+    // 5. Description & Technical Specs JSON
+    const rawSpecsText = specsCol ? (rawRow[specsCol] || '').trim() : '';
+    const rawDescText = descCol ? (rawRow[descCol] || '').trim() : '';
+    const finalDesc =
+      (rawDescText || rawSpecsText || `${nameVal} — Modèle sélectionné & contrôlé CE.`)
+        .replace(/\r?\n+/g, ' · ')
+        .slice(0, 1200);
+    const specsJson = buildSpecsJsonFromTechBlock(rawSpecsText || rawDescText);
+
+    // 6. Multi-line / Multi-column HD Images extraction & ?width=1200 conversion
+    const seenUrls = new Set<string>();
+    const hdUrls: string[] = [];
+    const colsToCheck = imageCols.length > 0 ? imageCols : headers;
+    for (const col of colsToCheck) {
+      const cellVal = rawRow[col] || '';
+      if (!cellVal || !/https?:\/\//i.test(cellVal)) continue;
+      // Split stacked multi-line URLs, pipes, JSON-ish quotes, commas, spaces before http
+      const fragments = cellVal
+        .split(/[\r\n|]+|\s+(?=https?:\/\/)/)
+        .flatMap((part) => part.split(/(?<=\S),(?=https?:\/\/)/))
+        .map((s) => s.replace(/^["'\[\s]+|["'\]\s]+$/g, '').trim())
+        .filter((s) => /^https?:\/\//i.test(s));
+
+      for (const frag of fragments) {
+        const { url: hdUrl, upgraded } = upgradeImageUrlToHd(frag);
+        if (hdUrl && !seenUrls.has(hdUrl)) {
+          seenUrls.add(hdUrl);
+          hdUrls.push(hdUrl);
+          totalPhotos += 1;
+          if (upgraded) hdPhotosConverted += 1;
+        }
+      }
+    }
+
+    cleanedRows.push([
+      finalSku,
+      eanVal,
+      nameVal,
+      finalCat,
+      priceHt.toFixed(2),
+      String(vatPct),
+      priceTtc.toFixed(2),
+      String(stockVal),
+      String(weightVal),
+      dimVal,
+      finalDesc,
+      specsJson,
+      hdUrls.join('|'),
+    ]);
+  }
+
+  const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const cleanedCsv = [
+    outHeaders.map(esc).join(';'),
+    ...cleanedRows.map((r) => r.map(esc).join(';')),
+  ].join('\n');
+
+  return {
+    cleanedCsv,
+    stats: {
+      productsCleaned,
+      hdPhotosConverted,
+      totalPhotos,
+      skusGenerated,
+      detectedColumns: {
+        nameCol: nameCol || undefined,
+        priceCol: priceCol || undefined,
+        specsCol: specsCol || undefined,
+        descCol: descCol || undefined,
+        skuCol: skuCol || undefined,
+        categoryCol: categoryCol || undefined,
+        imageCols,
+      },
+    },
+  };
 }
 
 export function sanitizeImportedImageUrl(raw: string): string | null {
@@ -379,7 +810,12 @@ export function resolveCategoryAndSegment(rawCat: string): {
   if (norm.includes('trottinette') || norm.includes('scooter')) {
     return { category: 'scooters', subCategory: 'trottinettes', isDropship: false };
   }
-  if (norm.includes('evolutif') || norm.includes('4-en-1') || norm.includes('6-en-1')) {
+  if (
+    norm.includes('evolutif') ||
+    norm.includes('kiddymove') ||
+    norm.includes('4-en-1') ||
+    norm.includes('6-en-1')
+  ) {
     return { category: 'evolutive', subCategory: 'evolutifs', isDropship: false };
   }
   if (

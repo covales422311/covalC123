@@ -422,7 +422,7 @@ export function ProductDetailModal({
                   )}
                   {product.isDropship && (
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
-                      Expédition Usine / Stock Déporté
+                      Expédition directe Europe
                     </span>
                   )}
                 </div>

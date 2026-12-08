@@ -126,6 +126,7 @@ export const stripeAdapter: PaymentGatewayAdapter = {
       'line_items[0][price_data][product_data][name]',
       `Commande ${input.orderNumber}`
     );
+    params.append('metadata[orderNumber]', input.orderNumber);
 
     try {
       const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {

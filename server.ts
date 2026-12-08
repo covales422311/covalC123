@@ -24,6 +24,7 @@ import type {
 } from './src/types/store.ts';
 import {
   addExternalPaymentNotification,
+  getPublicBankDetails,
   initPaymentStore,
 } from './server/payments/paymentStore.ts';
 import { mountPaymentHubRoutes } from './server/payments/routes.ts';
@@ -113,6 +114,14 @@ import {
   upsertCampaign,
 } from './server/campaignsAndEmails.ts';
 import { detectSeasonalPeriodPreset } from './src/utils/seasonalCampaigns.ts';
+import {
+  deleteVideoFlowProject,
+  generateAdScriptWithGemini,
+  listVideoFlowProjects,
+  loadVideoFlowProjects,
+  recordVideoProjectAttachment,
+  upsertVideoFlowProject,
+} from './server/videoFlowService.ts';
 
 const __filename =
   typeof import.meta !== 'undefined' && import.meta.url
@@ -563,13 +572,19 @@ async function loadPersistedState(): Promise<void> {
         if (!existing) {
           parsed.products.push(structuredClone(seed));
           catalogUpgraded = true;
-        } else if (
-          (!existing.compatibiliteTags || existing.compatibiliteTags.length === 0) &&
-          seed.compatibiliteTags &&
-          seed.compatibiliteTags.length > 0
-        ) {
-          existing.compatibiliteTags = [...seed.compatibiliteTags];
-          catalogUpgraded = true;
+        } else {
+          if (
+            (!existing.compatibiliteTags || existing.compatibiliteTags.length === 0) &&
+            seed.compatibiliteTags &&
+            seed.compatibiliteTags.length > 0
+          ) {
+            existing.compatibiliteTags = [...seed.compatibiliteTags];
+            catalogUpgraded = true;
+          }
+          if (!existing.subCategory && seed.subCategory) {
+            existing.subCategory = seed.subCategory;
+            catalogUpgraded = true;
+          }
         }
       }
       liveProducts = parsed.products;
@@ -809,6 +824,7 @@ export async function createApp(): Promise<express.Express> {
   try {
     await loadStockAlerts();
     await loadSourcingCache();
+    await loadVideoFlowProjects();
     if (ensureReserveStockDefaults(liveProducts)) {
       await persistStoreState().catch(() => undefined);
     }
@@ -1104,17 +1120,20 @@ export async function createApp(): Promise<express.Express> {
         const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
         const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
         const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
+        const bankDetails = getPublicBankDetails();
 
         const result = await dispatchOrderConfirmationEmail(
           storedOrder,
           liveSettings,
           liveProducts,
-          appBaseUrl
+          appBaseUrl,
+          bankDetails
         );
         const logs = result.log ? [result.log] : [];
 
         const isBankTransfer =
           storedOrder.provider.toLowerCase().includes('virement') ||
+          storedOrder.paymentStatus === 'En attente de virement bancaire' ||
           storedOrder.paymentStatus === 'En attente de virement';
         if (isBankTransfer) {
           try {
@@ -1122,7 +1141,8 @@ export async function createApp(): Promise<express.Express> {
               storedOrder,
               liveSettings,
               liveProducts,
-              appBaseUrl
+              appBaseUrl,
+              bankDetails
             );
             if (bankResult.log) logs.push(bankResult.log);
           } catch {
@@ -1135,14 +1155,14 @@ export async function createApp(): Promise<express.Express> {
       }
 
       res.status(400).json({
-        error: "Type d'e-mail non supporté (attendu: contact ou order_confirmation).",
+        error: "Type de message non pris en charge.",
       });
     } catch (err) {
       res.status(400).json({
         error:
           err instanceof Error
             ? err.message
-            : "Impossible d'envoyer l'e-mail via Resend.",
+            : "Impossible d'envoyer votre message pour le moment.",
       });
     }
   });
@@ -1347,6 +1367,20 @@ export async function createApp(): Promise<express.Express> {
 
     const exists = liveOrders.find((o) => o.orderNumber === order.orderNumber);
     if (!exists) {
+      const bankDetails = getPublicBankDetails();
+      const isBankTransfer =
+        order.provider.toLowerCase().includes('virement') ||
+        order.paymentStatus === 'En attente de virement bancaire' ||
+        order.paymentStatus === 'En attente de virement';
+      if (isBankTransfer && !order.bankTransferDetails) {
+        order.bankTransferDetails = {
+          beneficiaryName: bankDetails.beneficiaryName,
+          bankName: bankDetails.bankName,
+          iban: bankDetails.iban,
+          bic: bankDetails.bic,
+        };
+      }
+
       liveOrders.unshift(order);
       await applyOrderInventoryReplenishment({
         orderNumber: order.orderNumber,
@@ -1357,25 +1391,62 @@ export async function createApp(): Promise<express.Express> {
       });
       await persistStoreState();
       await pushOrderToSupabase(order);
-      void triggerMakeOrderWebhook(order, liveProducts);
-      void scheduleOrderCommunicationsT1(order, liveSettings);
 
-      if (order.newsletterOptIn && isValidEmail(order.customer?.email)) {
-        const sub = await createOrRefreshNewsletterSubscriber(
-          order.customer.email,
-          'checkout'
-        );
-        const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-        const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
-        const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
-        const confirmUrl = `${appBaseUrl}/api/newsletter/confirm?token=${encodeURIComponent(sub.token)}`;
-        void dispatchNewsletterOptInEmail(
-          sub.email,
-          confirmUrl,
-          liveSettings,
-          appBaseUrl
-        );
-      }
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+      const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+      const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
+
+      void (async () => {
+        try {
+          await triggerMakeOrderWebhook(order, liveProducts);
+        } catch {
+          // Non-blocking
+        }
+        try {
+          if (isValidEmail(order.customer?.email)) {
+            await dispatchOrderConfirmationEmail(
+              order,
+              liveSettings,
+              liveProducts,
+              appBaseUrl,
+              bankDetails
+            );
+            if (isBankTransfer) {
+              await dispatchBankTransferEmail(
+                order,
+                liveSettings,
+                liveProducts,
+                appBaseUrl,
+                bankDetails
+              );
+            }
+          }
+        } catch {
+          // Non-blocking
+        }
+        try {
+          await scheduleOrderCommunicationsT1(order, liveSettings);
+        } catch {
+          // Non-blocking
+        }
+        if (order.newsletterOptIn && isValidEmail(order.customer?.email)) {
+          try {
+            const sub = await createOrRefreshNewsletterSubscriber(
+              order.customer.email,
+              'checkout'
+            );
+            const confirmUrl = `${appBaseUrl}/api/newsletter/confirm?token=${encodeURIComponent(sub.token)}`;
+            await dispatchNewsletterOptInEmail(
+              sub.email,
+              confirmUrl,
+              liveSettings,
+              appBaseUrl
+            );
+          } catch {
+            // Non-blocking
+          }
+        }
+      })();
     }
 
     res.status(201).json({ order });
@@ -3206,6 +3277,153 @@ export async function createApp(): Promise<express.Express> {
     }
   );
 
+  // Studio Vidéo & Scripts Publicitaires Routes
+  app.get(
+    '/api/admin/video-flow/projects',
+    requireAdmin,
+    (_req: Request, res: Response) => {
+      res.json({ projects: listVideoFlowProjects() });
+    }
+  );
+
+  app.post(
+    '/api/admin/video-flow/enhance-prompt',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const { productId, aspectRatio, durationLabel, tone, customGoal } =
+        (req.body || {}) as {
+          productId?: string;
+          aspectRatio?: '16:9' | '9:16';
+          durationLabel?: string;
+          tone?: string;
+          customGoal?: string;
+        };
+      try {
+        const targetProduct = productId
+          ? liveProducts.find((p) => p.id === productId) || null
+          : null;
+        const result = await generateAdScriptWithGemini({
+          companyName: liveSettings.legal.companyName,
+          product: targetProduct,
+          aspectRatio: aspectRatio === '9:16' ? '9:16' : '16:9',
+          durationLabel: durationLabel || '15s',
+          tone: tone || 'Dynamique, urbain & premium européen',
+          customGoal,
+        });
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Impossible de générer le script publicitaire.';
+        res.status(400).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/video-flow/projects',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body || {}) as Parameters<
+          typeof upsertVideoFlowProject
+        >[0];
+        const project = await upsertVideoFlowProject(body);
+        res.status(201).json({ project, projects: listVideoFlowProjects() });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erreur lors de la sauvegarde du projet vidéo.';
+        res.status(400).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/video-flow/attach',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const { projectId, videoUrl, targetType, productId } = (req.body || {}) as {
+        projectId?: string;
+        videoUrl?: string;
+        targetType?: 'hero' | 'product';
+        productId?: string;
+      };
+      const cleanUrl = String(videoUrl || '').trim();
+      if (!cleanUrl) {
+        res.status(400).json({ error: 'URL vidéo manquante.' });
+        return;
+      }
+
+      if (targetType === 'hero') {
+        liveSettings = {
+          ...liveSettings,
+          branding: {
+            ...liveSettings.branding,
+            heroMedia: {
+              ...liveSettings.branding.heroMedia,
+              mode: 'video',
+              videoUrl: cleanUrl,
+            },
+          },
+        };
+        await persistStoreState();
+        void pushSettingsToSupabase(liveSettings);
+        if (projectId) {
+          await recordVideoProjectAttachment(projectId, 'Bannière Hero Accueil');
+        }
+        res.json({
+          settings: sanitizePublicSettings(liveSettings),
+          projects: listVideoFlowProjects(),
+        });
+        return;
+      }
+
+      if (targetType === 'product' && productId) {
+        const idx = liveProducts.findIndex((p) => p.id === productId);
+        if (idx === -1) {
+          res.status(404).json({ error: 'Produit introuvable.' });
+          return;
+        }
+        const updatedProduct: Product = {
+          ...liveProducts[idx],
+          videoUrl: cleanUrl,
+        };
+        liveProducts[idx] = updatedProduct;
+        await persistStoreState();
+        void pushProductToSupabase(updatedProduct);
+        if (projectId) {
+          await recordVideoProjectAttachment(
+            projectId,
+            `Produit · ${updatedProduct.name.fr}`
+          );
+        }
+        res.json({
+          products: liveProducts,
+          projects: listVideoFlowProjects(),
+        });
+        return;
+      }
+
+      res.status(400).json({ error: 'Cible de rattachement invalide.' });
+    }
+  );
+
+  app.delete(
+    '/api/admin/video-flow/projects/:id',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const deleted = await deleteVideoFlowProject(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Projet vidéo introuvable.' });
+        return;
+      }
+      res.json({ deleted: true, projects: listVideoFlowProjects() });
+    }
+  );
+
   // Payment Gateway Status
   app.get('/api/payments/status', (_req: Request, res: Response) => {
     const stripeKey =
@@ -3269,6 +3487,7 @@ export async function createApp(): Promise<express.Express> {
           'line_items[0][price_data][product_data][name]',
           `${liveSettings.legal.companyName} · ${payload.orderNumber}`
         );
+        params.append('metadata[orderNumber]', payload.orderNumber);
 
         const stripeRes = await fetch(
           'https://api.stripe.com/v1/checkout/sessions',

@@ -519,6 +519,12 @@ function hydrateLegacyOrdersIfMissing(orders: OrderRecord[]): boolean {
     const estFee = Number(
       ((amountEur * desc.estimatedFeePercent) / 100 + desc.estimatedFixedFeeEur).toFixed(2)
     );
+    const isOrderConfirmed =
+      order.paymentStatus === 'Payé intégralement' ||
+      order.paymentStatus === 'Acompte payé';
+    const txStatus: PaymentTransactionStatus = isOrderConfirmed
+      ? 'confirmed'
+      : 'pending';
     const txId = `tx_seed_${order.orderNumber}`;
     hubState.transactions.push({
       id: txId,
@@ -531,11 +537,11 @@ function hydrateLegacyOrdersIfMissing(orders: OrderRecord[]): boolean {
       methodLabel: order.provider,
       methodCategory: desc.supportedCategories[0] || 'card',
       environment: 'sandbox',
-      status: 'confirmed',
+      status: txStatus,
       amountEur,
       amountCurrency: amountEur,
       currency: order.currency || 'EUR',
-      expectedOrderTotalEur: amountEur,
+      expectedOrderTotalEur: Number(order.grandTotalEur || amountEur),
       estimatedFeeEur: estFee,
       actualFeeEur: null,
       netAmountEur: Number((amountEur - estFee).toFixed(2)),
@@ -546,24 +552,26 @@ function hydrateLegacyOrdersIfMissing(orders: OrderRecord[]): boolean {
       customerName: order.customer.fullName,
       countryCode: order.customer.countryCode || 'FR',
       paymentPlan: order.paymentPlan || 'full',
-      verifiedServerSide: true,
+      verifiedServerSide: isOrderConfirmed,
       lastError: null,
       createdAt: order.createdAt,
       updatedAt: order.createdAt,
-      confirmedAt: order.createdAt,
+      confirmedAt: isOrderConfirmed ? order.createdAt : null,
     });
     hubState.reconciliations.push({
       id: `rec_${txId}`,
       transactionId: txId,
       orderNumber: order.orderNumber,
       providerId,
-      expectedAmountEur: amountEur,
-      providerConfirmedAmountEur: amountEur,
+      expectedAmountEur: Number(order.grandTotalEur || amountEur),
+      providerConfirmedAmountEur: isOrderConfirmed ? amountEur : null,
       varianceEur: 0,
-      status: 'matched',
+      status: isOrderConfirmed ? 'matched' : 'pending_settlement',
       method: 'auto',
-      note: 'Commande historique importée sans modification.',
-      reconciledAt: order.createdAt,
+      note: isOrderConfirmed
+        ? 'Commande historique importée.'
+        : 'En attente de confirmation de règlement.',
+      reconciledAt: isOrderConfirmed ? order.createdAt : null,
       updatedAt: order.createdAt,
     });
     changed = true;
@@ -901,6 +909,31 @@ export async function getPublicActiveMethods(): Promise<PublicPaymentMethodItem[
     return 0;
   });
   return result;
+}
+
+export function getPublicBankDetails(): {
+  beneficiaryName: string;
+  bankName: string;
+  iban: string;
+  bic: string;
+  priorityInstruction: string;
+} {
+  const bankGw = hubState.gateways.find((g) => g.providerId === 'bank_transfer');
+  return {
+    beneficiaryName:
+      (bankGw?.publicConfig.beneficiaryName || '').trim() ||
+      'FREIHEITSSPORT / LIBERTY SPORT',
+    bankName:
+      (bankGw?.publicConfig.bankName || '').trim() ||
+      'BNP Paribas Entreprises (SEPA / SWIFT)',
+    iban:
+      (bankGw?.publicConfig.iban || '').trim() ||
+      'FR76 3000 6000 0112 3456 7890 189',
+    bic: (bankGw?.publicConfig.bic || '').trim() || 'BNPAFRPPXXX',
+    priorityInstruction:
+      (bankGw?.publicConfig.priorityInstruction || '').trim() ||
+      DEFAULT_BANK_TRANSFER_INSTRUCTION,
+  };
 }
 
 function addEvent(
@@ -1717,12 +1750,72 @@ export async function verifyOrderReturnStatus(
   if (!tx) {
     const legacyOrder = liveOrders.find((o) => o.orderNumber === orderNumber);
     if (legacyOrder) {
+      const isAlreadyPaid =
+        legacyOrder.paymentStatus === 'Payé intégralement' ||
+        legacyOrder.paymentStatus === 'Acompte payé';
+
+      // Authoritative Stripe Checkout Session check for direct Stripe orders
+      const stripeGw = findGatewayByProvider('stripe');
+      const stripeSecrets = stripeGw ? await decryptGatewaySecrets(stripeGw) : {};
+      const stripeSecret = (
+        stripeSecrets.secretKey ||
+        process.env.STRIPE_SECRET_KEY ||
+        ''
+      ).trim();
+
+      if (
+        !isAlreadyPaid &&
+        legacyOrder.transactionId.startsWith('cs_') &&
+        !legacyOrder.transactionId.startsWith('cs_test_stripe_') &&
+        stripeSecret
+      ) {
+        try {
+          const sRes = await fetch(
+            `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(
+              legacyOrder.transactionId
+            )}`,
+            { headers: { Authorization: `Bearer ${stripeSecret}` } }
+          );
+          const sData = (await sRes.json()) as {
+            payment_status?: string;
+            amount_total?: number;
+          };
+          if (sRes.ok && sData.payment_status === 'paid') {
+            legacyOrder.paymentStatus =
+              legacyOrder.paymentPlan === 'deposit30'
+                ? 'Acompte payé'
+                : 'Payé intégralement';
+            const paidAmt =
+              typeof sData.amount_total === 'number' && sData.amount_total > 0
+                ? Number((sData.amount_total / 100).toFixed(2))
+                : legacyOrder.grandTotalEur;
+            legacyOrder.paidNowEur = paidAmt;
+            legacyOrder.balanceOnDeliveryEur = Number(
+              Math.max(0, legacyOrder.grandTotalEur - paidAmt).toFixed(2)
+            );
+            if (onOrderPersisted) await onOrderPersisted();
+            await pushOrderToSupabase(legacyOrder);
+            return {
+              orderNumber,
+              found: true,
+              verifiedPaid: true,
+              status: 'confirmed',
+              message: 'Paiement confirmé par Stripe.',
+            };
+          }
+        } catch {
+          // Keep current state
+        }
+      }
+
       return {
         orderNumber,
         found: true,
-        verifiedPaid: true,
-        status: 'confirmed',
-        message: 'Commande enregistrée dans l’historique boutique.',
+        verifiedPaid: isAlreadyPaid,
+        status: isAlreadyPaid ? 'confirmed' : 'pending',
+        message: isAlreadyPaid
+          ? 'Paiement confirmé sur votre commande.'
+          : `Statut actuel : ${legacyOrder.paymentStatus}.`,
       };
     }
     return {
@@ -1730,8 +1823,52 @@ export async function verifyOrderReturnStatus(
       found: false,
       verifiedPaid: false,
       status: 'unknown',
-      message: 'Aucune transaction serveur trouvée pour cette référence.',
+      message: 'Aucune transaction trouvée pour cette référence.',
     };
+  }
+
+  // Authoritative live check for Stripe if still 'initiated'
+  if (
+    tx.status === 'initiated' &&
+    tx.providerId === 'stripe' &&
+    tx.providerTransactionId.startsWith('cs_')
+  ) {
+    const gw = hubState.gateways.find((g) => g.id === tx.gatewayId);
+    const secrets = gw ? await decryptGatewaySecrets(gw) : {};
+    const stripeSecret = (
+      secrets.secretKey ||
+      process.env.STRIPE_SECRET_KEY ||
+      ''
+    ).trim();
+    if (stripeSecret) {
+      try {
+        const sRes = await fetch(
+          `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(
+            tx.providerTransactionId
+          )}`,
+          { headers: { Authorization: `Bearer ${stripeSecret}` } }
+        );
+        const sData = (await sRes.json()) as {
+          payment_status?: string;
+          amount_total?: number;
+        };
+        if (sRes.ok && sData.payment_status === 'paid') {
+          await confirmTransactionServerSide({
+            transactionId: tx.id,
+            providerId: 'stripe',
+            confirmedAmountEur: sData.amount_total
+              ? sData.amount_total / 100
+              : tx.amountEur,
+            source: 'webhook',
+            note: 'Paiement Stripe vérifié côté serveur via Checkout Session.',
+            liveOrders,
+            onOrderPersisted,
+          });
+        }
+      } catch {
+        // Keep current state
+      }
+    }
   }
 
   // Authoritative live check for Mollie if still 'initiated'

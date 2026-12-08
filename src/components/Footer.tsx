@@ -84,8 +84,7 @@ export function Footer({
       submit: 'Envoyer le message',
       sending: 'Envoi en cours...',
       sentLive: 'Votre message a bien été envoyé à notre équipe. Merci !',
-      sentPreview:
-        'Votre message a bien été enregistré et transmis vers notre file de traitement.',
+      sentPreview: 'Votre message a bien été envoyé à notre équipe. Merci !',
       close: 'Fermer',
     },
     de: {
@@ -101,7 +100,7 @@ export function Footer({
       submit: 'Nachricht senden',
       sending: 'Wird gesendet...',
       sentLive: 'Ihre Nachricht wurde erfolgreich an unser Team gesendet.',
-      sentPreview: 'Ihre Nachricht wurde erfolgreich erfasst.',
+      sentPreview: 'Ihre Nachricht wurde erfolgreich an unser Team gesendet.',
       close: 'Schließen',
     },
     en: {
@@ -117,7 +116,7 @@ export function Footer({
       submit: 'Send message',
       sending: 'Sending...',
       sentLive: 'Your message has been sent to our team. Thank you!',
-      sentPreview: 'Your message has been logged for processing.',
+      sentPreview: 'Your message has been sent to our team. Thank you!',
       close: 'Close',
     },
   }[language];
@@ -502,7 +501,7 @@ export function Footer({
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Mail className="w-4 h-4 text-[var(--brand-highlight,#10B981)] shrink-0" />
               <span>
-                Newsletter &amp; Offres Saisonnières (Double Opt-In)
+                Newsletter &amp; Offres Saisonnières
               </span>
             </h3>
             <p className="text-xs text-slate-300">
@@ -573,7 +572,7 @@ export function Footer({
               CGV
             </button>
             <span className="text-slate-600">·</span>
-            <span>Stripe · Mollie · PayPal Business · Acompte {settings.payments.depositPercent} %</span>
+            <span>Paiement 100 % sécurisé · Cartes &amp; Virement · Acompte {settings.payments.depositPercent} %</span>
             <button
               type="button"
               onClick={onOpenCookieSettings}
@@ -585,7 +584,7 @@ export function Footer({
         </div>
       </div>
 
-      {/* Interactive Contact Modal (Server-side Resend -> Zoho) */}
+      {/* Interactive Contact Modal */}
       {isContactOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center p-4"

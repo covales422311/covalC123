@@ -75,9 +75,9 @@ export function LegalPagesModal({
     {
       id: 'cgv',
       label: {
-        fr: 'CGV · Dropshipping & VSP',
+        fr: 'CGV · Expédition Directe & VSP',
         de: 'AGB · Direktversand & L6e-VSP',
-        en: 'Terms (CGV · Dropshipping & L6e)',
+        en: 'Terms (CGV · Direct Dispatch & L6e)',
       },
       icon: FileText,
     },
@@ -229,7 +229,7 @@ Je vous notifie par la présente ma rétractation du contrat portant sur la vent
               <h2 className="text-xl font-bold text-[var(--brand-primary,#1E293B)]">
                 {isDe
                   ? 'Allgemeine Geschäftsbedingungen (AGB · Frankreich, Deutschland & Direktversand / VSP L6e)'
-                  : 'Conditions Générales de Vente (CGV · France, Allemagne, Dropshipping & VSP L6e)'}
+                  : 'Conditions Générales de Vente (CGV · France, Allemagne, Expédition Directe & VSP L6e)'}
               </h2>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -262,7 +262,7 @@ Je vous notifie par la présente ma rétractation du contrat portant sur la vent
 
               <section className="space-y-2 bg-amber-50/60 border border-amber-200 rounded-xl p-4">
                 <h3 className="font-bold text-amber-950 text-xs uppercase tracking-wider">
-                  Clauses Spécifiques Voitures Sans Permis (VSP L6e) &amp; Stock Déporté / Dropshipping
+                  Clauses Spécifiques Voitures Sans Permis (VSP L6e) &amp; Expédition Directe Usine
                 </h3>
                 <ul className="list-disc pl-5 text-xs text-amber-950 space-y-1">
                   <li>
@@ -273,10 +273,10 @@ Je vous notifie par la présente ma rétractation du contrat portant sur la vent
                     l’assurance responsabilité civile sont obligatoires avant mise en circulation.
                   </li>
                   <li>
-                    <strong>Flux Dropshipping / Expédition directe usine :</strong> Pour les modèles
-                    expédiés en stock déporté depuis nos usines partenaires européennes ou asiatiques
-                    vérifiées, {legal.companyName} demeure seul vendeur contractuel et interlocuteur
-                    SAV/garantie unique vis-à-vis du consommateur (aucun surcoût douanier caché en UE).
+                    <strong>Expédition directe depuis nos usines partenaires :</strong> Pour les modèles
+                    expédiés directement depuis nos sites industriels partenaires agréés, {legal.companyName}{' '}
+                    demeure votre seul vendeur contractuel et interlocuteur SAV/garantie unique
+                    vis-à-vis du consommateur (aucun surcoût douanier caché en UE).
                   </li>
                 </ul>
               </section>

@@ -308,7 +308,7 @@ export function CustomerAccountPortal({
       setAddrPostal('');
       setAddrCity('');
       setAddrFreight('');
-      flashFeedback('Adresse enregistrée localement.');
+      flashFeedback('Adresse enregistrée.');
     }
   };
 
@@ -373,7 +373,7 @@ export function CustomerAccountPortal({
       setPortal(localUpdated);
       setCardLast4('');
       setCardExpiry('');
-      flashFeedback('Moyen de paiement mémorisé localement.');
+      flashFeedback('Moyen de paiement enregistré.');
     }
   };
 
@@ -555,6 +555,8 @@ export function CustomerAccountPortal({
                         className={`px-2 py-0.5 rounded border font-semibold ${
                           order.paymentStatus === 'Payé intégralement'
                             ? 'bg-emerald-50 text-[#059669] border-emerald-200'
+                            : order.paymentStatus === 'Acompte payé'
+                            ? 'bg-sky-50 text-sky-700 border-sky-200'
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >

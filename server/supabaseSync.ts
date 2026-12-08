@@ -172,11 +172,15 @@ export async function pullSupabaseOrdersIntoMemory(
         provider: String(row.provider || 'En ligne'),
         paymentPlan: row.payment_plan === 'deposit30' ? 'deposit30' : 'full',
         paymentStatus:
-          row.payment_status === 'Acompte payé'
+          row.payment_status === 'Payé intégralement'
+            ? 'Payé intégralement'
+            : row.payment_status === 'Acompte payé'
             ? 'Acompte payé'
+            : row.payment_status === 'En attente de virement bancaire'
+            ? 'En attente de virement bancaire'
             : row.payment_status === 'En attente de virement'
             ? 'En attente de virement'
-            : 'Payé intégralement',
+            : 'En attente de règlement',
         fulfillmentStatus:
           (row.fulfillment_status as OrderRecord['fulfillmentStatus']) ||
           'En préparation',
@@ -237,7 +241,7 @@ export async function pushOrderToSupabase(order: OrderRecord): Promise<boolean> 
   const db = getSupabaseWriteClient();
   if (!db) return false;
   try {
-    const { error } = await db.from('orders').upsert({
+    const basePayload = {
       order_number: order.orderNumber,
       transaction_id: order.transactionId,
       created_at: order.createdAt,
@@ -256,7 +260,20 @@ export async function pushOrderToSupabase(order: OrderRecord): Promise<boolean> 
       paid_now_eur: order.paidNowEur,
       balance_on_delivery_eur: order.balanceOnDeliveryEur,
       customer: order.customer,
-    });
+    };
+    let { error } = await db.from('orders').upsert(basePayload);
+    if (
+      error &&
+      error.code === '23514' &&
+      (order.paymentStatus === 'En attente de virement bancaire' ||
+        order.paymentStatus === 'En attente de règlement')
+    ) {
+      const retry = await db.from('orders').upsert({
+        ...basePayload,
+        payment_status: 'En attente de virement',
+      });
+      error = retry.error;
+    }
 
     if (!error) {
       const extOrderPatch: Record<string, unknown> = {};
@@ -332,10 +349,21 @@ export async function pushOrderStatusToSupabase(
       dbPatch.balance_on_delivery_eur = patch.balanceOnDeliveryEur;
     }
     if (Object.keys(dbPatch).length > 0) {
-      await db
+      const { error } = await db
         .from('orders')
         .update(dbPatch)
         .eq('order_number', orderNumber);
+      if (
+        error &&
+        error.code === '23514' &&
+        (patch.paymentStatus === 'En attente de virement bancaire' ||
+          patch.paymentStatus === 'En attente de règlement')
+      ) {
+        await db
+          .from('orders')
+          .update({ ...dbPatch, payment_status: 'En attente de virement' })
+          .eq('order_number', orderNumber);
+      }
     }
   } catch {
     // Non-blocking

@@ -11,8 +11,10 @@ import {
   interpolateTemplateString,
 } from './campaignsAndEmails.ts';
 
-const DEFAULT_FROM_ADDRESS = 'LIBERTY SPORT <commandes@libertysport-veloce.com>';
+const DEFAULT_FROM_ADDRESS = 'Liberty Sport Veloce <commandes@libertysport-veloce.com>';
 const dispatchedMakeWebhooks = new Set<string>();
+const dispatchedOrderAckEmails = new Set<string>();
+const dispatchedBankEmails = new Set<string>();
 
 export interface ContactEmailInput {
   name: string;
@@ -333,7 +335,6 @@ export async function dispatchContactEmail(
     sentLive: result.sentLive,
     mode: log.mode,
     messageId: result.messageId,
-    warning: result.warning,
     log,
   };
 }
@@ -342,7 +343,13 @@ export async function dispatchOrderConfirmationEmail(
   order: OrderRecord,
   settings: StoreSettings,
   liveProducts: Product[] = [],
-  appBaseUrl = 'https://libertysport-veloce.com'
+  appBaseUrl = 'https://libertysport-veloce.com',
+  bankDetailsOverride?: {
+    beneficiaryName?: string;
+    bankName?: string;
+    iban?: string;
+    bic?: string;
+  }
 ): Promise<SendEmailResponsePayload> {
   if (!order || !order.orderNumber || !isValidEmail(order.customer?.email)) {
     throw new Error('Commande ou adresse e-mail client invalide.');
@@ -356,6 +363,7 @@ export async function dispatchOrderConfirmationEmail(
     liveProducts,
     template,
     appBaseUrl,
+    bankDetailsOverride,
   });
 
   const subject = interpolateTemplateString(template.subject, escapedVars);
@@ -364,6 +372,32 @@ export async function dispatchOrderConfirmationEmail(
     escapedVars,
     rawHtmlVars
   );
+
+  if (dispatchedOrderAckEmails.has(order.orderNumber)) {
+    const dedupLog: EmailDispatchLog = {
+      id: `mail-cust-${Date.now()}`,
+      orderNumber: order.orderNumber,
+      recipientType: 'customer',
+      recipientEmail: order.customer.email.trim(),
+      recipientName: order.customer.fullName || order.customer.email.trim(),
+      subject,
+      htmlPreview: html,
+      mode: 'live',
+      sentAt: new Date().toISOString(),
+    };
+    return {
+      ok: true,
+      provider: 'resend',
+      sentLive: true,
+      mode: 'live',
+      log: dedupLog,
+    };
+  }
+  dispatchedOrderAckEmails.add(order.orderNumber);
+  if (dispatchedOrderAckEmails.size > 500) {
+    const oldest = dispatchedOrderAckEmails.values().next().value;
+    if (oldest) dispatchedOrderAckEmails.delete(oldest);
+  }
 
   const result = await sendViaResendApi({
     to: order.customer.email.trim(),
@@ -390,7 +424,6 @@ export async function dispatchOrderConfirmationEmail(
     sentLive: result.sentLive,
     mode: log.mode,
     messageId: result.messageId,
-    warning: result.warning,
     log,
   };
 }
@@ -399,7 +432,13 @@ export async function dispatchBankTransferEmail(
   order: OrderRecord,
   settings: StoreSettings,
   liveProducts: Product[] = [],
-  appBaseUrl = 'https://libertysport-veloce.com'
+  appBaseUrl = 'https://libertysport-veloce.com',
+  bankDetailsOverride?: {
+    beneficiaryName?: string;
+    bankName?: string;
+    iban?: string;
+    bic?: string;
+  }
 ): Promise<SendEmailResponsePayload> {
   if (!order || !order.orderNumber || !isValidEmail(order.customer?.email)) {
     throw new Error('Commande ou adresse e-mail client invalide.');
@@ -413,6 +452,7 @@ export async function dispatchBankTransferEmail(
     liveProducts,
     template,
     appBaseUrl,
+    bankDetailsOverride,
   });
 
   const subject = interpolateTemplateString(template.subject, escapedVars);
@@ -421,6 +461,32 @@ export async function dispatchBankTransferEmail(
     escapedVars,
     rawHtmlVars
   );
+
+  if (dispatchedBankEmails.has(order.orderNumber)) {
+    const dedupLog: EmailDispatchLog = {
+      id: `mail-bank-${Date.now()}`,
+      orderNumber: order.orderNumber,
+      recipientType: 'customer',
+      recipientEmail: order.customer.email.trim(),
+      recipientName: order.customer.fullName || order.customer.email.trim(),
+      subject,
+      htmlPreview: html,
+      mode: 'live',
+      sentAt: new Date().toISOString(),
+    };
+    return {
+      ok: true,
+      provider: 'resend',
+      sentLive: true,
+      mode: 'live',
+      log: dedupLog,
+    };
+  }
+  dispatchedBankEmails.add(order.orderNumber);
+  if (dispatchedBankEmails.size > 500) {
+    const oldest = dispatchedBankEmails.values().next().value;
+    if (oldest) dispatchedBankEmails.delete(oldest);
+  }
 
   const result = await sendViaResendApi({
     to: order.customer.email.trim(),
@@ -447,7 +513,6 @@ export async function dispatchBankTransferEmail(
     sentLive: result.sentLive,
     mode: log.mode,
     messageId: result.messageId,
-    warning: result.warning,
     log,
   };
 }
@@ -517,7 +582,6 @@ export async function dispatchNewsletterOptInEmail(
     sentLive: result.sentLive,
     mode: log.mode,
     messageId: result.messageId,
-    warning: result.warning,
     log,
   };
 }
