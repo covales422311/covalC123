@@ -31,8 +31,23 @@ import { estimateProductMaxBonusEur } from '../utils/ecoBonus';
 import { downloadProductSpecSheetPdf } from '../utils/invoicePdf';
 import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { parseSafeVideoSource } from '../utils/videoUrl';
+import { parseSpecsJsonSafe } from '../utils/csvCatalogImport';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
+
+function resolveLocalizedValue(
+  raw: unknown,
+  language: Language,
+  fallback = ''
+): string {
+  if (typeof raw === 'string') return raw.trim() || fallback;
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const v = obj[language] ?? obj.fr ?? obj.en ?? obj.de;
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return fallback;
+}
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -171,7 +186,108 @@ export function ProductDetailModal({
 
   const displayedRange =
     activeBattery?.rangeOverride?.[language] ??
-    product.highlights.range[language];
+    resolveLocalizedValue(product.highlights?.range, language, '—');
+
+  const descriptionText = resolveLocalizedValue(
+    product.description,
+    language,
+    resolveLocalizedValue(product.subtitle, language, '')
+  );
+
+  const rawParsedSpecs = parseSpecsJsonSafe(product.specs);
+  const displaySpecs =
+    rawParsedSpecs.length > 0
+      ? rawParsedSpecs
+      : [
+          ...(product.brand
+            ? [
+                {
+                  label: { fr: 'Marque', de: 'Marke', en: 'Brand' },
+                  value: { fr: product.brand, de: product.brand, en: product.brand },
+                },
+              ]
+            : []),
+          {
+            label: {
+              fr: 'Catégorie / Homologation',
+              de: 'Kategorie / Zulassung',
+              en: 'Category / Homologation',
+            },
+            value: {
+              fr: resolveLocalizedValue(product.homologation, 'fr', 'CE Certifié'),
+              de: resolveLocalizedValue(product.homologation, 'de', 'CE Zertifiziert'),
+              en: resolveLocalizedValue(product.homologation, 'en', 'CE Certified'),
+            },
+          },
+          {
+            label: { fr: 'Autonomie', de: 'Reichweite', en: 'Range' },
+            value: {
+              fr: resolveLocalizedValue(product.highlights?.range, 'fr', '—'),
+              de: resolveLocalizedValue(product.highlights?.range, 'de', '—'),
+              en: resolveLocalizedValue(product.highlights?.range, 'en', '—'),
+            },
+          },
+          {
+            label: {
+              fr: 'Puissance moteur',
+              de: 'Motorleistung',
+              en: 'Motor Power',
+            },
+            value: {
+              fr: resolveLocalizedValue(product.highlights?.power, 'fr', '—'),
+              de: resolveLocalizedValue(product.highlights?.power, 'de', '—'),
+              en: resolveLocalizedValue(product.highlights?.power, 'en', '—'),
+            },
+          },
+          ...(product.highlights?.chargingTime
+            ? [
+                {
+                  label: {
+                    fr: 'Temps de recharge',
+                    de: 'Ladezeit',
+                    en: 'Charging time',
+                  },
+                  value: {
+                    fr: resolveLocalizedValue(product.highlights.chargingTime, 'fr', '—'),
+                    de: resolveLocalizedValue(product.highlights.chargingTime, 'de', '—'),
+                    en: resolveLocalizedValue(product.highlights.chargingTime, 'en', '—'),
+                  },
+                },
+              ]
+            : []),
+          {
+            label: {
+              fr: 'Vitesse maximale',
+              de: 'Höchstgeschwindigkeit',
+              en: 'Max Speed',
+            },
+            value: {
+              fr: resolveLocalizedValue(product.highlights?.maxSpeed, 'fr', '—'),
+              de: resolveLocalizedValue(product.highlights?.maxSpeed, 'de', '—'),
+              en: resolveLocalizedValue(product.highlights?.maxSpeed, 'en', '—'),
+            },
+          },
+          ...(product.dimensions
+            ? [
+                {
+                  label: { fr: 'Dimensions', de: 'Abmessungen', en: 'Dimensions' },
+                  value: {
+                    fr: product.dimensions,
+                    de: product.dimensions,
+                    en: product.dimensions,
+                  },
+                },
+              ]
+            : []),
+          {
+            label: { fr: 'Poids', de: 'Gewicht', en: 'Weight' },
+            value: {
+              fr: `${product.weightKg} kg`,
+              de: `${product.weightKg} kg`,
+              en: `${product.weightKg} kg`,
+            },
+          },
+        ];
 
   const handleGalleryMouseMove = (e: MouseEvent<HTMLDivElement>) => {
     if (!isZoomed) return;
@@ -453,9 +569,16 @@ export function ProductDetailModal({
                 </div>
               )}
 
-              <p className="text-sm text-slate-700 leading-relaxed">
-                {product.description[language]}
-              </p>
+              {descriptionText && (
+                <div className="space-y-1">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {language === 'de' ? 'Beschreibung' : language === 'en' ? 'Description' : 'Description'}
+                  </div>
+                  <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                    {descriptionText}
+                  </p>
+                </div>
+              )}
 
               {/* Color Selection */}
               <div className="pt-2 border-t border-slate-100">
@@ -816,22 +939,26 @@ export function ProductDetailModal({
             <div className="border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <tbody>
-                  {product.specs.map((spec, idx) => (
-                    <tr
-                      key={`${spec.label.en}-${idx}`}
-                      className={idx % 2 === 0 ? 'bg-slate-50' : 'bg-white'}
-                    >
-                      <th
-                        scope="row"
-                        className="py-3 px-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-700 w-[38%] sm:w-1/3 border-b border-slate-200 align-top break-words"
+                  {displaySpecs.map((spec, idx) => {
+                    const labelText = resolveLocalizedValue(spec.label, language, '—');
+                    const valueText = resolveLocalizedValue(spec.value, language, '—');
+                    return (
+                      <tr
+                        key={`${labelText}-${idx}`}
+                        className={idx % 2 === 0 ? 'bg-slate-50' : 'bg-white'}
                       >
-                        {spec.label[language]}
-                      </th>
-                      <td className="py-3 px-3 sm:px-4 text-xs sm:text-sm text-[#1E293B] border-b border-slate-200 tabular-nums break-words">
-                        {spec.value[language]}
-                      </td>
-                    </tr>
-                  ))}
+                        <th
+                          scope="row"
+                          className="py-3 px-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-700 w-[38%] sm:w-1/3 border-b border-slate-200 align-top break-words"
+                        >
+                          {labelText}
+                        </th>
+                        <td className="py-3 px-3 sm:px-4 text-xs sm:text-sm text-[#1E293B] border-b border-slate-200 tabular-nums break-words">
+                          {valueText}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

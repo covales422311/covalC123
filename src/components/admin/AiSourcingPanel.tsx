@@ -18,7 +18,8 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { Product } from '../../types/store';
+import { ELECTRIC_SCOOTER_SUBCATEGORIES, type Product } from '../../types/store';
+import { migrateProductMediaToCloud } from '../../services/mediaUploadService';
 import {
   buildAlgorithmicMockCategory,
   buildAlgorithmicMockOpportunities,
@@ -57,6 +58,11 @@ const CATEGORY_TABS: Array<{
     shortLabel: 'Vélos électriques',
   },
   {
+    id: 'electric_scooters',
+    label: 'Scooters Électriques (50cc / 125cc)',
+    shortLabel: 'Scooters Élec.',
+  },
+  {
     id: 'scooters',
     label: 'Trottinettes électriques',
     shortLabel: 'Trottinettes électriques',
@@ -75,12 +81,14 @@ function createInstantFallbackCache(): SourcingCacheState {
     byCategory: {
       quadricycles: buildAlgorithmicMockCategory('quadricycles'),
       ebikes: buildAlgorithmicMockCategory('ebikes'),
+      electric_scooters: buildAlgorithmicMockCategory('electric_scooters'),
       scooters: buildAlgorithmicMockCategory('scooters'),
       evolutive: buildAlgorithmicMockCategory('evolutive'),
     },
     categoryUpdatedAt: {
       quadricycles: now,
       ebikes: now,
+      electric_scooters: now,
       scooters: now,
       evolutive: now,
     },
@@ -207,7 +215,7 @@ export function AiSourcingPanel({
     setAnalyzingCategory(category);
     const targets: SourcingVehicleCategory[] =
       category === 'all'
-        ? ['quadricycles', 'ebikes', 'scooters', 'evolutive']
+        ? ['quadricycles', 'ebikes', 'electric_scooters', 'scooters', 'evolutive']
         : [category];
 
     // Mode algorithmique local sans timeout : calcul instantané des 2 exemples par catégorie
@@ -294,7 +302,7 @@ export function AiSourcingPanel({
       setCache(latestCache);
       onNotify(
         category === 'all'
-          ? 'Analyse API externe terminée sur les 4 catégories.'
+          ? 'Analyse API externe terminée sur les 5 catégories.'
           : 'Analyse API externe terminée avec succès.'
       );
     } catch (err) {
@@ -395,6 +403,13 @@ export function AiSourcingPanel({
   const handleImportToStore = async (
     item: SourcingModelSuggestion | MarketOpportunityItem
   ) => {
+    if (!adminToken || adminToken === 'local-admin-session') {
+      onError(
+        'Session serveur administrateur requise pour héberger les médias sur le cloud et enregistrer le produit dans Supabase.'
+      );
+      return;
+    }
+
     setImportingId(item.id);
     const retailPrice =
       'suggestedRetailEur' in item
@@ -402,103 +417,115 @@ export function AiSourcingPanel({
         : item.recommendedResaleEur;
     const primaryImage = item.gallery[0];
 
-    const newProductPayload: Omit<Product, 'id'> = {
-      sku: item.sku,
-      category: item.category,
-      name: item.name,
-      subtitle: item.subtitle,
-      description: item.description,
-      priceEur: retailPrice,
-      weightKg: item.weightKg,
-      image: primaryImage,
-      gallery: item.gallery,
-      inStock: true,
-      stockCount: 5,
-      reserveStockCount: 10,
-      rating: 4.8,
-      reviewCount: 0,
-      homologation: item.homologation,
-      deliveryWindow: {
-        fr: 'Expédition sous 48h – 72h',
-        de: 'Versand in 48–72 Std.',
-        en: 'Ships in 48–72h',
-      },
-      warranty: {
-        fr: 'Garantie constructeur 24 mois',
-        de: '24 Monate Herstellergarantie',
-        en: '24-month manufacturer warranty',
-      },
-      highlights: item.highlights,
-      specs: item.specs,
-      reviews: [],
-      supplierContactUrl: item.supplier.contactUrl || item.supplier.contactEmail,
-      colorOptions: [
-        {
-          id: 'primary',
-          label: {
-            fr: item.colorLabelFr || 'Anthracite',
-            de: item.colorLabelFr || 'Anthrazit',
-            en: item.colorLabelFr || 'Charcoal',
-          },
-          colorHex: item.colorHex || '#1E293B',
-          priceDeltaEur: 0,
-          inStock: true,
-        },
-      ],
-      batteryOptions: [
-        {
-          id: 'standard',
-          label: {
-            fr: item.batteryLabelFr || 'Batterie Haute Capacité',
-            de: item.batteryLabelFr || 'Hochleistungsakku',
-            en: item.batteryLabelFr || 'High-Capacity Battery',
-          },
-          priceDeltaEur: 0,
-          inStock: true,
-        },
-      ],
-    };
-
     try {
-      if (adminToken && adminToken !== 'local-admin-session') {
-        const res = await fetchWithTimeout(
-          '/api/admin/products',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${adminToken}`,
-            },
-            body: JSON.stringify(newProductPayload),
-          },
-          8000
-        );
-        const parsed = await parseSafeJsonResponse<{
-          products?: Product[];
-          error?: string;
-        }>(res);
-        if (parsed.ok && parsed.data?.products) {
-          setImportedIds((prev) => ({ ...prev, [item.id]: true }));
-          onProductImported(parsed.data.products);
-          onNotify(
-            `"${item.name.fr}" importé dans la boutique (Stock visible : 5 · Réserve : 10 · ${item.gallery.length} photos).`
-          );
-          return;
-        }
-      }
+      const migrated = await migrateProductMediaToCloud(
+        {
+          image: primaryImage,
+          gallery: item.gallery,
+        },
+        adminToken
+      );
 
-      // Local store fallback if session is local-only
-      const localProduct: Product = {
-        ...newProductPayload,
-        id: `prod-${item.sku.toLowerCase()}-${Date.now()}`,
+      const resolvedGallery =
+        migrated.gallery.length > 0 ? migrated.gallery : item.gallery;
+      const resolvedPrimary = migrated.image || resolvedGallery[0] || primaryImage;
+
+      const newProductPayload: Omit<Product, 'id'> = {
+        sku: item.sku,
+        category: item.category,
+        subCategory:
+          item.category === 'electric_scooters'
+            ? ELECTRIC_SCOOTER_SUBCATEGORIES[0]
+            : undefined,
+        name: item.name,
+        subtitle: item.subtitle,
+        description: item.description,
+        priceEur: retailPrice,
+        weightKg: item.weightKg,
+        isBulky:
+          item.category === 'quadricycles' ||
+          item.category === 'ebikes' ||
+          item.category === 'electric_scooters',
+        image: resolvedPrimary,
+        gallery: resolvedGallery,
+        inStock: true,
+        stockCount: 5,
+        reserveStockCount: 10,
+        rating: 4.8,
+        reviewCount: 0,
+        homologation: item.homologation,
+        deliveryWindow: {
+          fr: 'Expédition sous 48h – 72h',
+          de: 'Versand in 48–72 Std.',
+          en: 'Ships in 48–72h',
+        },
+        warranty: {
+          fr: 'Garantie constructeur 24 mois',
+          de: '24 Monate Herstellergarantie',
+          en: '24-month manufacturer warranty',
+        },
+        highlights: item.highlights,
+        specs: item.specs,
+        reviews: [],
+        supplierContactUrl: item.supplier.contactUrl || item.supplier.contactEmail,
+        colorOptions: [
+          {
+            id: 'primary',
+            label: {
+              fr: item.colorLabelFr || 'Anthracite',
+              de: item.colorLabelFr || 'Anthrazit',
+              en: item.colorLabelFr || 'Charcoal',
+            },
+            colorHex: item.colorHex || '#1E293B',
+            priceDeltaEur: 0,
+            inStock: true,
+          },
+        ],
+        batteryOptions: [
+          {
+            id: 'standard',
+            label: {
+              fr: item.batteryLabelFr || 'Batterie Haute Capacité',
+              de: item.batteryLabelFr || 'Hochleistungsakku',
+              en: item.batteryLabelFr || 'High-Capacity Battery',
+            },
+            priceDeltaEur: 0,
+            inStock: true,
+          },
+        ],
       };
+
+      const res = await fetchWithTimeout(
+        '/api/admin/products',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify(newProductPayload),
+        },
+        20000
+      );
+      const parsed = await parseSafeJsonResponse<{
+        products?: Product[];
+        error?: string;
+      }>(res);
+      if (!parsed.ok || !parsed.data?.products) {
+        onError(
+          parsed.data?.error ||
+            parsed.rawError ||
+            "Échec de l'enregistrement du produit dans Supabase."
+        );
+        return;
+      }
       setImportedIds((prev) => ({ ...prev, [item.id]: true }));
-      onProductImported([localProduct, ...existingProducts]);
+      onProductImported(parsed.data.products);
       onNotify(
-        `"${item.name.fr}" ajouté au catalogue local (Stock visible : 5 · Réserve : 10).`
+        `"${item.name.fr}" importé dans Supabase (${resolvedGallery.length} photos · ${migrated.migratedCount} hébergée(s) sur le cloud).`
       );
     } catch {
-      onError("Impossible d'importer le produit dans le catalogue pour le moment.");
+      onError("Impossible d'importer le produit dans Supabase pour le moment.");
     } finally {
       setImportingId(null);
     }
@@ -1041,7 +1068,7 @@ export function AiSourcingPanel({
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
-                <span>Tout actualiser (4 catégories)</span>
+                <span>Tout actualiser (5 catégories)</span>
               </button>
             </div>
           </div>

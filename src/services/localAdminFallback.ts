@@ -235,6 +235,17 @@ export function runLocalXpAnalyze(input: {
   if (!input.categoryHint) {
     if (corpus.includes('quad') || corpus.includes('l6e') || corpus.includes('voiture')) {
       cat = 'quadricycles';
+    } else if (
+      corpus.includes('scooter électrique') ||
+      corpus.includes('scooter electrique') ||
+      corpus.includes('moto électrique') ||
+      corpus.includes('moto electrique') ||
+      corpus.includes('50cc') ||
+      corpus.includes('125cc') ||
+      corpus.includes('l1e') ||
+      corpus.includes('l3e')
+    ) {
+      cat = 'electric_scooters';
     } else if (corpus.includes('trottinette') || corpus.includes('scooter') || corpus.includes('aero')) {
       cat = 'scooters';
     } else if (corpus.includes('evolutif') || corpus.includes('évolutif') || corpus.includes('6-en-1') || corpus.includes('4-en-1')) {
@@ -248,6 +259,8 @@ export function runLocalXpAnalyze(input: {
     (input.nameHint || '').trim() ||
     (cat === 'quadricycles'
       ? 'Quadricycle Électrique L6e Urbain'
+      : cat === 'electric_scooters'
+      ? 'Scooter Électrique Urbain L1e / L3e'
       : cat === 'scooters'
       ? 'Trottinette Électrique Urbaine Pro'
       : cat === 'evolutive'
@@ -261,6 +274,8 @@ export function runLocalXpAnalyze(input: {
       ? Math.round(input.priceHintEur * 0.74)
       : cat === 'quadricycles'
       ? 6890
+      : cat === 'electric_scooters'
+      ? 2490
       : cat === 'ebikes'
       ? 1790
       : cat === 'scooters'
@@ -272,6 +287,8 @@ export function runLocalXpAnalyze(input: {
   const baseWeight =
     cat === 'quadricycles'
       ? 425
+      : cat === 'electric_scooters'
+      ? 85
       : cat === 'ebikes'
       ? 21.5
       : cat === 'scooters'
@@ -307,6 +324,8 @@ export function runLocalXpAnalyze(input: {
       fr:
         cat === 'quadricycles'
           ? 'CE L6e-BP · Sans permis'
+          : cat === 'electric_scooters'
+          ? 'CE L1e / L3e · Équiv. 50cc / 125cc'
           : cat === 'scooters'
           ? 'CE EN 17128 · EDPM 25 km/h'
           : cat === 'evolutive'
@@ -317,19 +336,19 @@ export function runLocalXpAnalyze(input: {
     },
     highlights: {
       range: {
-        fr: cat === 'quadricycles' ? '150 km' : cat === 'evolutive' ? '1 à 8 ans' : '85 km',
-        de: cat === 'quadricycles' ? '150 km' : '85 km',
-        en: cat === 'quadricycles' ? '150 km' : '85 km',
+        fr: cat === 'quadricycles' ? '150 km' : cat === 'electric_scooters' ? '95 km' : cat === 'evolutive' ? '1 à 8 ans' : '85 km',
+        de: cat === 'quadricycles' ? '150 km' : cat === 'electric_scooters' ? '95 km' : '85 km',
+        en: cat === 'quadricycles' ? '150 km' : cat === 'electric_scooters' ? '95 km' : '85 km',
       },
       maxSpeed: {
-        fr: cat === 'quadricycles' ? '45 km/h' : cat === 'evolutive' ? 'Sans outil' : '25 km/h',
-        de: cat === 'quadricycles' ? '45 km/h' : '25 km/h',
-        en: cat === 'quadricycles' ? '45 km/h' : '25 km/h',
+        fr: cat === 'quadricycles' || cat === 'electric_scooters' ? '45 km/h' : cat === 'evolutive' ? 'Sans outil' : '25 km/h',
+        de: cat === 'quadricycles' || cat === 'electric_scooters' ? '45 km/h' : '25 km/h',
+        en: cat === 'quadricycles' || cat === 'electric_scooters' ? '45 km/h' : '25 km/h',
       },
       power: {
-        fr: cat === 'quadricycles' ? '6 kW' : cat === 'scooters' ? '500 W' : cat === 'evolutive' ? '50 kg max' : '250 W',
-        de: '250 W',
-        en: '250 W',
+        fr: cat === 'quadricycles' ? '6 kW' : cat === 'electric_scooters' ? '3 000 W' : cat === 'scooters' ? '500 W' : cat === 'evolutive' ? '50 kg max' : '250 W',
+        de: cat === 'electric_scooters' ? '3 000 W' : '250 W',
+        en: cat === 'electric_scooters' ? '3,000 W' : '250 W',
       },
       weight: { fr: `${baseWeight} kg`, de: `${baseWeight} kg`, en: `${baseWeight} kg` },
       chargingTime: { fr: '4h00', de: '4,0 Std.', en: '4.0h' },

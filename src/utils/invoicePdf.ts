@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
 import type { Language, OrderRecord, Product, StoreSettings } from '../types/store';
+import { parseSpecsJsonSafe } from './csvCatalogImport';
 
 function eur(amount: number): string {
   return `${amount.toFixed(2).replace('.', ',')} EUR`;
@@ -797,7 +798,14 @@ export async function downloadProductSpecSheetPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.8);
   doc.setTextColor(51, 65, 85);
-  const descLines = doc.splitTextToSize(product.description[language], 178) as string[];
+  const safeDesc =
+    typeof product.description === 'string'
+      ? product.description
+      : product.description?.[language] ||
+        product.description?.fr ||
+        product.description?.en ||
+        '';
+  const descLines = doc.splitTextToSize(safeDesc, 178) as string[];
   doc.text(descLines.slice(0, 6), left, y);
   y += Math.min(6, descLines.length) * 4.5 + 5;
 
@@ -811,10 +819,11 @@ export async function downloadProductSpecSheetPdf(
   doc.text(isDe ? 'Spezifikation' : 'Valeur / Spécification', left + 65, y + 5.5);
   y += 8;
 
+  const normalizedPdfSpecs = parseSpecsJsonSafe(product.specs);
   const tableRows = [
-    ...product.specs.map((s) => ({
-      k: s.label[language],
-      v: s.value[language],
+    ...normalizedPdfSpecs.map((s) => ({
+      k: s.label[language] || s.label.fr,
+      v: s.value[language] || s.value.fr,
     })),
     {
       k: isDe ? 'Garantie' : 'Garantie',

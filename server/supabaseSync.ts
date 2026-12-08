@@ -6,6 +6,31 @@ import type {
   StoreSettings,
 } from '../src/types/store.ts';
 import { sanitizePublicSettings } from '../src/data/defaultSettings.ts';
+import { parseSpecsJsonSafe } from '../src/utils/csvCatalogImport.ts';
+
+function normalizeLocalizedServerField(
+  raw: unknown,
+  fallback = ''
+): { fr: string; de: string; en: string } {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return { fr: trimmed || fallback, de: trimmed || fallback, en: trimmed || fallback };
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const fr = String(obj.fr || obj.en || obj.de || fallback || '').trim();
+    const de = String(obj.de || fr || fallback || '').trim();
+    const en = String(obj.en || fr || fallback || '').trim();
+    return { fr, de, en };
+  }
+  return { fr: fallback, de: fallback, en: fallback };
+}
+
+export interface SupabaseSyncResult {
+  ok: boolean;
+  skipped?: boolean;
+  error?: string;
+}
 
 let publicClient: SupabaseClient | null = null;
 let serviceClient: SupabaseClient | null = null;
@@ -333,9 +358,9 @@ export async function pushOrderStatusToSupabase(
     paidNowEur: number;
     balanceOnDeliveryEur: number;
   }>
-): Promise<void> {
+): Promise<SupabaseSyncResult> {
   const db = getSupabaseWriteClient();
-  if (!db) return;
+  if (!db) return { ok: false, skipped: true };
   try {
     const dbPatch: Record<string, unknown> = {};
     if (patch.paymentStatus) dbPatch.payment_status = patch.paymentStatus;
@@ -349,7 +374,7 @@ export async function pushOrderStatusToSupabase(
       dbPatch.balance_on_delivery_eur = patch.balanceOnDeliveryEur;
     }
     if (Object.keys(dbPatch).length > 0) {
-      const { error } = await db
+      let { error } = await db
         .from('orders')
         .update(dbPatch)
         .eq('order_number', orderNumber);
@@ -359,14 +384,22 @@ export async function pushOrderStatusToSupabase(
         (patch.paymentStatus === 'En attente de virement bancaire' ||
           patch.paymentStatus === 'En attente de règlement')
       ) {
-        await db
+        const retry = await db
           .from('orders')
           .update({ ...dbPatch, payment_status: 'En attente de virement' })
           .eq('order_number', orderNumber);
+        error = retry.error;
+      }
+      if (error) {
+        return { ok: false, error: error.message };
       }
     }
-  } catch {
-    // Non-blocking
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur Supabase commande.',
+    };
   }
 }
 
@@ -445,9 +478,9 @@ export async function pullSupabaseSettingsIntoMemory(): Promise<Partial<StoreSet
 
 export async function pushSettingsToSupabase(
   settings: StoreSettings
-): Promise<void> {
+): Promise<SupabaseSyncResult> {
   const db = getSupabaseWriteClient();
-  if (!db) return;
+  if (!db) return { ok: false, skipped: true };
   try {
     const publicOnly = sanitizePublicSettings(settings);
     const nowIso = new Date().toISOString();
@@ -457,7 +490,7 @@ export async function pushSettingsToSupabase(
           homeLayout: publicOnly.homeLayout,
         }
       : publicOnly.branding;
-    await db.from('store_settings').upsert({
+    const { error: upsertErr } = await db.from('store_settings').upsert({
       id: 'default',
       legal: publicOnly.legal,
       branding: brandingWithLayout,
@@ -468,28 +501,43 @@ export async function pushSettingsToSupabase(
       emailjs: publicOnly.emailjs,
       updated_at: nowIso,
     });
+    if (upsertErr) {
+      return { ok: false, error: upsertErr.message };
+    }
     if (publicOnly.invoiceTemplate) {
-      await db
+      const { error: invErr } = await db
         .from('store_settings')
         .update({ invoice_template: publicOnly.invoiceTemplate })
         .eq('id', 'default');
+      if (invErr && invErr.code !== 'PGRST204' && invErr.code !== '42703') {
+        return { ok: false, error: invErr.message };
+      }
     }
     if (publicOnly.homeLayout) {
-      await db
+      const { error: layoutErr } = await db
         .from('store_settings')
         .update({ home_layout: publicOnly.homeLayout })
         .eq('id', 'default');
+      if (layoutErr && layoutErr.code !== 'PGRST204' && layoutErr.code !== '42703') {
+        return { ok: false, error: layoutErr.message };
+      }
     }
-  } catch {
-    // Non-blocking
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur Supabase paramètres.',
+    };
   }
 }
 
-export async function pushProductToSupabase(product: Product): Promise<void> {
+export async function pushProductToSupabase(
+  product: Product
+): Promise<SupabaseSyncResult> {
   const db = getSupabaseWriteClient();
-  if (!db) return;
+  if (!db) return { ok: false, skipped: true };
   try {
-    await db.from('products').upsert({
+    const { error: upsertErr } = await db.from('products').upsert({
       id: product.id,
       sku: product.sku,
       category: product.category,
@@ -515,6 +563,9 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
       supplier_id: product.supplierId ?? null,
       updated_at: new Date().toISOString(),
     });
+    if (upsertErr) {
+      return { ok: false, error: upsertErr.message };
+    }
 
     const extendedPatch: Record<string, unknown> = {};
     if (product.ean) extendedPatch.ean = product.ean;
@@ -556,13 +607,20 @@ export async function pushProductToSupabase(product: Product): Promise<void> {
     }
 
     if (Object.keys(extendedPatch).length > 0) {
-      await db
+      const { error: extErr } = await db
         .from('products')
         .update(extendedPatch)
         .eq('id', product.id);
+      if (extErr && extErr.code !== 'PGRST204' && extErr.code !== '42703') {
+        return { ok: false, error: extErr.message };
+      }
     }
-  } catch {
-    // Non-blocking
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur Supabase produit.',
+    };
   }
 }
 
@@ -590,9 +648,9 @@ export async function pullSupabaseProductsIntoMemory(
         ? (row.extra_categories as Product['category'][])
         : undefined,
       subCategory: row.sub_category ? String(row.sub_category) : undefined,
-      name: row.name as Product['name'],
-      subtitle: row.subtitle as Product['subtitle'],
-      description: row.description as Product['description'],
+      name: normalizeLocalizedServerField(row.name, String(row.sku || '')),
+      subtitle: normalizeLocalizedServerField(row.subtitle, ''),
+      description: normalizeLocalizedServerField(row.description, ''),
       priceEur: Number(row.price_eur),
       originalPriceEur:
         typeof row.original_price_eur === 'number'
@@ -626,14 +684,14 @@ export async function pullSupabaseProductsIntoMemory(
       stockCount: Number(row.stock_count),
       rating: Number(row.rating),
       reviewCount: Number(row.review_count),
-      homologation: row.homologation as Product['homologation'],
-      deliveryWindow: row.delivery_window as Product['deliveryWindow'],
-      warranty: row.warranty as Product['warranty'],
+      homologation: normalizeLocalizedServerField(row.homologation, 'CE Certifié'),
+      deliveryWindow: normalizeLocalizedServerField(row.delivery_window, '48–72h'),
+      warranty: normalizeLocalizedServerField(row.warranty, 'Garantie 2 ans'),
       highlights: row.highlights as Product['highlights'],
       colorOptions: (row.color_options as Product['colorOptions']) || [],
       batteryOptions:
         (row.battery_options as Product['batteryOptions']) || [],
-      specs: (row.specs as Product['specs']) || [],
+      specs: parseSpecsJsonSafe(row.specs),
       reviews: (row.reviews as Product['reviews']) || [],
       supplierId: row.supplier_id ? String(row.supplier_id) : undefined,
     }));
@@ -645,13 +703,20 @@ export async function pullSupabaseProductsIntoMemory(
   }
 }
 
-export async function deleteProductInSupabase(productId: string): Promise<void> {
+export async function deleteProductInSupabase(
+  productId: string
+): Promise<SupabaseSyncResult> {
   const db = getSupabaseWriteClient();
-  if (!db) return;
+  if (!db) return { ok: false, skipped: true };
   try {
-    await db.from('products').delete().eq('id', productId);
-  } catch {
-    // Non-blocking
+    const { error } = await db.from('products').delete().eq('id', productId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur suppression Supabase.',
+    };
   }
 }
 

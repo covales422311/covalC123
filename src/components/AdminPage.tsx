@@ -46,32 +46,28 @@ import {
   LayoutTemplate,
   Eraser,
 } from 'lucide-react';
-import type {
-  AdminSessionInfo,
-  AdminStockAlert,
-  EmailDispatchLog,
-  ExpeditionMode,
-  HeroSlide,
-  HostedMediaItem,
-  OrderFulfillmentStatus,
-  OrderPaymentStatus,
-  OrderRecord,
-  Product,
-  ProductCategory,
-  StaffPermissions,
-  StoreSettings,
-  SupplierPartner,
+import {
+  ELECTRIC_SCOOTER_SUBCATEGORIES,
+  type AdminSessionInfo,
+  type AdminStockAlert,
+  type EmailDispatchLog,
+  type ExpeditionMode,
+  type HeroSlide,
+  type HostedMediaItem,
+  type OrderFulfillmentStatus,
+  type OrderPaymentStatus,
+  type OrderRecord,
+  type Product,
+  type ProductCategory,
+  type StaffPermissions,
+  type StoreSettings,
+  type SupplierPartner,
 } from '../types/store';
 import {
-  deleteProductFromSupabase,
   getLocalFallbackOrders,
   mergeSettings,
-  resetLocalCatalogToSeed,
   saveAdminSettings,
   saveLocalProductsSnapshot,
-  saveLocalSettingsSnapshot,
-  syncAllProductsToSupabase,
-  syncOrderStatusToSupabase,
   syncProductToSupabase,
 } from '../services/storeRepository';
 import {
@@ -81,6 +77,7 @@ import {
 import {
   deleteHostedMediaFile,
   fetchHostedMediaList,
+  migrateProductMediaToCloud,
   uploadAdminMediaFile,
 } from '../services/mediaUploadService';
 import {
@@ -221,6 +218,10 @@ const IMAGE_PRESETS: { label: string; url: string }[] = [
   {
     label: 'Kit Upgrade VAE (Tige, Selle, Pédales)',
     url: '/src/assets/images/acc_ebike_upgrade_kit_1796710684474.jpg',
+  },
+  {
+    label: 'Scooter Électrique Urbain (50cc / 125cc)',
+    url: '/src/assets/images/electric_scooter_moto_1796742295299.jpg',
   },
   {
     label: 'Pack Sport Montre GPS & Capteurs',
@@ -1158,54 +1159,52 @@ export function AdminPage({
   };
 
   const handlePublishXpAkontcheProduct = async (createdProduct: Product) => {
-    if (!token) return;
-    const nextLocalList = [createdProduct, ...products];
-
-    try {
-      if (token !== 'local-admin-session') {
-        const res = await fetch('/api/admin/products', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(createdProduct),
-        });
-        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
-        if (parsed.ok && parsed.data?.products) {
-          setProducts(parsed.data.products);
-          onProductsUpdated(parsed.data.products);
-          saveLocalProductsSnapshot(parsed.data.products);
-          void syncProductToSupabase(createdProduct);
-          setShowAddForm(false);
-          notifySaved(
-            `Produit "${createdProduct.name.fr}" publié via XP AKONTCHE.`
-          );
-          return;
-        }
-        if (!parsed.apiUnavailable) {
-          notifyError(
-            parsed.error || 'Impossible d’enregistrer le produit sur le serveur.'
-          );
-          return;
-        }
-      }
-    } catch {
-      // Fallback to localStorage below only when server API is unreachable
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour publier un produit dans Supabase.'
+      );
+      return;
     }
 
-    setProducts(nextLocalList);
-    onProductsUpdated(nextLocalList);
-    saveLocalProductsSnapshot(nextLocalList);
-    void syncProductToSupabase(createdProduct);
-    setShowAddForm(false);
-    notifySaved(
-      `Produit "${createdProduct.name.fr}" publié via XP AKONTCHE (localStorage).`
-    );
+    try {
+      const res = await fetch('/api/admin/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(createdProduct),
+      });
+      const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        void syncProductToSupabase(createdProduct);
+        setShowAddForm(false);
+        notifySaved(
+          `Produit "${createdProduct.name.fr}" publié via XP AKONTCHE et enregistré dans Supabase.`
+        );
+        return;
+      }
+      notifyError(
+        parsed.error ||
+          'Impossible d’enregistrer le produit dans Supabase (serveur requis).'
+      );
+    } catch {
+      notifyError(
+        'Erreur réseau lors de la publication vers Supabase. Aucune donnée locale temporaire enregistrée.'
+      );
+    }
   };
 
   const handleDuplicateProduct = async (source: Product) => {
-    if (!token) return;
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour dupliquer un produit dans Supabase.'
+      );
+      return;
+    }
     const cloned: Product = {
       ...structuredClone(source),
       id: `coval-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
@@ -1216,162 +1215,102 @@ export function AdminPage({
         en: `${source.name.en} (Copy)`,
       },
     };
-    const nextLocal = [cloned, ...products];
 
     try {
-      if (token !== 'local-admin-session') {
-        const res = await fetch('/api/admin/products', {
-          method: 'POST',
+      const res = await fetch('/api/admin/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(cloned),
+      });
+      const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        notifySaved(`Modèle "${source.name.fr}" dupliqué et enregistré dans Supabase.`);
+        return;
+      }
+      notifyError(
+        parsed.error || 'Impossible de dupliquer ce modèle dans Supabase.'
+      );
+    } catch {
+      notifyError('Erreur réseau lors de la duplication vers Supabase.');
+    }
+  };
+
+  const handleSaveProduct = async (productId: string) => {
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour modifier un produit dans Supabase.'
+      );
+      return;
+    }
+    const draft = productDrafts[productId];
+    if (!draft) return;
+
+    try {
+      const res = await fetch(
+        `/api/admin/products/${encodeURIComponent(productId)}`,
+        {
+          method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify(cloned),
-        });
-        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
-        if (parsed.ok && parsed.data?.products) {
-          setProducts(parsed.data.products);
-          onProductsUpdated(parsed.data.products);
-          saveLocalProductsSnapshot(parsed.data.products);
-          void syncProductToSupabase(cloned);
-          notifySaved(`Modèle "${source.name.fr}" dupliqué.`);
-          return;
+          body: JSON.stringify({
+            nameFr: draft.nameFr,
+            sku: draft.sku,
+            brand: draft.brand,
+            subCategory: draft.subCategory,
+            category: draft.category,
+            extraCategories: draft.extraCategories.filter(
+              (c) => c !== draft.category
+            ),
+            priceEur: Number(draft.priceEur),
+            originalPriceEur:
+              Number(draft.originalPriceEur) > 0
+                ? Math.round(Number(draft.originalPriceEur))
+                : null,
+            weightKg: Number(draft.weightKg),
+            isBulky: Boolean(draft.isBulky),
+            stockCount: Number(draft.stockCount),
+            reserveStockCount: Number(draft.reserveStockCount ?? 10),
+            inStock: draft.inStock,
+            supplierId: draft.supplierId,
+            modeExpedition: draft.modeExpedition,
+            emailFabricant:
+              draft.modeExpedition === 'dropshipping'
+                ? draft.emailFabricant.trim()
+                : null,
+          }),
         }
-        if (!parsed.apiUnavailable) {
-          notifyError(
-            parsed.error || 'Impossible de dupliquer ce modèle sur le serveur.'
-          );
-          return;
-        }
-      }
-    } catch {
-      // Fall back to localStorage update only when server API is unreachable
-    }
-
-    setProducts(nextLocal);
-    onProductsUpdated(nextLocal);
-    saveLocalProductsSnapshot(nextLocal);
-    void syncProductToSupabase(cloned);
-    notifySaved(`Modèle "${source.name.fr}" dupliqué dans localStorage.`);
-  };
-
-  const handleSaveProduct = async (productId: string) => {
-    if (!token) return;
-    const draft = productDrafts[productId];
-    if (!draft) return;
-
-    const updatedLocal = products.map((p) => {
-      if (p.id !== productId) return p;
-      const qty = Math.max(0, Math.round(Number(draft.stockCount)));
-      const reserveQty = Math.max(
-        0,
-        Math.round(Number(draft.reserveStockCount ?? 10))
       );
-      const inStock = draft.inStock && qty > 0;
-      return {
-        ...p,
-        name: { ...p.name, fr: draft.nameFr.trim() || p.name.fr },
-        sku: draft.sku,
-        brand: draft.brand.trim() || undefined,
-        subCategory: draft.subCategory.trim() || undefined,
-        category: draft.category,
-        extraCategories: draft.extraCategories.filter((c) => c !== draft.category),
-        priceEur: Math.max(0, Math.round(Number(draft.priceEur))),
-        originalPriceEur:
-          Number(draft.originalPriceEur) > 0
-            ? Math.round(Number(draft.originalPriceEur))
-            : undefined,
-        weightKg: Math.max(0.1, Number(draft.weightKg)),
-        isBulky: Boolean(draft.isBulky),
-        stockCount: draft.inStock ? Math.max(1, qty) : 0,
-        reserveStockCount: reserveQty,
-        inStock,
-        supplierId: draft.supplierId,
-        modeExpedition: draft.modeExpedition,
-        isDropship: draft.modeExpedition === 'dropshipping',
-        emailFabricant:
-          draft.modeExpedition === 'dropshipping' && draft.emailFabricant.trim()
-            ? draft.emailFabricant.trim()
-            : undefined,
-      };
-    });
-
-    try {
-      if (token !== 'local-admin-session') {
-        const res = await fetch(
-          `/api/admin/products/${encodeURIComponent(productId)}`,
-          {
-            method: 'PATCH',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              nameFr: draft.nameFr,
-              sku: draft.sku,
-              brand: draft.brand,
-              subCategory: draft.subCategory,
-              category: draft.category,
-              extraCategories: draft.extraCategories.filter(
-                (c) => c !== draft.category
-              ),
-              priceEur: Number(draft.priceEur),
-              originalPriceEur:
-                Number(draft.originalPriceEur) > 0
-                  ? Math.round(Number(draft.originalPriceEur))
-                  : null,
-              weightKg: Number(draft.weightKg),
-              isBulky: Boolean(draft.isBulky),
-              stockCount: Number(draft.stockCount),
-              reserveStockCount: Number(draft.reserveStockCount ?? 10),
-              inStock: draft.inStock,
-              supplierId: draft.supplierId,
-              modeExpedition: draft.modeExpedition,
-              emailFabricant:
-                draft.modeExpedition === 'dropshipping'
-                  ? draft.emailFabricant.trim()
-                  : null,
-            }),
-          }
-        );
-        const parsed = await safeParseJson<{
-          product: Product;
-          products: Product[];
-          error?: string;
-        }>(res);
-        if (parsed.ok && parsed.data?.products && parsed.data?.product) {
-          setProducts(parsed.data.products);
-          onProductsUpdated(parsed.data.products);
-          saveLocalProductsSnapshot(parsed.data.products);
-          void syncProductToSupabase(parsed.data.product);
-          setSavedProductId(productId);
-          window.setTimeout(() => {
-            setSavedProductId((curr) => (curr === productId ? null : curr));
-          }, 1500);
-          return;
-        }
-        if (!parsed.apiUnavailable) {
-          notifyError(
-            parsed.error || 'Impossible d’enregistrer les modifications du produit.'
-          );
-          return;
-        }
+      const parsed = await safeParseJson<{
+        product: Product;
+        products: Product[];
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.products && parsed.data?.product) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        setSavedProductId(productId);
+        notifySaved(`"${draft.nameFr}" mis à jour et enregistré dans Supabase.`);
+        window.setTimeout(() => {
+          setSavedProductId((curr) => (curr === productId ? null : curr));
+        }, 1500);
+        return;
       }
+      notifyError(
+        parsed.error ||
+          'Impossible d’enregistrer les modifications du produit dans Supabase.'
+      );
     } catch {
-      // Fall back to localStorage update only when server API is unreachable
+      notifyError('Erreur réseau lors de la sauvegarde du produit vers Supabase.');
     }
-
-    setProducts(updatedLocal);
-    onProductsUpdated(updatedLocal);
-    saveLocalProductsSnapshot(updatedLocal);
-    const updatedItem = updatedLocal.find((p) => p.id === productId);
-    if (updatedItem) {
-      void syncProductToSupabase(updatedItem);
-    }
-    setSavedProductId(productId);
-    window.setTimeout(() => {
-      setSavedProductId((curr) => (curr === productId ? null : curr));
-    }, 1500);
   };
 
   const openProductMediaEditor = (product: Product) => {
@@ -1473,171 +1412,154 @@ export function AdminPage({
   };
 
   const handleSaveProductMedia = async () => {
-    if (!token || !editingMediaProductId) return;
+    if (!editingMediaProductId) return;
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour enregistrer les médias dans Supabase.'
+      );
+      return;
+    }
+
     const cleanGallery = editingGallery
       .map((u) => u.trim())
       .filter(Boolean);
-    const primaryImage =
+    const rawPrimaryImage =
       cleanGallery[0] ||
       products.find((p) => p.id === editingMediaProductId)?.image ||
       '/placeholder-bike.jpg';
-    const normalizedGallery =
-      cleanGallery.length > 0 ? cleanGallery : [primaryImage];
+    const rawNormalizedGallery =
+      cleanGallery.length > 0 ? cleanGallery : [rawPrimaryImage];
     const normalizedVideo = editingVideoUrl.trim();
 
     setIsSavingProductMedia(true);
     try {
-      if (token !== 'local-admin-session') {
-        const res = await fetch(
-          `/api/admin/products/${encodeURIComponent(editingMediaProductId)}`,
-          {
-            method: 'PATCH',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              image: primaryImage,
-              gallery: normalizedGallery,
-              videoUrl: normalizedVideo || null,
-            }),
-          }
-        );
-        const parsed = await safeParseJson<{
-          product: Product;
-          products: Product[];
-          error?: string;
-        }>(res);
-        if (parsed.ok && parsed.data?.products && parsed.data?.product) {
-          setProducts(parsed.data.products);
-          onProductsUpdated(parsed.data.products);
-          saveLocalProductsSnapshot(parsed.data.products);
-          await syncProductToSupabase(parsed.data.product);
-          setEditingMediaProductId(null);
-          notifySaved(
-            'Photos et vidéo produit enregistrées et synchronisées dans Supabase !'
-          );
-          return;
-        }
-        if (!parsed.apiUnavailable) {
-          notifyError(
-            parsed.error ||
-              'Impossible d’enregistrer les médias du produit sur le serveur.'
-          );
-          return;
-        }
-      }
-
-      const updatedLocal = products.map((p) =>
-        p.id === editingMediaProductId
-          ? {
-              ...p,
-              image: primaryImage,
-              gallery: normalizedGallery,
-              videoUrl: normalizedVideo || undefined,
-            }
-          : p
+      const migrated = await migrateProductMediaToCloud(
+        {
+          image: rawPrimaryImage,
+          gallery: rawNormalizedGallery,
+          videoUrl: normalizedVideo || undefined,
+        },
+        token
       );
-      setProducts(updatedLocal);
-      onProductsUpdated(updatedLocal);
-      saveLocalProductsSnapshot(updatedLocal);
-      const updatedItem = updatedLocal.find((p) => p.id === editingMediaProductId);
-      if (updatedItem) {
-        await syncProductToSupabase(updatedItem);
+      const finalGallery =
+        migrated.gallery.length > 0 ? migrated.gallery : rawNormalizedGallery;
+      const finalPrimary = migrated.image || finalGallery[0] || rawPrimaryImage;
+      const finalVideo = migrated.videoUrl || normalizedVideo;
+
+      const res = await fetch(
+        `/api/admin/products/${encodeURIComponent(editingMediaProductId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            image: finalPrimary,
+            gallery: finalGallery,
+            videoUrl: finalVideo || null,
+          }),
+        }
+      );
+      const parsed = await safeParseJson<{
+        product: Product;
+        products: Product[];
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.products && parsed.data?.product) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        setEditingMediaProductId(null);
+        notifySaved(
+          `Photos et vidéo produit hébergées (${migrated.migratedCount} migré(s)) et enregistrées dans Supabase !`
+        );
+        return;
       }
-      setEditingMediaProductId(null);
-      notifySaved('Médias produit mis à jour et synchronisés dans Supabase !');
+      notifyError(
+        parsed.error ||
+          'Impossible d’enregistrer les médias du produit dans Supabase.'
+      );
     } catch {
-      notifyError('Erreur lors de la sauvegarde des médias produit.');
+      notifyError('Erreur lors de la sauvegarde des médias produit vers Supabase.');
     } finally {
       setIsSavingProductMedia(false);
     }
   };
 
   const handleDeleteProduct = async (product: Product) => {
-    if (!token) return;
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour supprimer un produit de Supabase.'
+      );
+      return;
+    }
     if (products.length <= 1) {
       notifyError('Impossible de supprimer le dernier produit du catalogue.');
       return;
     }
-    const filteredLocal = products.filter((p) => p.id !== product.id);
 
     try {
-      if (token !== 'local-admin-session') {
-        const res = await fetch(
-          `/api/admin/products/${encodeURIComponent(product.id)}`,
-          {
-            method: 'DELETE',
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
-        if (parsed.ok && parsed.data?.products) {
-          setProducts(parsed.data.products);
-          onProductsUpdated(parsed.data.products);
-          saveLocalProductsSnapshot(parsed.data.products);
-          void deleteProductFromSupabase(product.id);
-          notifySaved(`Produit "${product.name.fr}" supprimé.`);
-          return;
+      const res = await fetch(
+        `/api/admin/products/${encodeURIComponent(product.id)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
         }
-        if (!parsed.apiUnavailable) {
-          notifyError(
-            parsed.error || 'Impossible de supprimer ce produit sur le serveur.'
-          );
-          return;
-        }
+      );
+      const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        notifySaved(`Produit "${product.name.fr}" supprimé de Supabase.`);
+        return;
       }
+      notifyError(
+        parsed.error || 'Impossible de supprimer ce produit dans Supabase.'
+      );
     } catch {
-      // Fall back to localStorage update only when server API is unreachable
+      notifyError('Erreur réseau lors de la suppression du produit dans Supabase.');
     }
-
-    setProducts(filteredLocal);
-    onProductsUpdated(filteredLocal);
-    saveLocalProductsSnapshot(filteredLocal);
-    void deleteProductFromSupabase(product.id);
-    notifySaved(`Produit "${product.name.fr}" supprimé du stockage local.`);
   };
 
   const handleResetCatalog = async () => {
-    if (token && token !== 'local-admin-session') {
-      try {
-        const res = await fetch('/api/admin/products/reset', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
-        if (parsed.ok && parsed.data?.products) {
-          setProducts(parsed.data.products);
-          onProductsUpdated(parsed.data.products);
-          saveLocalProductsSnapshot(parsed.data.products);
-          void syncAllProductsToSupabase(parsed.data.products);
-          notifySaved(
-            'Catalogue démonstration réinitialisé et persisté sur le serveur.'
-          );
-          return;
-        }
-        if (!parsed.apiUnavailable) {
-          notifyError(
-            parsed.error || 'Impossible de réinitialiser le catalogue serveur.'
-          );
-          return;
-        }
-      } catch {
-        // fallback to local reset only when server API is unreachable
-      }
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour réinitialiser le catalogue.'
+      );
+      return;
     }
-    const seeded = resetLocalCatalogToSeed();
-    setProducts(seeded);
-    onProductsUpdated(seeded);
-    void syncAllProductsToSupabase(seeded);
-    notifySaved('Catalogue démonstration réinitialisé (9 produits d’origine).');
+    try {
+      const res = await fetch('/api/admin/products/reset', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const parsed = await safeParseJson<{ products: Product[]; error?: string }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        notifySaved('Catalogue démonstration réinitialisé et enregistré.');
+        return;
+      }
+      notifyError(
+        parsed.error || 'Impossible de réinitialiser le catalogue serveur.'
+      );
+    } catch {
+      notifyError('Erreur réseau lors de la réinitialisation du catalogue.');
+    }
   };
 
   const handleAddSupplier = async (e: FormEvent) => {
     e.preventDefault();
     if (!newSupplier.name.trim() || !newSupplier.email.trim()) return;
+    if (!token || token === 'local-admin-session') {
+      notifyError('Session serveur requise pour enregistrer dans Supabase.');
+      return;
+    }
     const created: SupplierPartner = {
       id: `sup-${Date.now()}`,
       name: newSupplier.name.trim(),
@@ -1652,56 +1574,58 @@ export function AdminPage({
       ...settingsDraft,
       suppliers: [created, ...settingsDraft.suppliers],
     };
-    setSettingsDraft(updatedSettings);
-    onSettingsUpdated(updatedSettings);
-    saveLocalSettingsSnapshot(updatedSettings);
-    if (token) {
-      try {
-        await saveAdminSettings(updatedSettings, token);
-      } catch (err) {
-        notifyError(
-          err instanceof Error
-            ? err.message
-            : 'Erreur lors de la sauvegarde du partenaire.'
-        );
-        return;
-      }
+    try {
+      const saved = await saveAdminSettings(updatedSettings, token);
+      setSettingsDraft(saved);
+      onSettingsUpdated(saved);
+      setNewSupplier({
+        name: '',
+        email: '',
+        phone: '',
+        city: '',
+        specialty: 'Vélos & Accessoires',
+        leadTimeDays: 3,
+      });
+      notifySaved(`Partenaire "${created.name}" ajouté et enregistré dans Supabase.`);
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors de la sauvegarde du partenaire dans Supabase.'
+      );
     }
-    setNewSupplier({
-      name: '',
-      email: '',
-      phone: '',
-      city: '',
-      specialty: 'Vélos & Accessoires',
-      leadTimeDays: 3,
-    });
-    notifySaved(`Partenaire "${created.name}" ajouté et sauvegardé.`);
   };
 
   const handleToggleSupplierActive = async (supplierId: string) => {
+    if (!token || token === 'local-admin-session') {
+      notifyError('Session serveur requise pour modifier un partenaire.');
+      return;
+    }
     const updatedSettings: StoreSettings = {
       ...settingsDraft,
       suppliers: settingsDraft.suppliers.map((s) =>
         s.id === supplierId ? { ...s, active: !s.active } : s
       ),
     };
-    setSettingsDraft(updatedSettings);
-    onSettingsUpdated(updatedSettings);
-    saveLocalSettingsSnapshot(updatedSettings);
-    if (token) {
-      try {
-        await saveAdminSettings(updatedSettings, token);
-      } catch (err) {
-        notifyError(
-          err instanceof Error
-            ? err.message
-            : 'Impossible de mettre à jour le statut du partenaire.'
-        );
-      }
+    try {
+      const saved = await saveAdminSettings(updatedSettings, token);
+      setSettingsDraft(saved);
+      onSettingsUpdated(saved);
+      notifySaved('Statut partenaire enregistré dans Supabase.');
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de mettre à jour le statut du partenaire.'
+      );
     }
   };
 
   const handleDeleteSupplier = async (supplierId: string) => {
+    if (!token || token === 'local-admin-session') {
+      notifyError('Session serveur requise pour supprimer un partenaire.');
+      return;
+    }
     if (settingsDraft.suppliers.length <= 1) {
       notifyError('Au moins un partenaire fournisseur actif est requis.');
       return;
@@ -1710,22 +1634,18 @@ export function AdminPage({
       ...settingsDraft,
       suppliers: settingsDraft.suppliers.filter((s) => s.id !== supplierId),
     };
-    setSettingsDraft(updatedSettings);
-    onSettingsUpdated(updatedSettings);
-    saveLocalSettingsSnapshot(updatedSettings);
-    if (token) {
-      try {
-        await saveAdminSettings(updatedSettings, token);
-      } catch (err) {
-        notifyError(
-          err instanceof Error
-            ? err.message
-            : 'Impossible de supprimer ce partenaire sur le serveur.'
-        );
-        return;
-      }
+    try {
+      const saved = await saveAdminSettings(updatedSettings, token);
+      setSettingsDraft(saved);
+      onSettingsUpdated(saved);
+      notifySaved('Partenaire supprimé et synchronisé dans Supabase.');
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de supprimer ce partenaire sur le serveur.'
+      );
     }
-    notifySaved('Partenaire supprimé.');
   };
 
   const handleUpdateOrderStatus = async (
@@ -1735,25 +1655,10 @@ export function AdminPage({
       fulfillmentStatus?: OrderFulfillmentStatus;
     }
   ) => {
-    if (!token) return;
-    const applyLocalOrderUpdate = () => {
-      setOrders((prev) => {
-        const next = prev.map((o) =>
-          o.orderNumber === orderNumber ? { ...o, ...patch } : o
-        );
-        try {
-          window.localStorage.setItem('coval_orders_v2', JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-      void syncOrderStatusToSupabase(orderNumber, patch);
-      notifySaved(`Commande ${orderNumber} mise à jour.`);
-    };
-
-    if (token === 'local-admin-session') {
-      applyLocalOrderUpdate();
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur requise pour modifier le statut d’une commande dans Supabase.'
+      );
       return;
     }
 
@@ -1769,21 +1674,22 @@ export function AdminPage({
           body: JSON.stringify(patch),
         }
       );
-      const parsed = await safeParseJson<{ order: OrderRecord }>(res);
-      if (parsed.apiUnavailable) {
-        applyLocalOrderUpdate();
-        return;
-      }
+      const parsed = await safeParseJson<{ order: OrderRecord; error?: string }>(res);
       if (parsed.ok && parsed.data?.order) {
         setOrders((prev) =>
           prev.map((o) => (o.orderNumber === orderNumber ? parsed.data!.order : o))
         );
-        void syncOrderStatusToSupabase(orderNumber, patch);
+        notifySaved(`Commande ${orderNumber} mise à jour et synchronisée dans Supabase.`);
       } else {
-        notifyError(parsed.error || 'Impossible de modifier le statut de la commande.');
+        notifyError(
+          parsed.error ||
+            'Impossible de modifier le statut de la commande dans Supabase.'
+        );
       }
     } catch {
-      applyLocalOrderUpdate();
+      notifyError(
+        'Erreur réseau lors de la mise à jour de la commande dans Supabase.'
+      );
     }
   };
 
@@ -4582,12 +4488,27 @@ export function AdminPage({
                           onPublishProduct={handlePublishXpAkontcheProduct}
                           onCatalogImported={(nextProducts) => {
                             setProducts(nextProducts);
+                            setProductDrafts(buildDraftsMap(nextProducts));
                             onProductsUpdated(nextProducts);
                             saveLocalProductsSnapshot(nextProducts);
                           }}
                           onCancel={() => setShowAddForm(false)}
                         />
                       )}
+
+                      <datalist id="admin-subcategories-list">
+                        {ELECTRIC_SCOOTER_SUBCATEGORIES.map((sub) => (
+                          <option key={sub} value={sub} />
+                        ))}
+                        <option value="VTT" />
+                        <option value="Cargo" />
+                        <option value="Biporteur" />
+                        <option value="Triporteur" />
+                        <option value="Poussette" />
+                        <option value="Remorque" />
+                        <option value="VSP L6e" />
+                        <option value="Trottinette" />
+                      </datalist>
 
                       <div className="overflow-x-auto border border-slate-200 rounded-xl">
                         <table className="w-full text-left border-collapse text-xs">
@@ -4690,6 +4611,7 @@ export function AdminPage({
                                       />
                                       <input
                                         type="text"
+                                        list="admin-subcategories-list"
                                         aria-label={`Sous-catégorie ${product.sku}`}
                                         value={draft.subCategory}
                                         onChange={(e) =>
@@ -4730,6 +4652,9 @@ export function AdminPage({
                                       </option>
                                       <option value="quadricycles">
                                         Voitures Sans Permis (L6e)
+                                      </option>
+                                      <option value="electric_scooters">
+                                        Scooters Électriques (50cc / 125cc)
                                       </option>
                                       <option value="scooters">
                                         Trottinettes Électriques
@@ -4806,6 +4731,7 @@ export function AdminPage({
                                         [
                                           ['ebikes', 'VAE'],
                                           ['quadricycles', 'VSP'],
+                                          ['electric_scooters', 'Scoot. Élec.'],
                                           ['scooters', 'Trott.'],
                                           ['evolutive', 'Évol.'],
                                           ['accessories', 'Acc.'],
@@ -5827,7 +5753,6 @@ export function AdminPage({
                     const merged = mergeSettings(nextSettings);
                     setSettingsDraft(merged);
                     onSettingsUpdated(merged);
-                    saveLocalSettingsSnapshot(merged);
                   }}
                   onNotify={notifySaved}
                   onError={notifyError}
@@ -5869,7 +5794,6 @@ export function AdminPage({
                     const merged = mergeSettings(updatedSettings);
                     setSettingsDraft(merged);
                     onSettingsUpdated(merged);
-                    saveLocalSettingsSnapshot(merged);
                   }}
                   onNotify={notifySaved}
                   onError={notifyError}

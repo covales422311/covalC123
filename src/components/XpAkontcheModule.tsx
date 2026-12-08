@@ -23,7 +23,10 @@ import type {
   ProductSpec,
   SupplierPartner,
 } from '../types/store';
-import { uploadAdminMediaFile } from '../services/mediaUploadService';
+import {
+  migrateProductMediaToCloud,
+  uploadAdminMediaFile,
+} from '../services/mediaUploadService';
 import {
   runLocalXpAnalyze,
   safeParseJson,
@@ -37,6 +40,7 @@ import {
   buildProductFromNormalizedRow,
   cleanWebScraperRawCsv,
   generateSampleCsvTemplate,
+  isWebScraperRawCsvHeaders,
   normalizeImportRow,
   parseCsvTable,
   type CsvColumnMapping,
@@ -140,6 +144,10 @@ export function XpAkontcheModule({
   const [batchRaw, setBatchRaw] = useState('');
   const [columnMapping, setColumnMapping] = useState<Partial<CsvColumnMapping>>({});
   const [isImportingBatch, setIsImportingBatch] = useState(false);
+  const [cloudBatchProgress, setCloudBatchProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
   const [defaultImportCategory, setDefaultImportCategory] = useState<string>(
     WEB_SCRAPER_DEFAULT_CATEGORIES[0]
   );
@@ -491,8 +499,12 @@ export function XpAkontcheModule({
       : { delimiter: ';', headers: [], rows: [] };
 
   const applyRawCsvContent = (text: string) => {
-    setBatchRaw(text);
     const tbl = parseCsvTable(text);
+    if (tbl.headers.length > 0 && isWebScraperRawCsvHeaders(tbl.headers)) {
+      applyCleanedWebScraperContent(text);
+      return;
+    }
+    setBatchRaw(text);
     if (tbl.headers.length > 0) {
       setColumnMapping(autoDetectCsvMapping(tbl.headers));
     }
@@ -539,7 +551,11 @@ export function XpAkontcheModule({
     setBatchFormat('csv');
     setRawWebScraperSource(rawText);
     setWebScraperStats(stats);
-    applyRawCsvContent(cleanedCsv);
+    setBatchRaw(cleanedCsv);
+    const cleanedTbl = parseCsvTable(cleanedCsv);
+    if (cleanedTbl.headers.length > 0) {
+      setColumnMapping(autoDetectCsvMapping(cleanedTbl.headers));
+    }
     if (stats.productsCleaned > 0) {
       setAiError(null);
       setAiStatus(
@@ -560,49 +576,28 @@ export function XpAkontcheModule({
     e.target.value = '';
   };
 
-  const runClientBatchFallback = async () => {
-    let rawRows: Record<string, unknown>[] = [];
+  const prepareEffectiveBatchPayload = () => {
     if (batchFormat === 'json') {
-      const decoded = parseJsonSafely<unknown>(batchRaw);
-      const arr = Array.isArray(decoded)
-        ? decoded
-        : (decoded as { products?: unknown[] } | null)?.products || [];
-      if (Array.isArray(arr)) rawRows = arr as Record<string, unknown>[];
-    } else {
-      rawRows = parseCsvTable(batchRaw).rows;
+      return { effectiveRaw: batchRaw, effectiveMapping: undefined };
     }
-    const existingList: Product[] = await (async () => {
-      try {
-        const fetched = await fetchCatalogProducts();
-        if (Array.isArray(fetched) && fetched.length > 0) return [...fetched];
-      } catch {
-        // fallback to seed
-      }
-      return [...SEED_PRODUCTS];
-    })();
-
-    let importedCount = 0;
-    rawRows.forEach((row, idx) => {
-      const norm = normalizeImportRow(row, columnMapping, idx);
-      if (!norm) return;
-      const existing = existingList.find((p) => p.id === norm.id || p.sku === norm.sku);
-      if (existing) {
-        Object.assign(existing, buildProductFromNormalizedRow(norm));
-      } else {
-        existingList.unshift(buildProductFromNormalizedRow(norm));
-      }
-      importedCount += 1;
-    });
-
-    if (importedCount === 0) {
-      setAiError('Aucune ligne valide détectée pour l’import.');
-      return;
+    let effectiveRaw = batchRaw;
+    let tbl = parseCsvTable(effectiveRaw);
+    if (tbl.headers.length > 0 && isWebScraperRawCsvHeaders(tbl.headers)) {
+      const { cleanedCsv } = cleanWebScraperRawCsv(effectiveRaw, defaultImportCategory);
+      effectiveRaw = cleanedCsv;
+      tbl = parseCsvTable(effectiveRaw);
     }
-    onCatalogImported?.(existingList);
-    setAiStatus(`${importedCount} article(s) importé(s) dans le catalogue.`);
-    setBatchRaw('');
-    setRawWebScraperSource('');
-    setWebScraperStats(null);
+    const detected =
+      tbl.headers.length > 0 ? autoDetectCsvMapping(tbl.headers) : {};
+    const effectiveMapping: Partial<CsvColumnMapping> = {
+      ...detected,
+      ...Object.fromEntries(
+        Object.entries(columnMapping).filter(
+          ([, v]) => typeof v === 'string' && v.trim().length > 0
+        )
+      ),
+    };
+    return { effectiveRaw, effectiveMapping };
   };
 
   const handleRunBatchImport = async () => {
@@ -610,15 +605,81 @@ export function XpAkontcheModule({
       setAiError('Collez un contenu CSV/JSON ou chargez un fichier d’import.');
       return;
     }
+    if (!token || token === 'local-admin-session') {
+      setAiError(
+        'Session serveur administrateur requise pour transférer les médias vers le cloud et enregistrer les produits dans Supabase.'
+      );
+      return;
+    }
+
     setIsImportingBatch(true);
     setAiError(null);
     setAiStatus(null);
-    if (token === 'local-admin-session') {
-      await runClientBatchFallback();
-      setIsImportingBatch(false);
-      return;
-    }
+    setCloudBatchProgress({
+      percent: 5,
+      label: 'Analyse et normalisation du fichier catalogue…',
+    });
+
+    const { effectiveRaw, effectiveMapping } = prepareEffectiveBatchPayload();
     try {
+      let rawRows: Record<string, unknown>[] = [];
+      if (batchFormat === 'json') {
+        const decoded = parseJsonSafely<unknown>(effectiveRaw);
+        const arr = Array.isArray(decoded)
+          ? decoded
+          : (decoded as { products?: unknown[] } | null)?.products || [];
+        if (!Array.isArray(arr)) {
+          setAiError('Format JSON invalide.');
+          return;
+        }
+        rawRows = arr as Record<string, unknown>[];
+      } else {
+        rawRows = parseCsvTable(effectiveRaw).rows;
+      }
+
+      const builtItems: Product[] = [];
+      for (let idx = 0; idx < rawRows.length; idx += 1) {
+        const norm = normalizeImportRow(rawRows[idx], effectiveMapping, idx);
+        if (!norm) continue;
+        builtItems.push(buildProductFromNormalizedRow(norm));
+      }
+
+      if (builtItems.length === 0) {
+        setAiError(
+          'Aucune ligne produit exploitable détectée (Nom / colonnes obligatoires manquantes).'
+        );
+        return;
+      }
+
+      let totalMigrated = 0;
+      let totalFailed = 0;
+      for (let i = 0; i < builtItems.length; i += 1) {
+        const item = builtItems[i];
+        setCloudBatchProgress({
+          percent: Math.round(((i + 0.2) / builtItems.length) * 88),
+          label: `Migration Cloudinary (${i + 1}/${builtItems.length}) : ${item.name.fr.slice(0, 32)}…`,
+        });
+        const migrated = await migrateProductMediaToCloud(
+          {
+            image: item.image,
+            gallery: item.gallery,
+            videoUrl: item.videoUrl,
+          },
+          token
+        );
+        item.image = migrated.image || item.image;
+        item.gallery =
+          migrated.gallery.length > 0 ? migrated.gallery : item.gallery;
+        item.videoUrl = migrated.videoUrl || undefined;
+        totalMigrated += migrated.migratedCount;
+        totalFailed += migrated.failedCount;
+      }
+
+      setCloudBatchProgress({
+        percent: 94,
+        label: 'Enregistrement dans Supabase…',
+      });
+
       const res = await fetch('/api/admin/products/import', {
         method: 'POST',
         headers: {
@@ -626,49 +687,66 @@ export function XpAkontcheModule({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          format: batchFormat,
-          rawContent: batchRaw,
-          columnMapping: batchFormat === 'csv' ? columnMapping : undefined,
+          items: builtItems,
+          defaultCategory: defaultImportCategory,
         }),
       });
       const parsed = await safeParseJson<{
         importedCount?: number;
         products?: Product[];
+        supabaseSynced?: boolean;
         error?: string;
       }>(res);
-      if (parsed.apiUnavailable) {
-        await runClientBatchFallback();
-        return;
-      }
-      if (!parsed.ok || !parsed.data?.products) {
+      if (parsed.apiUnavailable || !parsed.ok || !parsed.data?.products) {
         setAiError(
-          parsed.error || `Import refusé (${res.status}). Vérifiez le format.`
+          parsed.error ||
+            `Échec de l’importation Supabase (${res.status}). Vérifiez votre connexion et les données.`
         );
         return;
       }
+
+      setCloudBatchProgress({
+        percent: 100,
+        label: 'Import terminé !',
+      });
       onCatalogImported?.(parsed.data.products);
       setAiStatus(
-        `${parsed.data.importedCount || 0} article(s) importé(s) ou mis à jour dans le catalogue (HT / TVA / TTC calculés).`
+        `${parsed.data.importedCount || builtItems.length} article(s) importé(s) · ${totalMigrated} média(s) transféré(s) vers le cloud${
+          totalFailed > 0 ? ` (${totalFailed} média(s) conservé(s) en secours)` : ''
+        } · Enregistré(s) dans Supabase.`
       );
       setBatchRaw('');
       setColumnMapping({});
       setRawWebScraperSource('');
       setWebScraperStats(null);
-    } catch {
-      await runClientBatchFallback();
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur réseau lors de la migration cloud et de l’import Supabase.'
+      );
     } finally {
       setIsImportingBatch(false);
+      window.setTimeout(() => setCloudBatchProgress(null), 1100);
     }
   };
 
   const handlePublish = async (e: FormEvent) => {
     e.preventDefault();
+    if (!token || token === 'local-admin-session') {
+      setAiError(
+        'Session serveur administrateur requise pour publier un produit dans Supabase.'
+      );
+      return;
+    }
+
     const resolvedTitleFr =
       nameFr.trim() ||
       descriptionFr.trim().split(/[.!?\n]/)[0]?.slice(0, 68) ||
       'Nouveau modèle électrique';
-    const gallery = photos.filter((p) => p.trim().length > 0);
-    const mainImg = gallery[0] || imagePresets[0]?.url || DEFAULT_IMAGE;
+    const rawGallery = photos.filter((p) => p.trim().length > 0);
+    const rawMainImg = rawGallery[0] || imagePresets[0]?.url || DEFAULT_IMAGE;
+    const rawVideo = videoUrl.trim();
     const finalPrice = applyMinus26
       ? Math.max(1, Math.round(priceEur * 0.74))
       : Math.max(1, Math.round(priceEur));
@@ -679,54 +757,83 @@ export function XpAkontcheModule({
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const newProduct: Product = {
-      id: `prod-xp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
-      sku:
-        sku.trim() ||
-        `XP-${category.slice(0, 2).toUpperCase()}-${Math.floor(
-          1000 + Math.random() * 9000
-        )}`,
-      category,
-      name: {
-        fr: resolvedTitleFr,
-        de: nameDe.trim() || resolvedTitleFr,
-        en: nameEn.trim() || resolvedTitleFr,
-      },
-      subtitle: {
-        fr:
-          subtitleFr.trim() ||
-          `Modèle ${
-            category === 'quadricycles'
-              ? 'L6e sans permis'
-              : category === 'scooters'
-              ? 'Trottinette CE EN 17128'
-              : category === 'evolutive'
-              ? 'Évolutif sans outil'
-              : 'certifié CE'
-          } · Préparé en France`,
-        de:
-          subtitleFr.trim() || 'Geprüftes Elektromodell · CE-Zertifizierung',
-        en:
-          subtitleFr.trim() || 'Certified electric mobility · Prepared in France',
-      },
-      description: {
-        fr:
-          descriptionFr.trim() ||
-          'Produit ajouté via XP AKONTCHE : contrôlé sur banc d’essai en France avec garantie légale de conformité 2 ans.',
-        de:
-          descriptionDe.trim() ||
-          descriptionFr.trim() ||
-          'In Frankreich geprüftes Elektromodell mit 2 Jahren Garantie.',
-        en:
-          descriptionEn.trim() ||
-          descriptionFr.trim() ||
-          'Electric mobility model bench-tested in France with 2-year EU warranty.',
-      },
-      priceEur: finalPrice,
-      weightKg: weightNum,
-      image: mainImg,
-      gallery: gallery.length > 0 ? gallery : [mainImg],
-      videoUrl: videoUrl.trim() || undefined,
+    setIsPublishing(true);
+    setAiError(null);
+    try {
+      const migrated = await migrateProductMediaToCloud(
+        {
+          image: rawMainImg,
+          gallery: rawGallery.length > 0 ? rawGallery : [rawMainImg],
+          videoUrl: rawVideo || undefined,
+        },
+        token
+      );
+      const gallery =
+        migrated.gallery.length > 0 ? migrated.gallery : [migrated.image || rawMainImg];
+      const mainImg = migrated.image || gallery[0] || rawMainImg;
+      const finalVideoUrl = migrated.videoUrl || undefined;
+      const subCategory =
+        category === 'electric_scooters'
+          ? /125|l3e/i.test(`${resolvedTitleFr} ${homologationText}`)
+            ? 'Scooters 125cc équiv.'
+            : 'Scooters Urbains 50cc équiv.'
+          : undefined;
+
+      const newProduct: Product = {
+        id: `prod-xp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+        sku:
+          sku.trim() ||
+          `XP-${category.slice(0, 2).toUpperCase()}-${Math.floor(
+            1000 + Math.random() * 9000
+          )}`,
+        category,
+        subCategory,
+        isBulky:
+          category === 'quadricycles' ||
+          category === 'ebikes' ||
+          category === 'electric_scooters',
+        name: {
+          fr: resolvedTitleFr,
+          de: nameDe.trim() || resolvedTitleFr,
+          en: nameEn.trim() || resolvedTitleFr,
+        },
+        subtitle: {
+          fr:
+            subtitleFr.trim() ||
+            `Modèle ${
+              category === 'quadricycles'
+                ? 'L6e sans permis'
+                : category === 'electric_scooters'
+                ? 'Scooter Électrique CE L1e / L3e (50cc / 125cc)'
+                : category === 'scooters'
+                ? 'Trottinette CE EN 17128'
+                : category === 'evolutive'
+                ? 'Évolutif sans outil'
+                : 'certifié CE'
+            } · Préparé en France`,
+          de:
+            subtitleFr.trim() || 'Geprüftes Elektromodell · CE-Zertifizierung',
+          en:
+            subtitleFr.trim() || 'Certified electric mobility · Prepared in France',
+        },
+        description: {
+          fr:
+            descriptionFr.trim() ||
+            'Produit ajouté via XP AKONTCHE : contrôlé sur banc d’essai en France avec garantie légale de conformité 2 ans.',
+          de:
+            descriptionDe.trim() ||
+            descriptionFr.trim() ||
+            'In Frankreich geprüftes Elektromodell mit 2 Jahren Garantie.',
+          en:
+            descriptionEn.trim() ||
+            descriptionFr.trim() ||
+            'Electric mobility model bench-tested in France with 2-year EU warranty.',
+        },
+        priceEur: finalPrice,
+        weightKg: weightNum,
+        image: mainImg,
+        gallery,
+        videoUrl: finalVideoUrl,
       inStock: stockNum > 0,
       stockCount: stockNum,
       rating: 4.9,
@@ -841,10 +948,8 @@ export function XpAkontcheModule({
           ? emailFabricant.trim()
           : undefined,
       compatibiliteTags: parsedTags.length > 0 ? parsedTags : undefined,
-    };
+      };
 
-    setIsPublishing(true);
-    try {
       await onPublishProduct(newProduct);
     } finally {
       setIsPublishing(false);
@@ -1265,6 +1370,11 @@ export function XpAkontcheModule({
             </div>
           )}
 
+          <MediaUploadProgress
+            percent={cloudBatchProgress?.percent ?? null}
+            label={cloudBatchProgress?.label || 'Migration cloud & sauvegarde Supabase…'}
+          />
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -1286,7 +1396,7 @@ export function XpAkontcheModule({
               )}
               <span>
                 {isImportingBatch
-                  ? 'Import en cours...'
+                  ? 'Migration cloud & import…'
                   : 'Importer en 1 clic dans le catalogue'}
               </span>
             </button>
@@ -1565,7 +1675,7 @@ export function XpAkontcheModule({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Catégorie (5 Univers) *
+                  Catégorie (6 Univers) *
                 </label>
                 <select
                   value={category}
@@ -1577,6 +1687,9 @@ export function XpAkontcheModule({
                   <option value="ebikes">Vélos Électriques (VAE)</option>
                   <option value="quadricycles">
                     Voitures Sans Permis (L6e)
+                  </option>
+                  <option value="electric_scooters">
+                    Scooters Électriques (50cc / 125cc)
                   </option>
                   <option value="scooters">Trottinettes Électriques</option>
                   <option value="evolutive">

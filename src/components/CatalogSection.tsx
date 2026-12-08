@@ -10,12 +10,13 @@ import {
   ChevronRight,
   Home,
 } from 'lucide-react';
-import type {
-  Currency,
-  Language,
-  Product,
-  ProductCategory,
-  SortOption,
+import {
+  ELECTRIC_SCOOTER_SUBCATEGORIES,
+  type Currency,
+  type Language,
+  type Product,
+  type ProductCategory,
+  type SortOption,
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { formatPrice } from '../utils/currency';
@@ -27,7 +28,7 @@ export type AvailabilityFilter = 'all' | 'in_stock' | 'preorder';
 export type BudgetFilter = 'all' | 'under_600' | 'under_3000' | 'under_11000';
 export type RangeFilter = 'all' | '100' | '140';
 export type PowerFilter = 'all' | '250w' | '4000w_plus';
-export type HomologationFilter = 'all' | 'en15194' | 'l6e';
+export type HomologationFilter = 'all' | 'en15194' | 'l6e' | 'l1e_l3e';
 export type SpeedFilter = 'all' | '25' | '45';
 
 interface CatalogSectionProps {
@@ -391,6 +392,7 @@ export function CatalogSection({
     ebikes: t.catalog.ebikes,
     quadricycles: t.catalog.quadricycles,
     scooters: t.catalog.scooters,
+    electric_scooters: t.catalog.electricScooters,
     evolutive: t.catalog.evolutive,
     accessories: t.catalog.accessories,
   };
@@ -399,6 +401,7 @@ export function CatalogSection({
     { id: 'all', label: t.catalog.all },
     { id: 'quadricycles', label: t.catalog.quadricycles },
     { id: 'ebikes', label: t.catalog.ebikes },
+    { id: 'electric_scooters', label: t.catalog.electricScooters },
     { id: 'scooters', label: t.catalog.scooters },
     { id: 'evolutive', label: t.catalog.evolutive },
     { id: 'accessories', label: t.catalog.accessories },
@@ -406,7 +409,8 @@ export function CatalogSection({
 
   // Extract clickable sub-categories dynamically from real base products
   const dynamicSubCategories = useMemo(() => {
-    const sourceList = (allProducts && allProducts.length > 0 ? allProducts : products).filter(
+    const baseCatalog = allProducts && allProducts.length > 0 ? allProducts : products;
+    const sourceList = baseCatalog.filter(
       (p) =>
         selectedCategory === 'all' ||
         p.category === selectedCategory ||
@@ -418,6 +422,49 @@ export function CatalogSection({
         const key = p.subCategory.trim();
         countsMap.set(key, (countsMap.get(key) || 0) + 1);
       }
+    }
+
+    if (selectedCategory === 'electric_scooters') {
+      const merged = new Map<string, number>();
+      for (const preset of ELECTRIC_SCOOTER_SUBCATEGORIES) {
+        const lowerPreset = preset.toLowerCase();
+        const directCount = countsMap.get(preset) || 0;
+        const inferredCount = sourceList.filter((p) => {
+          const corpus = `${p.subCategory || ''} ${p.name.fr} ${p.subtitle.fr} ${p.homologation.fr}`.toLowerCase();
+          if (lowerPreset.includes('50cc')) {
+            return (
+              p.subCategory === preset ||
+              corpus.includes('50cc') ||
+              corpus.includes('50 cc') ||
+              corpus.includes('l1e')
+            );
+          }
+          if (lowerPreset.includes('125cc')) {
+            return (
+              p.subCategory === preset ||
+              corpus.includes('125cc') ||
+              corpus.includes('125 cc') ||
+              corpus.includes('l3e') ||
+              corpus.includes('maxi')
+            );
+          }
+          return (
+            p.subCategory === preset ||
+            corpus.includes('batterie') ||
+            corpus.includes('accessoire') ||
+            corpus.includes('chargeur')
+          );
+        }).length;
+        merged.set(preset, Math.max(directCount, inferredCount));
+      }
+      for (const [k, v] of countsMap.entries()) {
+        if (!merged.has(k)) merged.set(k, v);
+      }
+      return Array.from(merged.entries()).map(([name, count]) => ({
+        id: name,
+        label: name,
+        count,
+      }));
     }
 
     const fromDb = Array.from(countsMap.entries())
@@ -575,8 +622,9 @@ export function CatalogSection({
           </div>
         </div>
 
-        {/* Grouped Sub-Category Filter Strip for Accessories (7 Universes) */}
-        {selectedCategory === 'accessories' &&
+        {/* Grouped Sub-Category Filter Strip for Accessories & Electric Scooters */}
+        {(selectedCategory === 'accessories' ||
+          selectedCategory === 'electric_scooters') &&
           onSubCategoryChange &&
           dynamicSubCategories.length > 0 && (
             <div className="mb-6 bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2">
@@ -589,14 +637,16 @@ export function CatalogSection({
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                Tous les accessoires
+                {selectedCategory === 'electric_scooters'
+                  ? 'Tous les scooters électriques'
+                  : 'Tous les accessoires'}
               </button>
               {dynamicSubCategories.map((seg) => {
                 const active =
                   subCategoryFilter.toLowerCase() === seg.id.toLowerCase();
                 return (
                   <button
-                    key={`acc-chip-${seg.id}`}
+                    key={`chip-${seg.id}`}
                     type="button"
                     onClick={() =>
                       onSubCategoryChange(active ? 'all' : seg.id)
@@ -935,6 +985,7 @@ export function CatalogSection({
                   [
                     { id: 'all', label: t.catalog.filterAllHomologations },
                     { id: 'en15194', label: 'CE EN 15194 (VAE 25 km/h)' },
+                    { id: 'l1e_l3e', label: 'CE L1e / L3e (Scooters 50/125cc)' },
                     { id: 'l6e', label: 'CE L6e (Sans permis 45 km/h)' },
                   ] as const
                 ).map((opt) => (

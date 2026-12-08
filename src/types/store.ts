@@ -6,8 +6,15 @@ export type ProductCategory =
   | 'ebikes'
   | 'quadricycles'
   | 'scooters'
+  | 'electric_scooters'
   | 'evolutive'
   | 'accessories';
+
+export const ELECTRIC_SCOOTER_SUBCATEGORIES = [
+  'Scooters Urbains 50cc équiv.',
+  'Scooters 125cc équiv.',
+  'Accessoires & Batteries Scooters',
+] as const;
 
 export interface LocalizedText {
   fr: string;
@@ -180,6 +187,7 @@ export interface ShippingBreakdown {
   quadricycles: number;
   ebikes: number;
   scooters: number;
+  electric_scooters?: number;
   evolutive: number;
   accessories: number;
   accessoriesFreeViaVehicle: boolean;

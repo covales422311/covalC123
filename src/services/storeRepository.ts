@@ -9,6 +9,7 @@ import type {
 } from '../types/store';
 import { safeParseJson } from './localAdminFallback';
 import { normalizeHomeLayoutSettings } from '../utils/homeLayout';
+import { parseSpecsJsonSafe } from '../utils/csvCatalogImport';
 
 const LEGACY_SETTINGS_LS_KEY = 'coval_store_settings_v3';
 const LEGACY_SETTINGS_LOCAL_DIRTY_KEY = 'coval_store_settings_local_v3';
@@ -320,6 +321,34 @@ export async function saveAdminSettings(
   return mergeSettings(parsed.data.settings);
 }
 
+function normalizeLocalizedField(
+  raw: unknown,
+  fallback = ''
+): { fr: string; de: string; en: string } {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return { fr: trimmed || fallback, de: trimmed || fallback, en: trimmed || fallback };
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const fr = String(obj.fr || obj.en || obj.de || fallback || '').trim();
+    const de = String(obj.de || fr || fallback || '').trim();
+    const en = String(obj.en || fr || fallback || '').trim();
+    return { fr, de, en };
+  }
+  return { fr: fallback, de: fallback, en: fallback };
+}
+
+function normalizeProductRecord(row: Product): Product {
+  return {
+    ...row,
+    name: normalizeLocalizedField(row.name, row.sku),
+    subtitle: normalizeLocalizedField(row.subtitle, ''),
+    description: normalizeLocalizedField(row.description, ''),
+    specs: parseSpecsJsonSafe(row.specs),
+  };
+}
+
 function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
   return withDefaultSuppliers(
     data.map((row: Record<string, unknown>) => ({
@@ -332,9 +361,9 @@ function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
         ? (row.extra_categories as Product['category'][])
         : undefined,
       subCategory: row.sub_category ? String(row.sub_category) : undefined,
-      name: row.name as Product['name'],
-      subtitle: row.subtitle as Product['subtitle'],
-      description: row.description as Product['description'],
+      name: normalizeLocalizedField(row.name, String(row.sku || '')),
+      subtitle: normalizeLocalizedField(row.subtitle, ''),
+      description: normalizeLocalizedField(row.description, ''),
       priceEur: Number(row.price_eur),
       originalPriceEur:
         typeof row.original_price_eur === 'number'
@@ -368,14 +397,14 @@ function mapSupabaseProductRows(data: Record<string, unknown>[]): Product[] {
       stockCount: Number(row.stock_count),
       rating: Number(row.rating),
       reviewCount: Number(row.review_count),
-      homologation: row.homologation as Product['homologation'],
-      deliveryWindow: row.delivery_window as Product['deliveryWindow'],
-      warranty: row.warranty as Product['warranty'],
+      homologation: normalizeLocalizedField(row.homologation, 'CE Certifié'),
+      deliveryWindow: normalizeLocalizedField(row.delivery_window, '48–72h'),
+      warranty: normalizeLocalizedField(row.warranty, 'Garantie 2 ans'),
       highlights: row.highlights as Product['highlights'],
       colorOptions: (row.color_options as Product['colorOptions']) || [],
       batteryOptions:
         (row.battery_options as Product['batteryOptions']) || [],
-      specs: (row.specs as Product['specs']) || [],
+      specs: parseSpecsJsonSafe(row.specs),
       reviews: (row.reviews as Product['reviews']) || [],
       supplierId: row.supplier_id ? String(row.supplier_id) : undefined,
     }))
@@ -408,7 +437,7 @@ export async function fetchCatalogProducts(): Promise<Product[]> {
       Array.isArray(parsed.data?.products) &&
       parsed.data.products.length > 0
     ) {
-      return withDefaultSuppliers(parsed.data.products);
+      return withDefaultSuppliers(parsed.data.products.map(normalizeProductRecord));
     }
   } catch {
     // Fallback catalogue de démonstration intégré

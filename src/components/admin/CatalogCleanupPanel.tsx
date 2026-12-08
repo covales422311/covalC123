@@ -32,6 +32,7 @@ const CATEGORY_LABELS: Record<ProductCategory, string> = {
   ebikes: 'Vélos électriques (VAE)',
   quadricycles: 'Quadricycles L6e (VSP)',
   scooters: 'Trottinettes électriques',
+  electric_scooters: 'Scooters électriques (50cc / 125cc)',
   evolutive: 'Engins évolutifs',
   accessories: 'Accessoires & Pièces',
 };

@@ -329,6 +329,15 @@ export function Footer({
               <li>
                 <button
                   type="button"
+                  onClick={() => onSelectCategory('quadricycles')}
+                  className="hover:text-white transition-colors text-left cursor-pointer"
+                >
+                  {t.catalog.quadricycles}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onSelectCategory('ebikes')}
                   className="hover:text-white transition-colors text-left cursor-pointer"
                 >
@@ -338,10 +347,28 @@ export function Footer({
               <li>
                 <button
                   type="button"
-                  onClick={() => onSelectCategory('quadricycles')}
+                  onClick={() => onSelectCategory('electric_scooters')}
                   className="hover:text-white transition-colors text-left cursor-pointer"
                 >
-                  {t.catalog.quadricycles}
+                  {t.catalog.electricScooters}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onSelectCategory('scooters')}
+                  className="hover:text-white transition-colors text-left cursor-pointer"
+                >
+                  {t.catalog.scooters}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onSelectCategory('evolutive')}
+                  className="hover:text-white transition-colors text-left cursor-pointer"
+                >
+                  {t.catalog.evolutive}
                 </button>
               </li>
               <li>

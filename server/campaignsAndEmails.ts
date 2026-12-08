@@ -11,7 +11,11 @@ import type {
 } from '../src/types/store.ts';
 import { buildDefaultAutoCampaign } from '../src/utils/seasonalCampaigns.ts';
 import { resolveServerDataDir } from './dataDir.ts';
-import { getSupabasePublicClient, getSupabaseServiceClient } from './supabaseSync.ts';
+import {
+  getSupabasePublicClient,
+  getSupabaseServiceClient,
+  type SupabaseSyncResult,
+} from './supabaseSync.ts';
 
 const DATA_DIR = resolveServerDataDir();
 const CAMPAIGNS_EMAILS_FILE = path.join(DATA_DIR, 'campaigns-emails-state.json');
@@ -237,11 +241,13 @@ function mapSupabaseTemplateRow(row: Record<string, unknown>): EmailTemplateConf
   };
 }
 
-async function syncCampaignToSupabase(c: SeasonalCampaign): Promise<void> {
+async function syncCampaignToSupabase(
+  c: SeasonalCampaign
+): Promise<SupabaseSyncResult> {
   const db = getSupabaseServiceClient() || getSupabasePublicClient();
-  if (!db) return;
+  if (!db) return { ok: false, skipped: true };
   try {
-    await db.from('campagnes_saisonnieres').upsert({
+    const { error } = await db.from('campagnes_saisonnieres').upsert({
       id: c.id,
       title: c.title,
       subtitle: c.subtitle,
@@ -258,26 +264,38 @@ async function syncCampaignToSupabase(c: SeasonalCampaign): Promise<void> {
       promoted_product_ids: c.promotedProductIds || [],
       updated_at: new Date().toISOString(),
     });
-  } catch {
-    // Non-blocking if table migration has not been executed yet
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur Supabase campagne.',
+    };
   }
 }
 
-async function deleteCampaignInSupabase(id: string): Promise<void> {
-  const db = getSupabaseServiceClient();
-  if (!db) return;
+async function deleteCampaignInSupabase(id: string): Promise<SupabaseSyncResult> {
+  const db = getSupabaseServiceClient() || getSupabasePublicClient();
+  if (!db) return { ok: false, skipped: true };
   try {
-    await db.from('campagnes_saisonnieres').delete().eq('id', id);
-  } catch {
-    // Non-blocking
+    const { error } = await db.from('campagnes_saisonnieres').delete().eq('id', id);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur suppression campagne Supabase.',
+    };
   }
 }
 
-async function syncTemplateToSupabase(tpl: EmailTemplateConfig): Promise<void> {
-  const db = getSupabaseServiceClient();
-  if (!db) return;
+async function syncTemplateToSupabase(
+  tpl: EmailTemplateConfig
+): Promise<SupabaseSyncResult> {
+  const db = getSupabaseServiceClient() || getSupabasePublicClient();
+  if (!db) return { ok: false, skipped: true };
   try {
-    await db.from('email_templates').upsert(
+    const { error } = await db.from('email_templates').upsert(
       {
         template_key: tpl.templateKey,
         subject: tpl.subject,
@@ -294,8 +312,13 @@ async function syncTemplateToSupabase(tpl: EmailTemplateConfig): Promise<void> {
       },
       { onConflict: 'template_key' }
     );
-  } catch {
-    // Non-blocking
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erreur Supabase modèle e-mail.',
+    };
   }
 }
 
@@ -416,7 +439,11 @@ export function listCampaigns(): SeasonalCampaign[] {
 
 export async function upsertCampaign(
   input: Partial<SeasonalCampaign>
-): Promise<SeasonalCampaign> {
+): Promise<{
+  campaign: SeasonalCampaign;
+  supabaseSynced: boolean;
+  supabaseError?: string;
+}> {
   const nowIso = new Date().toISOString();
   const id =
     input.id && input.id.trim()
@@ -467,15 +494,27 @@ export async function upsertCampaign(
   }
 
   await persistDiskState();
-  void syncCampaignToSupabase(saved);
-  return saved;
+  const syncRes = await syncCampaignToSupabase(saved);
+  return {
+    campaign: saved,
+    supabaseSynced: syncRes.ok,
+    supabaseError: syncRes.error,
+  };
 }
 
-export async function deleteCampaign(id: string): Promise<SeasonalCampaign[]> {
+export async function deleteCampaign(id: string): Promise<{
+  campaigns: SeasonalCampaign[];
+  supabaseSynced: boolean;
+  supabaseError?: string;
+}> {
   state.campaigns = state.campaigns.filter((c) => c.id !== id);
   await persistDiskState();
-  void deleteCampaignInSupabase(id);
-  return state.campaigns;
+  const syncRes = await deleteCampaignInSupabase(id);
+  return {
+    campaigns: state.campaigns,
+    supabaseSynced: syncRes.ok,
+    supabaseError: syncRes.error,
+  };
 }
 
 export function listEmailTemplates(
@@ -508,7 +547,11 @@ export async function updateEmailTemplate(
   key: EmailTemplateKey,
   patch: Partial<EmailTemplateConfig>,
   settings?: StoreSettings
-): Promise<EmailTemplateConfig> {
+): Promise<{
+  template: EmailTemplateConfig;
+  supabaseSynced: boolean;
+  supabaseError?: string;
+}> {
   const current = getEmailTemplate(key, settings);
   const updated: EmailTemplateConfig = {
     ...current,
@@ -549,8 +592,12 @@ export async function updateEmailTemplate(
   }
 
   await persistDiskState();
-  void syncTemplateToSupabase(updated);
-  return updated;
+  const syncRes = await syncTemplateToSupabase(updated);
+  return {
+    template: updated,
+    supabaseSynced: syncRes.ok,
+    supabaseError: syncRes.error,
+  };
 }
 
 export async function createOrRefreshNewsletterSubscriber(

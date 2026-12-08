@@ -96,13 +96,17 @@ CREATE TABLE IF NOT EXISTS public.categories (
   id TEXT PRIMARY KEY,
   parent_id TEXT REFERENCES public.categories(id) ON DELETE SET NULL,
   slug TEXT UNIQUE NOT NULL,
-  universe TEXT NOT NULL CHECK (universe IN ('ebikes', 'quadricycles', 'scooters', 'evolutive', 'accessories')),
+  universe TEXT NOT NULL CHECK (universe IN ('ebikes', 'quadricycles', 'scooters', 'electric_scooters', 'evolutive', 'accessories')),
   name_fr TEXT NOT NULL,
   name_de TEXT NOT NULL DEFAULT '',
   name_en TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_dropship_default BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+ALTER TABLE public.categories DROP CONSTRAINT IF EXISTS categories_universe_check;
+ALTER TABLE public.categories ADD CONSTRAINT categories_universe_check
+  CHECK (universe IN ('ebikes', 'quadricycles', 'scooters', 'electric_scooters', 'evolutive', 'accessories'));
 
 INSERT INTO public.categories (id, parent_id, slug, universe, name_fr, name_de, name_en, sort_order, is_dropship_default) VALUES
   ('cat-ebikes', NULL, 'velos-electriques', 'ebikes', 'Vélos Électriques (VAE)', 'E-Bikes & Pedelecs', 'Electric Bikes', 1, FALSE),
@@ -114,8 +118,12 @@ INSERT INTO public.categories (id, parent_id, slug, universe, name_fr, name_de, 
   ('cat-remorque', 'cat-ebikes', 'remorques-velo', 'accessories', 'Remorques & Attelages', 'Fahrradanhänger', 'Bike Trailers', 7, FALSE),
   ('cat-vsp', NULL, 'voitures-sans-permis-l6e', 'quadricycles', 'Voitures Sans Permis Électriques (VSP L6e)', 'Leichtkraftfahrzeuge L6e (45 km/h)', 'Licence-Free EV (L6e)', 8, TRUE),
   ('cat-scooters', NULL, 'trottinettes-electriques', 'scooters', 'Trottinettes Électriques', 'E-Scooter', 'Electric Scooters', 9, FALSE),
-  ('cat-evolutive', NULL, 'engins-evolutifs', 'evolutive', 'Engins de Déplacement Évolutifs', 'Mitwachsende Mobilität', 'Evolutive Mobility', 10, FALSE),
-  ('cat-accessories', NULL, 'accessoires-pieces', 'accessories', 'Accessoires & Pièces', 'Zubehör & Ersatzteile', 'Accessories & Parts', 11, FALSE)
+  ('cat-electric-scooters', NULL, 'scooters-electriques', 'electric_scooters', 'Scooters Électriques', 'Elektroroller (50/125ccm)', 'Electric Mopeds', 10, FALSE),
+  ('cat-elec-scoot-50', 'cat-electric-scooters', 'scooters-urbains-50cc', 'electric_scooters', 'Scooters Urbains 50cc équiv.', 'Elektroroller 50ccm (L1e)', 'Urban Mopeds 50cc Equiv.', 11, FALSE),
+  ('cat-elec-scoot-125', 'cat-electric-scooters', 'scooters-125cc', 'electric_scooters', 'Scooters 125cc équiv.', 'Elektroroller 125ccm (L3e)', 'Maxi-Scooters 125cc Equiv.', 12, FALSE),
+  ('cat-elec-scoot-acc', 'cat-electric-scooters', 'accessoires-batteries-scooters', 'electric_scooters', 'Accessoires & Batteries Scooters', 'Roller-Zubehör & Akkus', 'Moped Accessories & Batteries', 13, FALSE),
+  ('cat-evolutive', NULL, 'engins-evolutifs', 'evolutive', 'Engins de Déplacement Évolutifs', 'Mitwachsende Mobilität', 'Evolutive Mobility', 14, FALSE),
+  ('cat-accessories', NULL, 'accessoires-pieces', 'accessories', 'Accessoires & Pièces', 'Zubehör & Ersatzteile', 'Accessories & Parts', 15, FALSE)
 ON CONFLICT (id) DO NOTHING;
 
 -- 4. Catalogue Produits Étendu (HT, TVA, TTC, EAN, Marque, Dimensions, Vidéo, Dropship)
@@ -124,7 +132,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   sku TEXT UNIQUE NOT NULL,
   ean TEXT,
   brand TEXT,
-  category TEXT NOT NULL CHECK (category IN ('ebikes', 'quadricycles', 'scooters', 'evolutive', 'accessories')),
+  category TEXT NOT NULL CHECK (category IN ('ebikes', 'quadricycles', 'scooters', 'electric_scooters', 'evolutive', 'accessories')),
   sub_category TEXT,
   category_id TEXT REFERENCES public.categories(id) ON DELETE SET NULL,
   name JSONB NOT NULL,
@@ -164,7 +172,7 @@ CREATE TABLE IF NOT EXISTS public.products (
 -- Migration sûre si la table products existe déjà depuis une version antérieure
 ALTER TABLE public.products DROP CONSTRAINT IF EXISTS products_category_check;
 ALTER TABLE public.products ADD CONSTRAINT products_category_check
-  CHECK (category IN ('ebikes', 'quadricycles', 'scooters', 'evolutive', 'accessories'));
+  CHECK (category IN ('ebikes', 'quadricycles', 'scooters', 'electric_scooters', 'evolutive', 'accessories'));
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS ean TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS brand TEXT;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS sub_category TEXT;
@@ -388,3 +396,12 @@ DROP POLICY IF EXISTS "Admin full access orders" ON public.orders;
 DROP POLICY IF EXISTS "Admin full access products" ON public.products;
 DROP POLICY IF EXISTS "Admin full access settings" ON public.store_settings;
 DROP POLICY IF EXISTS "Admin full access invoices" ON public.invoices;
+
+-- 11. Stockage Médias Cloud (Supabase Storage public bucket 'media' en repli automatique si Cloudinary absent)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('media', 'media', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public read media bucket" ON storage.objects;
+CREATE POLICY "Public read media bucket" ON storage.objects
+  FOR SELECT USING (bucket_id = 'media');

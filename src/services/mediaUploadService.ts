@@ -11,7 +11,7 @@ export interface UploadedMediaResult {
   mediaType: 'image' | 'video';
   sizeBytes: number;
   hosted: boolean;
-  provider: 'cloudinary' | 'server' | 'local';
+  provider: 'cloudinary' | 'supabase' | 'server' | 'local';
 }
 
 export function isCloudinaryConfigured(): boolean {
@@ -151,6 +151,8 @@ function uploadToLocalServerWithProgress(
           filename?: string;
           mediaType?: 'image' | 'video';
           sizeBytes?: number;
+          provider?: 'cloudinary' | 'supabase' | 'server' | 'local';
+          hosted?: boolean;
           error?: string;
         };
         if (xhr.status >= 200 && xhr.status < 300 && data.url) {
@@ -160,8 +162,8 @@ function uploadToLocalServerWithProgress(
             filename: data.filename || file.name,
             mediaType: data.mediaType || (isVideo ? 'video' : 'image'),
             sizeBytes: Number(data.sizeBytes || file.size),
-            hosted: true,
-            provider: 'server',
+            hosted: data.hosted ?? data.provider !== 'local',
+            provider: data.provider || 'server',
           });
           return;
         }
@@ -305,4 +307,216 @@ export async function deleteHostedMediaFile(
   } catch {
     return false;
   }
+}
+
+export function isCloudHostedMediaUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return (
+    clean.includes('res.cloudinary.com/') ||
+    clean.includes('.supabase.co/storage/v1/object/public/')
+  );
+}
+
+export function isEmbeddableVideoPlatformUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return (
+    clean.includes('youtube.com') ||
+    clean.includes('youtu.be') ||
+    clean.includes('vimeo.com')
+  );
+}
+
+function dataUrlToFile(dataUrl: string, baseName: string): File | null {
+  const match = dataUrl.match(/^data:([a-zA-Z0-9/+.-]+);base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1];
+  const binStr = atob(match[2]);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  const ext = mime.includes('png')
+    ? '.png'
+    : mime.includes('webp')
+    ? '.webp'
+    : mime.includes('mp4')
+    ? '.mp4'
+    : '.jpg';
+  return new File([bytes], `${baseName}${ext}`, { type: mime });
+}
+
+export async function migrateMediaUrlToCloud(
+  rawUrl: string,
+  token: string,
+  options?: {
+    mediaType?: 'image' | 'video';
+    scraperApiKey?: string;
+  }
+): Promise<{ url: string; migrated: boolean; hosted: boolean; error?: string }> {
+  const clean = (rawUrl || '').trim();
+  if (!clean) {
+    return { url: '', migrated: false, hosted: false };
+  }
+
+  const mediaType = options?.mediaType || 'image';
+
+  if (isCloudHostedMediaUrl(clean)) {
+    return {
+      url: mediaType === 'image' ? optimizeCloudinaryImageUrl(clean) : clean,
+      migrated: false,
+      hosted: true,
+    };
+  }
+
+  if (clean.startsWith('/src/assets/')) {
+    return { url: clean, migrated: false, hosted: true };
+  }
+
+  if (mediaType === 'video' && isEmbeddableVideoPlatformUrl(clean)) {
+    return { url: clean, migrated: false, hosted: true };
+  }
+
+  const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
+  const uploadPreset = String(
+    import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || ''
+  ).trim();
+
+  if (
+    clean.startsWith('data:') &&
+    cloudName &&
+    uploadPreset &&
+    !cloudName.startsWith('your_') &&
+    !uploadPreset.startsWith('your_')
+  ) {
+    const file = dataUrlToFile(clean, `import-${Date.now()}`);
+    if (file) {
+      try {
+        const uploaded = await uploadToCloudinaryWithProgress(
+          file,
+          cloudName,
+          uploadPreset,
+          mediaType === 'image'
+        );
+        return { url: uploaded.url, migrated: true, hosted: true };
+      } catch {
+        // Fallback to server proxy below
+      }
+    }
+  }
+
+  if (token && token !== 'local-admin-session') {
+    try {
+      const res = await fetch('/api/admin/media/cloudinary-remote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          url: clean,
+          mediaType,
+          scraperApiKey: options?.scraperApiKey,
+        }),
+      });
+      const parsed = await safeParseJson<{
+        url?: string;
+        hosted?: boolean;
+        skipped?: boolean;
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.url) {
+        return {
+          url: parsed.data.url,
+          migrated: !parsed.data.skipped,
+          hosted: Boolean(parsed.data.hosted ?? true),
+        };
+      }
+      return {
+        url: clean,
+        migrated: false,
+        hosted: false,
+        error: parsed.error || `HTTP ${res.status}`,
+      };
+    } catch (err) {
+      return {
+        url: clean,
+        migrated: false,
+        hosted: false,
+        error: err instanceof Error ? err.message : 'Erreur transfert cloud',
+      };
+    }
+  }
+
+  return {
+    url: clean,
+    migrated: false,
+    hosted: false,
+    error: 'Session serveur requise pour migrer les médias vers le cloud.',
+  };
+}
+
+export async function migrateProductMediaToCloud(
+  item: {
+    image?: string;
+    gallery?: string[];
+    videoUrl?: string;
+  },
+  token: string,
+  options?: {
+    scraperApiKey?: string;
+  }
+): Promise<{
+  image: string;
+  gallery: string[];
+  videoUrl: string;
+  migratedCount: number;
+  failedCount: number;
+}> {
+  const uniqueGallery: string[] = [];
+  const seen = new Set<string>();
+  const rawList = [item.image || '', ...(item.gallery || [])]
+    .map((u) => (u || '').trim())
+    .filter(Boolean);
+
+  for (const u of rawList) {
+    if (!seen.has(u)) {
+      seen.add(u);
+      uniqueGallery.push(u);
+    }
+  }
+
+  let migratedCount = 0;
+  let failedCount = 0;
+  const migratedGallery: string[] = [];
+
+  for (const url of uniqueGallery) {
+    const res = await migrateMediaUrlToCloud(url, token, {
+      mediaType: 'image',
+      scraperApiKey: options?.scraperApiKey,
+    });
+    if (res.migrated) migratedCount += 1;
+    if (res.error && !res.hosted) failedCount += 1;
+    if (res.url && !migratedGallery.includes(res.url)) {
+      migratedGallery.push(res.url);
+    }
+  }
+
+  let migratedVideoUrl = (item.videoUrl || '').trim();
+  if (migratedVideoUrl) {
+    const vidRes = await migrateMediaUrlToCloud(migratedVideoUrl, token, {
+      mediaType: 'video',
+      scraperApiKey: options?.scraperApiKey,
+    });
+    if (vidRes.migrated) migratedCount += 1;
+    if (vidRes.error && !vidRes.hosted) failedCount += 1;
+    migratedVideoUrl = vidRes.url;
+  }
+
+  return {
+    image: migratedGallery[0] || (item.image || '').trim(),
+    gallery: migratedGallery,
+    videoUrl: migratedVideoUrl,
+    migratedCount,
+    failedCount,
+  };
 }

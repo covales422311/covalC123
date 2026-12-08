@@ -109,7 +109,9 @@ export function Header({
   const allSearchMatches = trimmed
     ? products.filter((p) => {
         const matchesScope =
-          searchScope === 'all' || p.category === searchScope;
+          searchScope === 'all' ||
+          p.category === searchScope ||
+          Boolean(p.extraCategories?.includes(searchScope));
         if (!matchesScope) return false;
         const haystack = [
           p.name[language],
@@ -247,6 +249,7 @@ export function Header({
                 <option value="all">{t.nav.allCategories}</option>
                 <option value="quadricycles">{t.nav.quadricycles}</option>
                 <option value="ebikes">{t.nav.ebikes}</option>
+                <option value="electric_scooters">{t.nav.electricScooters}</option>
                 <option value="scooters">{t.nav.scooters}</option>
                 <option value="evolutive">{t.nav.evolutive}</option>
                 <option value="accessories">{t.nav.accessories}</option>

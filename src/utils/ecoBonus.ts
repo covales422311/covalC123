@@ -74,6 +74,16 @@ export function estimateProductMaxBonusEur(
     return 450;
   }
 
+  if (product.category === 'electric_scooters') {
+    const is125 = /125cc|l3e|[3-9]\s*kw/i.test(
+      `${product.subCategory || ''} ${product.name.fr} ${product.highlights?.power?.fr || ''}`
+    );
+    if (profile === 'rfr_low' || profile === 'rfr_mid' || profile === 'pro') {
+      return is125 ? 900 : 400;
+    }
+    return is125 ? 450 : 100;
+  }
+
   // e-bikes
   const cargo = isCargoBike(product);
   if (profile === 'rfr_low') {
@@ -111,11 +121,14 @@ export function calculateCartEcoBonus(
   }
 
   const hasQuad = items.some((i) => i.product.category === 'quadricycles');
+  const hasElectricScooter = items.some(
+    (i) => i.product.category === 'electric_scooters'
+  );
   const hasBike = items.some((i) => i.product.category === 'ebikes');
 
   let conversionBonusEur = 0;
   if (includeConversionBonus && eligibleItemsCount > 0) {
-    if (hasQuad) {
+    if (hasQuad || hasElectricScooter) {
       conversionBonusEur = profile === 'rfr_low' ? 1100 : 600;
     } else if (hasBike) {
       conversionBonusEur = profile === 'rfr_low' ? 1500 : 500;

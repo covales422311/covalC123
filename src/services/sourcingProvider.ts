@@ -4,6 +4,7 @@ export type SourcingVehicleCategory =
   | 'quadricycles'
   | 'ebikes'
   | 'scooters'
+  | 'electric_scooters'
   | 'evolutive';
 
 export type SourcingConnectorMode = 'algorithmic_mock' | 'external_api';
@@ -127,6 +128,15 @@ const CATEGORY_PHOTO_POOLS: Record<SourcingVehicleCategory, string[]> = {
     '/src/assets/images/acc_universal_lock_kit_1795950023459.jpg',
     '/src/assets/images/acc_battery_pack_1795076866101.jpg',
     '/src/assets/images/acc_wallbox_charger_1795079604343.jpg',
+  ],
+  electric_scooters: [
+    '/src/assets/images/electric_scooter_moto_1796742295299.jpg',
+    '/src/assets/images/hero_coval_mobility_1795076865885.jpg',
+    '/src/assets/images/acc_smart_helmet_1795076866238.jpg',
+    '/src/assets/images/acc_universal_lock_kit_1795950023459.jpg',
+    '/src/assets/images/acc_battery_pack_1795076866101.jpg',
+    '/src/assets/images/acc_wallbox_charger_1795079604343.jpg',
+    '/src/assets/images/quad_urban_l6e_1795076866352.jpg',
   ],
   evolutive: [
     '/src/assets/images/evolutive_trike_6in1_1795950022663.jpg',
@@ -417,6 +427,90 @@ export function buildAlgorithmicMockCategory(
         colorLabelFr: 'Anthracite Sport',
         colorHex: '#0F172A',
         batteryLabelFr: '52V 20,8Ah 21700',
+      },
+    ],
+    electric_scooters: [
+      {
+        id: 'src-escooter-50cc-01',
+        sku: 'LS-SCOOT-50-01',
+        category: 'electric_scooters',
+        name: makeLoc('Nerva City-E 50 Homologué L1e', 'Nerva City-E 50 L1e', 'Nerva City-E 50 L1e'),
+        subtitle: makeLoc('Scooter électrique 50cc équiv. · Batterie amovible 60V'),
+        description: makeLoc(
+          'Scooter électrique urbain homologué L1e-B (accessible dès 14 ans BSR/AM) doté d’un moteur roue 3 000 W silencieux, batterie lithium amovible et freinage combiné CBS.'
+        ),
+        homologation: makeLoc('CE L1e-B · Équiv. 50cc (45 km/h)'),
+        weightKg: 78,
+        ...computeModelMetrics(1350, 2490),
+        profitabilityRationale:
+          'Forte demande urbaine sans permis B ni stationnement payant ; marge >45 % avec livraison France 72h.',
+        highlights: {
+          range: makeLoc('85 km'),
+          maxSpeed: makeLoc('45 km/h'),
+          power: makeLoc('3 000 W'),
+          weight: makeLoc('78 kg'),
+          chargingTime: makeLoc('4h00'),
+        },
+        specs: [
+          { label: makeLoc('Homologation'), value: makeLoc('L1e-B · Équivalent 50cc (COC fourni)') },
+          { label: makeLoc('Batterie'), value: makeLoc('60V 32Ah Lithium amovible (1,92 kWh)') },
+          { label: makeLoc('Freinage'), value: makeLoc('Disques hydrauliques AV/AR + CBS') },
+          { label: makeLoc('Équipements'), value: makeLoc('Tableau TFT, alarme & port USB') },
+          { label: makeLoc('Garantie'), value: makeLoc('24 mois constructeur & batterie') },
+        ],
+        supplier: {
+          name: 'Iberia E-Scooter Assembly S.L.',
+          country: 'Espagne / Entrepôt Madrid',
+          contactEmail: 'export@iberia-escooter.example',
+          contactUrl: 'https://iberia-escooter.example/nerva-50',
+          moq: 3,
+          leadTimeDays: 9,
+        },
+        gallery: buildGallery7('electric_scooters', 0),
+        colorLabelFr: 'Noir Mat / Or',
+        colorHex: '#0F172A',
+        batteryLabelFr: '60V 32Ah Amovible',
+      },
+      {
+        id: 'src-escooter-125cc-02',
+        sku: 'LS-SCOOT-125-02',
+        category: 'electric_scooters',
+        name: makeLoc('Maxi-GT 125E Pro L3e', 'Maxi-GT 125E L3e', 'Maxi-GT 125E L3e'),
+        subtitle: makeLoc('Maxi-scooter 125cc équiv. 95 km/h · Double batterie 5,6 kWh'),
+        description: makeLoc(
+          'Maxi-scooter GT biplace homologué L3e (permis A1 ou B + 7h) offrant 150 km d’autonomie réelle, ABS double canal et coffre sous selle pour 2 casques intégraux.'
+        ),
+        homologation: makeLoc('CE L3e · Équiv. 125cc (95 km/h)'),
+        weightKg: 118,
+        ...computeModelMetrics(2450, 4290),
+        profitabilityRationale:
+          'Modèle périurbain ZFE très rentable avec bonus écologique véhicules motorisés et forte demande flotte.',
+        highlights: {
+          range: makeLoc('150 km'),
+          maxSpeed: makeLoc('95 km/h'),
+          power: makeLoc('6 000 W'),
+          weight: makeLoc('118 kg'),
+          chargingTime: makeLoc('4h30'),
+        },
+        specs: [
+          { label: makeLoc('Homologation'), value: makeLoc('L3e-A1 · Équivalent 125cc') },
+          { label: makeLoc('Batterie'), value: makeLoc('Double pack 72V 78Ah (5,6 kWh)') },
+          { label: makeLoc('Sécurité'), value: makeLoc('ABS double canal + antipatinage TCS') },
+          { label: makeLoc('Coffre'), value: makeLoc('45 L (2 casques) + top-case compatible') },
+          { label: makeLoc('Connectivité'), value: makeLoc('Écran TFT GPS & app smartphone') },
+        ],
+        supplier: {
+          name: 'Milano Electric Two-Wheels Hub',
+          country: 'Italie / Entrepôt Milan',
+          contactEmail: 'b2b@milano-e2w.example',
+          contactUrl: 'https://milano-e2w.example/maxi-gt-125',
+          moq: 2,
+          leadTimeDays: 12,
+        },
+        gallery: buildGallery7('electric_scooters', 0),
+        colorLabelFr: 'Gris Titane Satiné',
+        colorHex: '#334155',
+        batteryLabelFr: 'Double Batterie 5,6 kWh',
       },
     ],
     evolutive: [

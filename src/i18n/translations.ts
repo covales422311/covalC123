@@ -7,6 +7,7 @@ export interface TranslationDictionary {
     ebikes: string;
     quadricycles: string;
     scooters: string;
+    electricScooters: string;
     evolutive: string;
     accessories: string;
     clearSearch: string;
@@ -50,6 +51,8 @@ export interface TranslationDictionary {
     quadsDesc: string;
     scootersTitle: string;
     scootersDesc: string;
+    electricScootersTitle: string;
+    electricScootersDesc: string;
     evolutiveTitle: string;
     evolutiveDesc: string;
     accTitle: string;
@@ -67,6 +70,7 @@ export interface TranslationDictionary {
     ebikes: string;
     quadricycles: string;
     scooters: string;
+    electricScooters: string;
     evolutive: string;
     accessories: string;
     garageFilterTitle: string;
@@ -254,6 +258,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       ebikes: 'Vélos Électriques (VAE)',
       quadricycles: 'Voitures Sans Permis',
       scooters: 'Trottinettes Électriques',
+      electricScooters: 'Scooters Électriques',
       evolutive: 'Engins Évolutifs',
       accessories: 'Accessoires & Pièces',
       clearSearch: 'Effacer',
@@ -286,9 +291,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       reassurance4Sub: 'Satisfait ou remboursé · Acompte 30 % disponible',
     },
     categories: {
-      sectionTitle: 'Nos 4 univers Smart Mobilité & Éco-Transports',
+      sectionTitle: 'Nos 5 univers Smart Mobilité & Éco-Transports',
       sectionSubtitle:
-        'Sélectionnez un univers véhicule ou découvrez nos engins évolutifs sans outil et nos accessoires certifiés.',
+        'Sélectionnez un univers véhicule ou découvrez nos scooters électriques 50cc/125cc, engins évolutifs et accessoires certifiés.',
       explore: 'Découvrir la sélection',
       itemsCount: 'modèles disponibles',
       bestsellersTitle: 'Meilleures Ventes',
@@ -299,6 +304,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       quadsDesc: 'Quadricycles légers électriques 2 places et coupés GT4 (L6e · 45 km/h), conduits dès 14 ans.',
       scootersTitle: 'Trottinettes Électriques',
       scootersDesc: 'Châssis magnésium et double suspension hydraulique jusqu’à 70 km d’autonomie (certifiées EN 17128).',
+      electricScootersTitle: 'Scooters Électriques',
+      electricScootersDesc: 'Scooters urbains équivalents 50cc (L1e) et 125cc (L3e) à batterie amovible, jusqu’à 130 km d’autonomie.',
       evolutiveTitle: 'Engins de Déplacement Évolutifs',
       evolutiveDesc: 'Systèmes modulaires 4-en-1, 5-en-1 et 6-en-1 sans outil de 1 à 10+ ans.',
       accTitle: 'Accessoires & Pièces',
@@ -317,6 +324,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       ebikes: 'Vélos Électriques (VAE)',
       quadricycles: 'Voitures Sans Permis',
       scooters: 'Trottinettes Électriques',
+      electricScooters: 'Scooters Électriques',
       evolutive: 'Engins Évolutifs',
       accessories: 'Accessoires & Pièces',
       garageFilterTitle: 'Mon Garage Virtuel · Compatibilité accessoires',
@@ -514,6 +522,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       ebikes: 'E-Bikes (Pedelec)',
       quadricycles: 'Leichtkraftfahrzeuge',
       scooters: 'E-Scooter',
+      electricScooters: 'Elektroroller',
       evolutive: 'Mitwachsende Fahrzeuge',
       accessories: 'Zubehör & Ersatzteile',
       clearSearch: 'Löschen',
@@ -546,9 +555,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       reassurance4Sub: 'Geld-zurück-Garantie · 30 % Anzahlung möglich',
     },
     categories: {
-      sectionTitle: 'Unsere 4 Universen für Smart Mobility',
+      sectionTitle: 'Unsere 5 Universen für Smart Mobility',
       sectionSubtitle:
-        'Wählen Sie eine Fahrzeugkategorie oder entdecken Sie unsere werkzeuglos mitwachsenden Systeme.',
+        'Wählen Sie eine Fahrzeugkategorie oder entdecken Sie unsere Elektroroller (50/125ccm) und mitwachsenden Systeme.',
       explore: 'Auswahl ansehen',
       itemsCount: 'Modelle verfügbar',
       bestsellersTitle: 'Bestseller',
@@ -559,6 +568,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       quadsDesc: 'Zweisitzer, GT4-Coupés und Nutzfahrzeuge der Klasse L6e bis 45 km/h (Führerscheinklasse AM).',
       scootersTitle: 'E-Scooter',
       scootersDesc: 'Magnesium-Chassis und Vollfederung bis 70 km Reichweite (EN 17128 zertifiziert).',
+      electricScootersTitle: 'Elektroroller (50/125ccm)',
+      electricScootersDesc: 'Straßenzugelassene Elektroroller (L1e 45 km/h & L3e 125ccm) mit herausnehmbarem Akku bis 130 km Reichweite.',
       evolutiveTitle: 'Mitwachsende Systeme',
       evolutiveDesc: 'Werkzeuglose 4-in-1-, 5-in-1- und 6-in-1-Systeme für Kinder von 1 bis 10+ Jahren.',
       accTitle: 'Zubehör & Ersatzteile',
@@ -577,6 +588,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       ebikes: 'E-Bikes (Pedelec)',
       quadricycles: 'Leichtkraftfahrzeuge',
       scooters: 'E-Scooter',
+      electricScooters: 'Elektroroller',
       evolutive: 'Mitwachsende Systeme',
       accessories: 'Zubehör & Ersatzteile',
       garageFilterTitle: 'Meine Virtuelle Garage · Zubehör-Kompatibilität',
@@ -773,7 +785,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       allCategories: 'All Categories',
       ebikes: 'Electric Bikes',
       quadricycles: 'Licence-Free Cars',
-      scooters: 'Electric Scooters',
+      scooters: 'Electric Kick Scooters',
+      electricScooters: 'Electric Mopeds',
       evolutive: 'Evolutive Ride-Ons',
       accessories: 'Accessories & Parts',
       clearSearch: 'Clear',
@@ -806,9 +819,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       reassurance4Sub: 'Money-back guarantee · 30% deposit option',
     },
     categories: {
-      sectionTitle: 'Explore our 4 Smart Mobility Universes',
+      sectionTitle: 'Explore our 5 Smart Mobility Universes',
       sectionSubtitle:
-        'Select a vehicle category or discover our tool-free evolutive systems and certified accessories.',
+        'Select a vehicle category or discover our road-legal 50cc/125cc electric mopeds, evolutive gear and certified accessories.',
       explore: 'Browse selection',
       itemsCount: 'models available',
       bestsellersTitle: 'Best Sellers',
@@ -817,8 +830,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       ebikesDesc: 'Belt-drive urban commuters, all-road trekking bikes, and folding cargo bikes up to 155 km range.',
       quadsTitle: 'Licence-Free Electric Cars',
       quadsDesc: 'Enclosed 2-seat, GT4 touring, and utility L6e electric microcars (45 km/h, AM category).',
-      scootersTitle: 'Electric Scooters',
+      scootersTitle: 'Electric Kick Scooters',
       scootersDesc: 'Magnesium alloy frames and dual hydraulic suspension up to 70 km range (EN 17128 certified).',
+      electricScootersTitle: 'Electric Mopeds',
+      electricScootersDesc: 'Road-legal 50cc (L1e) and 125cc (L3e) equivalent electric scooters with removable battery up to 130 km range.',
       evolutiveTitle: 'Evolutive Ride-On Gear',
       evolutiveDesc: 'Tool-free 4-in-1, 5-in-1, and 6-in-1 systems growing from ages 1 to 10+.',
       accTitle: 'Accessories & Parts',
@@ -836,7 +851,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       all: 'Show All',
       ebikes: 'Electric Bikes',
       quadricycles: 'Licence-Free Cars',
-      scooters: 'Electric Scooters',
+      scooters: 'Electric Kick Scooters',
+      electricScooters: 'Electric Mopeds',
       evolutive: 'Evolutive Ride-Ons',
       accessories: 'Accessories & Parts',
       garageFilterTitle: 'My Virtual Garage · Accessory Compatibility',

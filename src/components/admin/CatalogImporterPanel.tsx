@@ -30,6 +30,8 @@ import type {
   ProductSpec,
 } from '../../types/store';
 import { parseSafeJsonResponse } from '../../services/sourcingProvider';
+import { migrateProductMediaToCloud } from '../../services/mediaUploadService';
+import { MediaUploadProgress } from './MediaUploadProgress';
 import { ProductImage } from '../ProductImage';
 
 interface CatalogImporterPanelProps {
@@ -87,6 +89,7 @@ const SCRAPER_CONFIG_LS_KEY = 'liberty_scraper_api_config_v1';
 const CATEGORY_OPTIONS: Array<{ value: ProductCategory; label: string }> = [
   { value: 'ebikes', label: 'Vélos Électriques (VAE / VTT / Cargo)' },
   { value: 'quadricycles', label: 'Voitures Sans Permis (VSP L6e)' },
+  { value: 'electric_scooters', label: 'Scooters Électriques (50cc / 125cc)' },
   { value: 'scooters', label: 'Trottinettes Électriques' },
   { value: 'evolutive', label: 'Mobilité Évolutive & Poussettes' },
   { value: 'accessories', label: 'Accessoires & Batteries' },
@@ -157,7 +160,7 @@ function toSafeHttpHref(rawUrl: string): string | null {
 export function CatalogImporterPanel({
   adminToken,
   companyName,
-  existingProducts,
+  existingProducts: _existingProducts,
   onProductImported,
   onNotify,
   onError,
@@ -211,6 +214,10 @@ export function CatalogImporterPanel({
   const [importingIds, setImportingIds] = useState<Record<string, boolean>>({});
   const [importedIds, setImportedIds] = useState<Record<string, boolean>>({});
   const [isBulkImporting, setIsBulkImporting] = useState(false);
+  const [cloudImportProgress, setCloudImportProgress] = useState<{
+    percent: number | null;
+    label: string;
+  }>({ percent: null, label: '' });
 
   const toggleDefaultCategory = (cat: ProductCategory) => {
     setDefaultCategories((prev) => {
@@ -547,6 +554,13 @@ export function CatalogImporterPanel({
 
     const isQuad = category === 'quadricycles';
     const isAcc = category === 'accessories';
+    const isElecScooter = category === 'electric_scooters';
+    const inferredWeight = isQuad ? 410 : isAcc ? 4.5 : isElecScooter ? 82 : 23;
+    const subCategory = isElecScooter
+      ? /125|l3e/i.test(`${cleanTitle} ${cleanDesc}`)
+        ? 'Scooters 125cc équiv.'
+        : 'Scooters Urbains 50cc équiv.'
+      : undefined;
 
     return {
       id: `imp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
@@ -554,21 +568,24 @@ export function CatalogImporterPanel({
         (item.sku || '').trim() ||
         `IMP-${category.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
       category,
+      subCategory,
       extraCategories: extraCategories.length > 0 ? extraCategories : undefined,
       name: { fr: cleanTitle, de: cleanTitle, en: cleanTitle },
       subtitle: {
         fr: isQuad
           ? 'Quadricycle léger électrique · Homologation CE L6e'
-          : isAcc
-            ? `Équipement certifié · ${companyName}`
-            : 'Mobilité électrique · Contrôlé & garanti 2 ans',
+          : isElecScooter
+            ? 'Scooter électrique homologué route · CE L1e-B / L3e'
+            : isAcc
+              ? `Équipement certifié · ${companyName}`
+              : 'Mobilité électrique · Contrôlé & garanti 2 ans',
         de: cleanTitle,
         en: cleanTitle,
       },
       description: { fr: cleanDesc, de: cleanDesc, en: cleanDesc },
       priceEur: cleanPrice,
-      weightKg: isQuad ? 410 : isAcc ? 4.5 : 23,
-      isBulky: isQuad || category === 'ebikes',
+      weightKg: inferredWeight,
+      isBulky: isQuad || category === 'ebikes' || isElecScooter,
       image: primaryImage,
       gallery,
       videoUrl: resolvedVideo || undefined,
@@ -578,9 +595,13 @@ export function CatalogImporterPanel({
       rating: 4.8,
       reviewCount: 0,
       homologation: {
-        fr: isQuad ? 'CE L6e-BP · Sans permis' : 'CE EN 15194 · Garantie 2 ans',
-        de: isQuad ? 'CE L6e-BP' : 'CE EN 15194',
-        en: isQuad ? 'CE L6e-BP' : 'CE EN 15194',
+        fr: isQuad
+          ? 'CE L6e-BP · Sans permis'
+          : isElecScooter
+            ? 'CE L1e-B / L3e · Équivalent 50cc / 125cc'
+            : 'CE EN 15194 · Garantie 2 ans',
+        de: isQuad ? 'CE L6e-BP' : isElecScooter ? 'CE L1e / L3e' : 'CE EN 15194',
+        en: isQuad ? 'CE L6e-BP' : isElecScooter ? 'CE L1e / L3e' : 'CE EN 15194',
       },
       deliveryWindow: {
         fr:
@@ -598,19 +619,19 @@ export function CatalogImporterPanel({
       highlights: {
         range: { fr: isAcc ? 'Universel' : '90 km', de: '90 km', en: '90 km' },
         maxSpeed: {
-          fr: isQuad ? '45 km/h' : '25 km/h',
-          de: isQuad ? '45 km/h' : '25 km/h',
-          en: isQuad ? '45 km/h' : '25 km/h',
+          fr: isQuad || isElecScooter ? '45 km/h' : '25 km/h',
+          de: isQuad || isElecScooter ? '45 km/h' : '25 km/h',
+          en: isQuad || isElecScooter ? '45 km/h' : '25 km/h',
         },
         power: {
-          fr: isQuad ? '6 kW' : '250 W',
-          de: isQuad ? '6 kW' : '250 W',
-          en: isQuad ? '6 kW' : '250 W',
+          fr: isQuad ? '6 kW' : isElecScooter ? '3 000 W' : '250 W',
+          de: isQuad ? '6 kW' : isElecScooter ? '3 000 W' : '250 W',
+          en: isQuad ? '6 kW' : isElecScooter ? '3 000 W' : '250 W',
         },
         weight: {
-          fr: isQuad ? '410 kg' : isAcc ? '4.5 kg' : '23 kg',
-          de: isQuad ? '410 kg' : isAcc ? '4.5 kg' : '23 kg',
-          en: isQuad ? '410 kg' : isAcc ? '4.5 kg' : '23 kg',
+          fr: `${inferredWeight} kg`,
+          de: `${inferredWeight} kg`,
+          en: `${inferredWeight} kg`,
         },
       },
       colorOptions: [
@@ -649,11 +670,20 @@ export function CatalogImporterPanel({
   const importSingleProduct = async (
     item: ScrapedProductItem,
     silent = false
-  ): Promise<Product[] | null> => {
+  ): Promise<{ products: Product[]; migratedCount: number; failedCount: number } | null> => {
     const categories = categoryOverrides[item.id] || defaultCategories;
     const effectiveMode = modeOverrides[item.id] || modeExpedition;
     const effectiveEmail =
       fabricantEmailOverrides[item.id] ?? emailFabricant;
+
+    if (!adminToken || adminToken === 'local-admin-session') {
+      if (!silent) {
+        onError(
+          'Session serveur administrateur requise pour transférer les médias vers le cloud et enregistrer les produits dans Supabase.'
+        );
+      }
+      return null;
+    }
 
     if (effectiveMode === 'dropshipping' && !effectiveEmail.trim()) {
       onError(
@@ -669,52 +699,76 @@ export function CatalogImporterPanel({
       effectiveEmail
     );
     setImportingIds((prev) => ({ ...prev, [item.id]: true }));
+    if (!silent) {
+      setCloudImportProgress({
+        percent: 15,
+        label: `Transfert des médias vers le cloud : ${payload.name.fr.slice(0, 32)}…`,
+      });
+    }
 
     try {
-      if (adminToken && adminToken !== 'local-admin-session') {
-        const res = await fetch('/api/admin/products', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify(payload),
-        });
-        const parsed = await parseSafeJsonResponse<{
-          products?: Product[];
-          error?: string;
-        }>(res);
+      const migrated = await migrateProductMediaToCloud(
+        {
+          image: payload.image,
+          gallery: payload.gallery,
+          videoUrl: payload.videoUrl,
+        },
+        adminToken
+      );
+      const finalPayload = {
+        ...payload,
+        image: migrated.image || payload.image,
+        gallery: migrated.gallery.length > 0 ? migrated.gallery : payload.gallery,
+        videoUrl: migrated.videoUrl || undefined,
+      };
 
-        if (res.ok && parsed.data?.products) {
-          setImportedIds((prev) => ({ ...prev, [item.id]: true }));
-          onProductImported(parsed.data.products);
-          if (!silent) {
-            onNotify(
-              `"${payload.name.fr}" importé dans votre catalogue et synchronisé.`
-            );
-          }
-          return parsed.data.products;
-        }
-        if (!res.ok) {
-          if (!silent) {
-            onError(
-              parsed.data?.error ||
-                parsed.rawError ||
-                "Erreur serveur lors de l'importation du produit."
-            );
-          }
-          return null;
-        }
-      }
-
-      // Local-only fallback if admin session is offline/local
-      const nextLocal = [payload, ...existingProducts];
-      setImportedIds((prev) => ({ ...prev, [item.id]: true }));
-      onProductImported(nextLocal);
       if (!silent) {
-        onNotify(`"${payload.name.fr}" importé dans le catalogue local.`);
+        setCloudImportProgress({
+          percent: 82,
+          label: 'Enregistrement dans Supabase…',
+        });
       }
-      return nextLocal;
+
+      const res = await fetch('/api/admin/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify(finalPayload),
+      });
+      const parsed = await parseSafeJsonResponse<{
+        products?: Product[];
+        supabaseSynced?: boolean;
+        error?: string;
+      }>(res);
+
+      if (!res.ok || !parsed.data?.products) {
+        if (!silent) {
+          onError(
+            parsed.data?.error ||
+              parsed.rawError ||
+              "Erreur serveur/Supabase lors de l'importation du produit."
+          );
+        }
+        return null;
+      }
+
+      setImportedIds((prev) => ({ ...prev, [item.id]: true }));
+      onProductImported(parsed.data.products);
+      if (!silent) {
+        setCloudImportProgress({ percent: 100, label: 'Import terminé !' });
+        onNotify(
+          `"${finalPayload.name.fr}" importé dans Supabase (${migrated.migratedCount} média(s) hébergé(s) sur le cloud${
+            migrated.failedCount > 0 ? `, ${migrated.failedCount} non migré(s)` : ''
+          }).`
+        );
+      }
+      return {
+        products: parsed.data.products,
+        migratedCount: migrated.migratedCount,
+        failedCount: migrated.failedCount,
+      };
     } catch {
       if (!silent) {
         onError(`Impossible d'importer "${item.title}" dans la boutique.`);
@@ -722,6 +776,11 @@ export function CatalogImporterPanel({
       return null;
     } finally {
       setImportingIds((prev) => ({ ...prev, [item.id]: false }));
+      if (!silent) {
+        setTimeout(() => {
+          setCloudImportProgress({ percent: null, label: '' });
+        }, 1200);
+      }
     }
   };
 
@@ -731,22 +790,46 @@ export function CatalogImporterPanel({
     );
     if (candidates.length === 0) return;
 
+    if (!adminToken || adminToken === 'local-admin-session') {
+      onError(
+        'Session serveur administrateur requise pour migrer les médias vers le cloud et enregistrer les produits dans Supabase.'
+      );
+      return;
+    }
+
     setIsBulkImporting(true);
     let successCount = 0;
+    let totalMigrated = 0;
+    let totalFailed = 0;
     try {
-      for (const item of candidates) {
-        const updated = await importSingleProduct(item, true);
-        if (updated) successCount += 1;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const item = candidates[i];
+        setCloudImportProgress({
+          percent: Math.round(((i + 0.15) / candidates.length) * 95),
+          label: `Import cloud + Supabase (${i + 1}/${candidates.length}) : ${item.title.slice(0, 32)}…`,
+        });
+        const result = await importSingleProduct(item, true);
+        if (result) {
+          successCount += 1;
+          totalMigrated += result.migratedCount;
+          totalFailed += result.failedCount;
+        }
       }
+      setCloudImportProgress({ percent: 100, label: 'Import groupé terminé !' });
       if (successCount > 0) {
         onNotify(
-          `${successCount} produit(s) importé(s) avec succès dans votre boutique !`
+          `${successCount} produit(s) importé(s) dans Supabase · ${totalMigrated} média(s) hébergé(s) sur le cloud${
+            totalFailed > 0 ? ` (${totalFailed} lien(s) non migré(s))` : ''
+          }.`
         );
       } else {
-        onError("Aucun produit n'a pu être importé.");
+        onError("Aucun produit n'a pu être enregistré dans Supabase.");
       }
     } finally {
       setIsBulkImporting(false);
+      setTimeout(() => {
+        setCloudImportProgress({ percent: null, label: '' });
+      }, 1400);
     }
   };
 
@@ -1287,11 +1370,16 @@ export function CatalogImporterPanel({
               )}
               <span>
                 {isBulkImporting
-                  ? 'Importation en masse…'
+                  ? 'Migration cloud & import…'
                   : `Tout importer dans ma boutique (${scrapedProducts.filter((p) => !importedIds[p.id]).length})`}
               </span>
             </button>
           </div>
+
+          <MediaUploadProgress
+            percent={cloudImportProgress.percent}
+            label={cloudImportProgress.label || 'Migration Cloudinary & sauvegarde Supabase…'}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {scrapedProducts.map((item) => {

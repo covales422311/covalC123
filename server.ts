@@ -75,6 +75,7 @@ import {
   deleteProductInSupabase,
   deleteProductsInSupabase,
   getSupabaseConnectionInfo,
+  getSupabaseServiceClient,
   initSupabaseClients,
   pullSupabaseOrdersIntoMemory,
   pullSupabaseProductsIntoMemory,
@@ -87,7 +88,10 @@ import {
 } from './server/supabaseSync.ts';
 import { normalizeHomeLayoutSettings } from './src/utils/homeLayout.ts';
 import {
+  autoDetectCsvMapping,
   buildProductFromNormalizedRow,
+  cleanWebScraperRawCsv,
+  isWebScraperRawCsvHeaders,
   normalizeImportRow,
   parseCsvTable,
   type CsvColumnMapping,
@@ -625,6 +629,180 @@ function resolveSafeUploadExt(filename: string, contentType: string): { ext: str
     'video/quicktime': { ext: '.mov', mediaType: 'video' },
   };
   return mimeMap[mime] || null;
+}
+
+function getExtMimeType(ext: string, mediaType: 'image' | 'video'): string {
+  switch (ext.toLowerCase()) {
+    case '.png':
+      return 'image/png';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.svg':
+      return 'image/svg+xml';
+    case '.mp4':
+      return 'video/mp4';
+    case '.webm':
+      return 'video/webm';
+    case '.ogg':
+      return 'video/ogg';
+    case '.mov':
+      return 'video/quicktime';
+    default:
+      return mediaType === 'video' ? 'video/mp4' : 'image/jpeg';
+  }
+}
+
+function optimizeCloudinaryImageUrl(url: string, mediaType: 'image' | 'video'): string {
+  if (
+    mediaType === 'image' &&
+    url.includes('res.cloudinary.com/') &&
+    url.includes('/upload/') &&
+    !url.includes('/upload/f_auto,q_auto/')
+  ) {
+    return url.replace('/upload/', '/upload/f_auto,q_auto/');
+  }
+  return url;
+}
+
+function isAlreadyCloudHostedMediaUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return (
+    clean.includes('res.cloudinary.com/') ||
+    clean.includes('.supabase.co/storage/v1/object/public/')
+  );
+}
+
+function isEmbeddableVideoPlatformUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return (
+    clean.includes('youtube.com') ||
+    clean.includes('youtu.be') ||
+    clean.includes('vimeo.com')
+  );
+}
+
+async function uploadBufferToCloud(params: {
+  buffer: Buffer;
+  safeName: string;
+  ext: string;
+  mediaType: 'image' | 'video';
+}): Promise<{
+  url: string;
+  provider: 'cloudinary' | 'supabase' | 'server';
+  hosted: boolean;
+}> {
+  const { buffer, safeName, ext, mediaType } = params;
+  const mime = getExtMimeType(ext, mediaType);
+
+  const cloudName = (
+    process.env.CLOUDINARY_CLOUD_NAME ||
+    process.env.VITE_CLOUDINARY_CLOUD_NAME ||
+    ''
+  ).trim();
+  const uploadPreset = (
+    process.env.CLOUDINARY_UPLOAD_PRESET ||
+    process.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
+    ''
+  ).trim();
+  const apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
+  const apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
+
+  if (cloudName && (uploadPreset || (apiKey && apiSecret))) {
+    try {
+      const form = new FormData();
+      const blob = new Blob([new Uint8Array(buffer)], { type: mime });
+      form.append('file', blob, safeName);
+      form.append('folder', 'libertysport/catalog');
+
+      if (uploadPreset) {
+        form.append('upload_preset', uploadPreset);
+      } else {
+        const timestamp = Math.floor(Date.now() / 1000);
+        const signatureBase = `folder=libertysport/catalog&timestamp=${timestamp}${apiSecret}`;
+        const signature = crypto
+          .createHash('sha1')
+          .update(signatureBase)
+          .digest('hex');
+        form.append('api_key', apiKey);
+        form.append('timestamp', String(timestamp));
+        form.append('signature', signature);
+      }
+
+      const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(
+        cloudName
+      )}/${mediaType}/upload`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(30000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { secure_url?: string; url?: string };
+        const rawUrl = data.secure_url || data.url || '';
+        if (rawUrl) {
+          return {
+            url: optimizeCloudinaryImageUrl(rawUrl, mediaType),
+            provider: 'cloudinary',
+            hosted: true,
+          };
+        }
+      }
+    } catch {
+      // Fallback to Supabase Storage below
+    }
+  }
+
+  const serviceDb = getSupabaseServiceClient();
+  if (serviceDb) {
+    try {
+      const storagePath = `products/${safeName}`;
+      let uploadRes = await serviceDb.storage
+        .from('media')
+        .upload(storagePath, buffer, { contentType: mime, upsert: true });
+
+      if (uploadRes.error) {
+        await serviceDb.storage.createBucket('media', { public: true }).catch(() => {});
+        uploadRes = await serviceDb.storage
+          .from('media')
+          .upload(storagePath, buffer, { contentType: mime, upsert: true });
+      }
+
+      if (!uploadRes.error) {
+        const { data: pubData } = serviceDb.storage
+          .from('media')
+          .getPublicUrl(storagePath);
+        if (pubData?.publicUrl) {
+          return {
+            url: pubData.publicUrl,
+            provider: 'supabase',
+            hosted: true,
+          };
+        }
+      }
+    } catch {
+      // Fallback to local server storage below
+    }
+  }
+
+  if (IS_VERCEL_RUNTIME) {
+    throw new Error(
+      'Aucun fournisseur de stockage cloud disponible (configurez Cloudinary ou Supabase Storage bucket "media").'
+    );
+  }
+
+  const destPath = path.resolve(UPLOADS_DIR, safeName);
+  if (!destPath.startsWith(UPLOADS_DIR + path.sep)) {
+    throw new Error('Chemin de destination invalide.');
+  }
+  await ensureDataDirs();
+  await fs.writeFile(destPath, buffer);
+  return {
+    url: `/uploads/${safeName}`,
+    provider: 'server',
+    hosted: false,
+  };
 }
 
 interface AdminRequest extends Request {
@@ -1182,8 +1360,18 @@ export async function createApp(): Promise<express.Express> {
 
   app.post('/api/admin/campaigns', requireAdmin, async (req: Request, res: Response) => {
     try {
-      const saved = await upsertCampaign(req.body || {});
-      res.status(201).json({ campaign: saved, campaigns: listCampaigns() });
+      const result = await upsertCampaign(req.body || {});
+      if (result.supabaseError) {
+        res.status(502).json({
+          error: `Échec de l’enregistrement Supabase : ${result.supabaseError}`,
+        });
+        return;
+      }
+      res.status(201).json({
+        campaign: result.campaign,
+        campaigns: listCampaigns(),
+        supabaseSynced: result.supabaseSynced,
+      });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Création campagne impossible.',
@@ -1193,8 +1381,18 @@ export async function createApp(): Promise<express.Express> {
 
   app.put('/api/admin/campaigns/:id', requireAdmin, async (req: Request, res: Response) => {
     try {
-      const saved = await upsertCampaign({ ...(req.body || {}), id: String(req.params.id) });
-      res.json({ campaign: saved, campaigns: listCampaigns() });
+      const result = await upsertCampaign({ ...(req.body || {}), id: String(req.params.id) });
+      if (result.supabaseError) {
+        res.status(502).json({
+          error: `Échec de la mise à jour Supabase : ${result.supabaseError}`,
+        });
+        return;
+      }
+      res.json({
+        campaign: result.campaign,
+        campaigns: listCampaigns(),
+        supabaseSynced: result.supabaseSynced,
+      });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Mise à jour campagne impossible.',
@@ -1203,8 +1401,17 @@ export async function createApp(): Promise<express.Express> {
   });
 
   app.delete('/api/admin/campaigns/:id', requireAdmin, async (req: Request, res: Response) => {
-    const campaigns = await deleteCampaign(String(req.params.id));
-    res.json({ campaigns });
+    const result = await deleteCampaign(String(req.params.id));
+    if (result.supabaseError) {
+      res.status(502).json({
+        error: `Échec de la suppression Supabase : ${result.supabaseError}`,
+      });
+      return;
+    }
+    res.json({
+      campaigns: result.campaigns,
+      supabaseSynced: result.supabaseSynced,
+    });
   });
 
   app.post('/api/admin/campaigns/generate-ai', requireAdmin, async (req: Request, res: Response) => {
@@ -1296,8 +1503,18 @@ export async function createApp(): Promise<express.Express> {
       res.status(400).json({ error: 'Clé de modèle d’e-mail invalide.' });
       return;
     }
-    const updated = await updateEmailTemplate(key, req.body || {}, liveSettings);
-    res.json({ template: updated, templates: listEmailTemplates(liveSettings) });
+    const result = await updateEmailTemplate(key, req.body || {}, liveSettings);
+    if (result.supabaseError) {
+      res.status(502).json({
+        error: `Échec de la sauvegarde Supabase du modèle e-mail : ${result.supabaseError}`,
+      });
+      return;
+    }
+    res.json({
+      template: result.template,
+      templates: listEmailTemplates(liveSettings),
+      supabaseSynced: result.supabaseSynced,
+    });
   });
 
   // Newsletter Double Opt-In Endpoints
@@ -1832,10 +2049,17 @@ export async function createApp(): Promise<express.Express> {
         liveSettings = mergeServerSettings(liveSettings, incoming);
       }
       await persistStoreState();
-      void pushSettingsToSupabase(liveSettings);
+      const syncRes = await pushSettingsToSupabase(liveSettings);
+      if (syncRes.error) {
+        res.status(502).json({
+          error: `Échec de la synchronisation Supabase des paramètres : ${syncRes.error}`,
+        });
+        return;
+      }
       res.json({
         settings:
           session.role === 'root' ? liveSettings : sanitizePublicSettings(liveSettings),
+        supabaseSynced: syncRes.ok,
       });
     }
   );
@@ -1881,9 +2105,16 @@ export async function createApp(): Promise<express.Express> {
         homeLayout: normalized,
       });
       await persistStoreState();
-      await pushSettingsToSupabase(liveSettings);
+      const syncRes = await pushSettingsToSupabase(liveSettings);
+      if (syncRes.error) {
+        res.status(502).json({
+          error: `Échec de la sauvegarde Supabase de la mise en page : ${syncRes.error}`,
+        });
+        return;
+      }
       res.json({
         homeLayout: liveSettings.homeLayout,
+        supabaseSynced: syncRes.ok,
         settings:
           session.role === 'root'
             ? liveSettings
@@ -1892,7 +2123,7 @@ export async function createApp(): Promise<express.Express> {
     }
   );
 
-  // Free Built-In Image & Video Hosting Endpoints
+  // Cloud Image & Video Hosting Endpoints (Cloudinary -> Supabase Storage -> Local fallback)
   app.post(
     '/api/admin/media/upload',
     requireAdmin,
@@ -1958,27 +2189,31 @@ export async function createApp(): Promise<express.Express> {
           return;
         }
 
-        const baseSlug = path
-          .basename(originalName, path.extname(originalName))
-          .toLowerCase()
-          .replace(/[^a-z0-9_-]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-          .slice(0, 40) || 'media';
+        const baseSlug =
+          path
+            .basename(originalName, path.extname(originalName))
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 40) || 'media';
         const safeName = `${baseSlug}-${Date.now()}-${crypto
           .randomBytes(3)
           .toString('hex')}${resolved.ext}`;
-        const destPath = path.resolve(UPLOADS_DIR, safeName);
-        if (!destPath.startsWith(UPLOADS_DIR + path.sep)) {
-          res.status(400).json({ error: 'Chemin de destination invalide.' });
-          return;
-        }
 
-        await fs.writeFile(destPath, buffer);
+        const uploaded = await uploadBufferToCloud({
+          buffer,
+          safeName,
+          ext: resolved.ext,
+          mediaType: resolved.mediaType,
+        });
+
         res.status(201).json({
-          url: `/uploads/${safeName}`,
+          url: uploaded.url,
           filename: safeName,
           mediaType: resolved.mediaType,
           sizeBytes: buffer.length,
+          provider: uploaded.provider,
+          hosted: uploaded.hosted,
         });
       } catch (err) {
         const message =
@@ -1986,6 +2221,141 @@ export async function createApp(): Promise<express.Express> {
             ? err.message
             : 'Erreur lors de l’hébergement du fichier.';
         res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/media/cloudinary-remote',
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const { url, mediaType: requestedType, scraperApiKey } = (req.body || {}) as {
+          url?: string;
+          mediaType?: 'image' | 'video';
+          scraperApiKey?: string;
+        };
+        const cleanUrl = typeof url === 'string' ? url.trim() : '';
+        if (!cleanUrl) {
+          res.status(400).json({ error: 'URL média manquante.' });
+          return;
+        }
+
+        if (
+          isAlreadyCloudHostedMediaUrl(cleanUrl) ||
+          isEmbeddableVideoPlatformUrl(cleanUrl) ||
+          cleanUrl.startsWith('/src/assets/')
+        ) {
+          res.json({
+            url: cleanUrl,
+            provider: isAlreadyCloudHostedMediaUrl(cleanUrl) ? 'cloudinary' : 'embed',
+            hosted: isAlreadyCloudHostedMediaUrl(cleanUrl),
+            skipped: true,
+          });
+          return;
+        }
+
+        let buffer: Buffer;
+        let contentType = '';
+        let filenameHint = 'remote-media';
+
+        if (cleanUrl.startsWith('data:')) {
+          const match = cleanUrl.match(/^data:([a-zA-Z0-9/+.-]+);base64,(.+)$/);
+          if (!match) {
+            res.status(400).json({ error: 'Data URL invalide.' });
+            return;
+          }
+          contentType = match[1];
+          buffer = Buffer.from(match[2], 'base64');
+        } else if (cleanUrl.startsWith('/uploads/')) {
+          const fname = path.basename(cleanUrl);
+          const resolvedPath = path.resolve(UPLOADS_DIR, fname);
+          if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep)) {
+            res.status(400).json({ error: 'Chemin média invalide.' });
+            return;
+          }
+          buffer = await fs.readFile(resolvedPath);
+          filenameHint = fname;
+        } else if (/^https?:\/\//i.test(cleanUrl)) {
+          const headers: Record<string, string> = {
+            'User-Agent': 'LibertySport-MediaMigrator/1.0',
+          };
+          if (typeof scraperApiKey === 'string' && scraperApiKey.trim()) {
+            headers['X-API-Key'] = scraperApiKey.trim();
+          }
+          const remoteRes = await fetch(cleanUrl, {
+            method: 'GET',
+            headers,
+            signal: AbortSignal.timeout(20000),
+          });
+          if (!remoteRes.ok) {
+            res.status(502).json({
+              error: `Téléchargement impossible (${remoteRes.status}) pour ${cleanUrl}`,
+            });
+            return;
+          }
+          contentType = remoteRes.headers.get('content-type') || '';
+          const arrayBuf = await remoteRes.arrayBuffer();
+          buffer = Buffer.from(arrayBuf);
+          try {
+            filenameHint = path.basename(new URL(cleanUrl).pathname) || 'remote-media';
+          } catch {
+            filenameHint = 'remote-media';
+          }
+        } else {
+          res.status(400).json({ error: 'Schéma URL non supporté.' });
+          return;
+        }
+
+        if (buffer.length === 0) {
+          res.status(400).json({ error: 'Contenu média vide.' });
+          return;
+        }
+
+        const resolved =
+          resolveSafeUploadExt(filenameHint, contentType) ||
+          (requestedType === 'video'
+            ? { ext: '.mp4', mediaType: 'video' as const }
+            : { ext: '.jpg', mediaType: 'image' as const });
+
+        const maxBytes =
+          resolved.mediaType === 'video' ? 50 * 1024 * 1024 : 15 * 1024 * 1024;
+        if (buffer.length > maxBytes) {
+          res.status(413).json({ error: 'Média distant trop volumineux.' });
+          return;
+        }
+
+        const baseSlug =
+          path
+            .basename(filenameHint, path.extname(filenameHint))
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 36) || 'cloud-asset';
+        const safeName = `${baseSlug}-${Date.now()}-${crypto
+          .randomBytes(3)
+          .toString('hex')}${resolved.ext}`;
+
+        const uploaded = await uploadBufferToCloud({
+          buffer,
+          safeName,
+          ext: resolved.ext,
+          mediaType: resolved.mediaType,
+        });
+
+        res.status(201).json({
+          url: uploaded.url,
+          provider: uploaded.provider,
+          hosted: uploaded.hosted,
+          mediaType: resolved.mediaType,
+        });
+      } catch (err) {
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Échec du transfert média vers le cloud.',
+        });
       }
     }
   );
@@ -2110,13 +2480,19 @@ export async function createApp(): Promise<express.Express> {
       }
 
       await persistStoreState();
-      void pushOrderStatusToSupabase(target.orderNumber, {
+      const syncRes = await pushOrderStatusToSupabase(target.orderNumber, {
         paymentStatus: target.paymentStatus,
         fulfillmentStatus: target.fulfillmentStatus,
         paidNowEur: target.paidNowEur,
         balanceOnDeliveryEur: target.balanceOnDeliveryEur,
       });
-      res.json({ order: target });
+      if (syncRes.error) {
+        res.status(502).json({
+          error: `Échec de la mise à jour Supabase de la commande : ${syncRes.error}`,
+        });
+        return;
+      }
+      res.json({ order: target, supabaseSynced: syncRes.ok });
     }
   );
 
@@ -2224,8 +2600,13 @@ export async function createApp(): Promise<express.Express> {
           typeof body.originalPriceEur === 'number' && body.originalPriceEur > 0
             ? Math.round(body.originalPriceEur)
             : undefined,
-        isBulky: typeof body.isBulky === 'boolean' ? body.isBulky : undefined,
-        weightKg: Math.max(0.1, Number(body.weightKg ?? 22)),
+        isBulky:
+          typeof body.isBulky === 'boolean'
+            ? body.isBulky
+            : body.category === 'electric_scooters' || body.category === 'quadricycles'
+            ? true
+            : undefined,
+        weightKg: Math.max(0.1, Number(body.weightKg ?? (body.category === 'electric_scooters' ? 85 : 22))),
         image: primaryImg,
         gallery:
           Array.isArray(body.gallery) && body.gallery.length > 0
@@ -2244,14 +2625,20 @@ export async function createApp(): Promise<express.Express> {
           fr:
             body.category === 'quadricycles'
               ? 'CE L6e-BP · Sans permis'
+              : body.category === 'electric_scooters'
+              ? 'CE L1e / L3e · Équiv. 50cc / 125cc'
               : 'CE EN 15194 · VAE 25 km/h',
           de:
             body.category === 'quadricycles'
               ? 'CE L6e-BP · Klasse AM'
+              : body.category === 'electric_scooters'
+              ? 'CE L1e / L3e · E-Roller'
               : 'CE EN 15194 · Pedelec 25 km/h',
           en:
             body.category === 'quadricycles'
               ? 'CE L6e-BP · AM Category'
+              : body.category === 'electric_scooters'
+              ? 'CE L1e / L3e · Electric Moped'
               : 'CE EN 15194 · EPAC 25 km/h',
         },
         deliveryWindow: body.deliveryWindow || {
@@ -2273,19 +2660,43 @@ export async function createApp(): Promise<express.Express> {
         highlights: body.highlights || {
           range: { fr: '110 km', de: '110 km', en: '110 km' },
           maxSpeed: {
-            fr: body.category === 'quadricycles' ? '45 km/h' : '25 km/h',
-            de: body.category === 'quadricycles' ? '45 km/h' : '25 km/h',
-            en: body.category === 'quadricycles' ? '45 km/h' : '25 km/h',
+            fr:
+              body.category === 'quadricycles' || body.category === 'electric_scooters'
+                ? '45 km/h'
+                : '25 km/h',
+            de:
+              body.category === 'quadricycles' || body.category === 'electric_scooters'
+                ? '45 km/h'
+                : '25 km/h',
+            en:
+              body.category === 'quadricycles' || body.category === 'electric_scooters'
+                ? '45 km/h'
+                : '25 km/h',
           },
           power: {
-            fr: body.category === 'quadricycles' ? '6 kW' : '250 W',
-            de: body.category === 'quadricycles' ? '6 kW' : '250 W',
-            en: body.category === 'quadricycles' ? '6 kW' : '250 W',
+            fr:
+              body.category === 'quadricycles'
+                ? '6 kW'
+                : body.category === 'electric_scooters'
+                ? '3 000 W'
+                : '250 W',
+            de:
+              body.category === 'quadricycles'
+                ? '6 kW'
+                : body.category === 'electric_scooters'
+                ? '3 000 W'
+                : '250 W',
+            en:
+              body.category === 'quadricycles'
+                ? '6 kW'
+                : body.category === 'electric_scooters'
+                ? '3,000 W'
+                : '250 W',
           },
           weight: {
-            fr: `${Number(body.weightKg ?? 22)} kg`,
-            de: `${Number(body.weightKg ?? 22)} kg`,
-            en: `${Number(body.weightKg ?? 22)} kg`,
+            fr: `${Number(body.weightKg ?? (body.category === 'electric_scooters' ? 85 : 22))} kg`,
+            de: `${Number(body.weightKg ?? (body.category === 'electric_scooters' ? 85 : 22))} kg`,
+            en: `${Number(body.weightKg ?? (body.category === 'electric_scooters' ? 85 : 22))} kg`,
           },
           chargingTime: { fr: '4h00', de: '4,0 Std.', en: '4.0h' },
         },
@@ -2352,8 +2763,18 @@ export async function createApp(): Promise<express.Express> {
 
       liveProducts.unshift(newProduct);
       await persistStoreState();
-      void pushProductToSupabase(newProduct);
-      res.status(201).json({ product: newProduct, products: liveProducts });
+      const syncRes = await pushProductToSupabase(newProduct);
+      if (syncRes.error) {
+        res.status(502).json({
+          error: `Produit créé localement mais échec Supabase : ${syncRes.error}`,
+        });
+        return;
+      }
+      res.status(201).json({
+        product: newProduct,
+        products: liveProducts,
+        supabaseSynced: syncRes.ok,
+      });
     }
   );
 
@@ -2414,14 +2835,17 @@ export async function createApp(): Promise<express.Express> {
     requireAdmin,
     requirePermission('editCatalog'),
     async (req: Request, res: Response) => {
-      const { format, rawContent, items, columnMapping } = (req.body || {}) as {
-        format?: 'csv' | 'json';
-        rawContent?: string;
-        columnMapping?: Partial<CsvColumnMapping>;
-        items?: Array<Record<string, unknown>>;
-      };
+      const { format, rawContent, items, columnMapping, defaultCategory } =
+        (req.body || {}) as {
+          format?: 'csv' | 'json';
+          rawContent?: string;
+          columnMapping?: Partial<CsvColumnMapping>;
+          items?: Array<Record<string, unknown>>;
+          defaultCategory?: string;
+        };
 
       const parsedRows: Array<Record<string, unknown>> = [];
+      let effectiveMapping = columnMapping;
       try {
         if (Array.isArray(items)) {
           parsedRows.push(...items);
@@ -2433,7 +2857,18 @@ export async function createApp(): Promise<express.Express> {
           if (!Array.isArray(arr)) throw new Error('JSON invalide');
           parsedRows.push(...(arr as Array<Record<string, unknown>>));
         } else if (format === 'csv' && typeof rawContent === 'string') {
-          const table = parseCsvTable(rawContent);
+          let table = parseCsvTable(rawContent);
+          if (
+            table.headers.length > 0 &&
+            isWebScraperRawCsvHeaders(table.headers)
+          ) {
+            const { cleanedCsv } = cleanWebScraperRawCsv(
+              rawContent,
+              defaultCategory || 'Vélo électrique'
+            );
+            table = parseCsvTable(cleanedCsv);
+            effectiveMapping = autoDetectCsvMapping(table.headers);
+          }
           if (table.headers.length === 0 || table.rows.length === 0) {
             throw new Error('CSV vide ou sans en-tête');
           }
@@ -2452,18 +2887,27 @@ export async function createApp(): Promise<express.Express> {
       }
 
       let importedCount = 0;
+      const supabaseSyncPromises: Array<ReturnType<typeof pushProductToSupabase>> = [];
       for (let i = 0; i < parsedRows.length; i++) {
-        const normalized = normalizeImportRow(parsedRows[i], columnMapping, i);
+        const normalized = normalizeImportRow(parsedRows[i], effectiveMapping, i);
         if (!normalized) continue;
+        const built = buildProductFromNormalizedRow(normalized);
 
         const existing = liveProducts.find(
           (p) => p.id === normalized.id || p.sku === normalized.sku
         );
         if (existing) {
-          existing.name.fr = normalized.nameFr;
-          existing.name.de = existing.name.de || normalized.nameFr;
-          existing.name.en = existing.name.en || normalized.nameFr;
-          existing.description.fr = normalized.descriptionFr;
+          existing.name = {
+            fr: normalized.nameFr,
+            de: existing.name.de || normalized.nameFr,
+            en: existing.name.en || normalized.nameFr,
+          };
+          existing.subtitle = built.subtitle;
+          existing.description = {
+            fr: normalized.descriptionFr,
+            de: normalized.descriptionFr,
+            en: normalized.descriptionFr,
+          };
           existing.category = normalized.category;
           if (normalized.subCategory) existing.subCategory = normalized.subCategory;
           if (normalized.ean) existing.ean = normalized.ean;
@@ -2478,6 +2922,8 @@ export async function createApp(): Promise<express.Express> {
           if (typeof normalized.isDropship === 'boolean') {
             existing.isDropship = normalized.isDropship;
           }
+          existing.homologation = built.homologation;
+          existing.highlights = built.highlights;
           if (normalized.specs.length > 0) existing.specs = normalized.specs;
           if (normalized.gallery.length > 0) {
             existing.gallery = normalized.gallery;
@@ -2487,11 +2933,10 @@ export async function createApp(): Promise<express.Express> {
           if (normalized.compatibiliteTags) {
             existing.compatibiliteTags = normalized.compatibiliteTags;
           }
-          void pushProductToSupabase(existing);
+          supabaseSyncPromises.push(pushProductToSupabase(existing));
         } else {
-          const created = buildProductFromNormalizedRow(normalized);
-          liveProducts.unshift(created);
-          void pushProductToSupabase(created);
+          liveProducts.unshift(built);
+          supabaseSyncPromises.push(pushProductToSupabase(built));
         }
         importedCount += 1;
       }
@@ -2505,7 +2950,21 @@ export async function createApp(): Promise<express.Express> {
       }
 
       await persistStoreState();
-      res.status(201).json({ importedCount, products: liveProducts });
+      const syncResults = await Promise.all(supabaseSyncPromises);
+      const firstSyncErr = syncResults.find((r) => r.error);
+      if (firstSyncErr?.error) {
+        res.status(502).json({
+          error: `Échec de l’enregistrement Supabase de l’import groupé : ${firstSyncErr.error}`,
+        });
+        return;
+      }
+      const supabaseSynced =
+        syncResults.length > 0 && syncResults.every((r) => r.ok);
+      res.status(201).json({
+        importedCount,
+        products: liveProducts,
+        supabaseSynced,
+      });
     }
   );
 
@@ -2516,7 +2975,19 @@ export async function createApp(): Promise<express.Express> {
     async (_req: Request, res: Response) => {
       liveProducts = structuredClone(PRODUCTS);
       await persistStoreState();
-      res.json({ products: liveProducts });
+      const syncResults = await Promise.all(
+        liveProducts.map((p) => pushProductToSupabase(p))
+      );
+      const firstError = syncResults.find((r) => r.error)?.error;
+      if (firstError) {
+        res.status(502).json({
+          error: `Catalogue réinitialisé localement mais échec Supabase : ${firstError}`,
+        });
+        return;
+      }
+      const supabaseSynced =
+        syncResults.length > 0 && syncResults.every((r) => r.ok);
+      res.json({ products: liveProducts, supabaseSynced });
     }
   );
 
@@ -2673,8 +3144,18 @@ export async function createApp(): Promise<express.Express> {
       }
 
       await persistStoreState();
-      void pushProductToSupabase(product);
-      res.json({ product, products: liveProducts });
+      const syncRes = await pushProductToSupabase(product);
+      if (syncRes.error) {
+        res.status(502).json({
+          error: `Échec de la mise à jour Supabase du produit : ${syncRes.error}`,
+        });
+        return;
+      }
+      res.json({
+        product,
+        products: liveProducts,
+        supabaseSynced: syncRes.ok,
+      });
     }
   );
 
@@ -2815,8 +3296,14 @@ export async function createApp(): Promise<express.Express> {
       liveProducts.splice(idx, 1);
       deletedProductIds = Array.from(new Set([...deletedProductIds, id]));
       await persistStoreState();
-      void deleteProductInSupabase(id);
-      res.json({ products: liveProducts });
+      const syncRes = await deleteProductInSupabase(id);
+      if (syncRes.error) {
+        res.status(502).json({
+          error: `Échec de la suppression Supabase du produit : ${syncRes.error}`,
+        });
+        return;
+      }
+      res.json({ products: liveProducts, supabaseSynced: syncRes.ok });
     }
   );
 
@@ -2846,6 +3333,7 @@ export async function createApp(): Promise<express.Express> {
         'ebikes',
         'quadricycles',
         'scooters',
+        'electric_scooters',
         'evolutive',
         'accessories',
       ]);
@@ -2859,6 +3347,17 @@ export async function createApp(): Promise<express.Express> {
         if (!categoryHint) {
           if (corpus.includes('quad') || corpus.includes('l6e') || corpus.includes('voiture')) {
             cat = 'quadricycles';
+          } else if (
+            corpus.includes('scooter électrique') ||
+            corpus.includes('scooter electrique') ||
+            corpus.includes('moto électrique') ||
+            corpus.includes('moto electrique') ||
+            corpus.includes('50cc') ||
+            corpus.includes('125cc') ||
+            corpus.includes('l1e') ||
+            corpus.includes('l3e')
+          ) {
+            cat = 'electric_scooters';
           } else if (corpus.includes('trottinette') || corpus.includes('scooter') || corpus.includes('aero') || corpus.includes('trail')) {
             cat = 'scooters';
           } else if (corpus.includes('evolutif') || corpus.includes('évolutif') || corpus.includes('6-en-1') || corpus.includes('4-en-1') || corpus.includes('trike') || corpus.includes('kiddy')) {
@@ -2872,6 +3371,8 @@ export async function createApp(): Promise<express.Express> {
           (nameHint || '').trim() ||
           (cat === 'quadricycles'
             ? 'Quadricycle Électrique L6e Urbain'
+            : cat === 'electric_scooters'
+            ? 'Scooter Électrique Urbain L1e / L3e'
             : cat === 'scooters'
             ? 'Trottinette Électrique Urbaine Pro'
             : cat === 'evolutive'
@@ -2885,6 +3386,8 @@ export async function createApp(): Promise<express.Express> {
             ? Math.round(priceHintEur * 0.74)
             : cat === 'quadricycles'
             ? 6890
+            : cat === 'electric_scooters'
+            ? 2490
             : cat === 'ebikes'
             ? 1790
             : cat === 'scooters'
@@ -2896,6 +3399,8 @@ export async function createApp(): Promise<express.Express> {
         const baseWeight =
           cat === 'quadricycles'
             ? 425
+            : cat === 'electric_scooters'
+            ? 85
             : cat === 'ebikes'
             ? 21.5
             : cat === 'scooters'
@@ -2933,6 +3438,8 @@ export async function createApp(): Promise<express.Express> {
             fr:
               cat === 'quadricycles'
                 ? 'CE L6e-BP · Sans permis'
+                : cat === 'electric_scooters'
+                ? 'CE L1e / L3e · Équiv. 50cc / 125cc'
                 : cat === 'scooters'
                 ? 'CE EN 17128 · EDPM 25 km/h'
                 : cat === 'evolutive'
@@ -2943,19 +3450,19 @@ export async function createApp(): Promise<express.Express> {
           },
           highlights: {
             range: {
-              fr: cat === 'quadricycles' ? '150 km' : cat === 'evolutive' ? '1 à 8 ans' : '85 km',
-              de: cat === 'quadricycles' ? '150 km' : '85 km',
-              en: cat === 'quadricycles' ? '150 km' : '85 km',
+              fr: cat === 'quadricycles' ? '150 km' : cat === 'electric_scooters' ? '95 km' : cat === 'evolutive' ? '1 à 8 ans' : '85 km',
+              de: cat === 'quadricycles' ? '150 km' : cat === 'electric_scooters' ? '95 km' : '85 km',
+              en: cat === 'quadricycles' ? '150 km' : cat === 'electric_scooters' ? '95 km' : '85 km',
             },
             maxSpeed: {
-              fr: cat === 'quadricycles' ? '45 km/h' : cat === 'evolutive' ? 'Sans outil' : '25 km/h',
-              de: cat === 'quadricycles' ? '45 km/h' : '25 km/h',
-              en: cat === 'quadricycles' ? '45 km/h' : '25 km/h',
+              fr: cat === 'quadricycles' || cat === 'electric_scooters' ? '45 km/h' : cat === 'evolutive' ? 'Sans outil' : '25 km/h',
+              de: cat === 'quadricycles' || cat === 'electric_scooters' ? '45 km/h' : '25 km/h',
+              en: cat === 'quadricycles' || cat === 'electric_scooters' ? '45 km/h' : '25 km/h',
             },
             power: {
-              fr: cat === 'quadricycles' ? '6 kW' : cat === 'scooters' ? '500 W' : cat === 'evolutive' ? '50 kg max' : '250 W',
-              de: '250 W',
-              en: '250 W',
+              fr: cat === 'quadricycles' ? '6 kW' : cat === 'electric_scooters' ? '3 000 W' : cat === 'scooters' ? '500 W' : cat === 'evolutive' ? '50 kg max' : '250 W',
+              de: cat === 'electric_scooters' ? '3 000 W' : '250 W',
+              en: cat === 'electric_scooters' ? '3,000 W' : '250 W',
             },
             weight: { fr: `${baseWeight} kg`, de: `${baseWeight} kg`, en: `${baseWeight} kg` },
             chargingTime: { fr: '4h00', de: '4,0 Std.', en: '4.0h' },
@@ -3033,7 +3540,7 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const promptText = [
-        `Tu es le module expert XP AKONTCHE pour le site e-commerce français ${liveSettings.legal.companyName} (basé à ${liveSettings.legal.hqAddress}, spécialisé en vélos électriques EN 15194, quadricycles légers L6e, trottinettes électriques EN 17128, engins évolutifs sans outil 4-en-1/6-en-1 et accessoires compatibles).`,
+        `Tu es le module expert XP AKONTCHE pour le site e-commerce français ${liveSettings.legal.companyName} (basé à ${liveSettings.legal.hqAddress}, spécialisé en vélos électriques EN 15194, quadricycles légers L6e, trottinettes électriques EN 17128, scooters électriques homologués 50cc/125cc L1e/L3e, engins évolutifs sans outil 4-en-1/6-en-1 et accessoires compatibles).`,
         'Analyse attentivement la photo fournie et/ou les informations textuelles afin d’identifier le produit exact ou le modèle équivalent le plus proche et générer une fiche technique complète et réaliste.',
         'Note tarifaire : applique directement la remise catalogue de -26 % sur le prix public conseillé pour fournir un priceEur réaliste en euros TTC.',
         nameHint ? `Indice nom : ${nameHint}` : '',
@@ -3085,7 +3592,8 @@ export async function createApp(): Promise<express.Express> {
                 description: localizedSchema,
                 category: {
                   type: Type.STRING,
-                  description: 'Must be one of: ebikes, quadricycles, scooters, evolutive, accessories',
+                  description:
+                    'Must be one of: ebikes, quadricycles, scooters, electric_scooters, evolutive, accessories',
                 },
                 priceEur: { type: Type.NUMBER },
                 weightKg: { type: Type.NUMBER },
@@ -3216,6 +3724,7 @@ export async function createApp(): Promise<express.Express> {
         'quadricycles',
         'ebikes',
         'scooters',
+        'electric_scooters',
         'evolutive',
       ];
       const targets: SourcingVehicleCategory[] =

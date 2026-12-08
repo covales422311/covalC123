@@ -110,6 +110,7 @@ export interface CategoryShippingDetail {
   quadricycles: number;
   ebikes: number;
   scooters: number;
+  electric_scooters: number;
   evolutive: number;
   accessories: number;
   accessoriesFreeViaVehicle: boolean;
@@ -144,7 +145,8 @@ export function isCartItemBulky(item: CartItem): boolean {
     item.product.isBulky ||
       item.product.weightKg >= 15 ||
       item.product.category === 'quadricycles' ||
-      item.product.category === 'ebikes'
+      item.product.category === 'ebikes' ||
+      item.product.category === 'electric_scooters'
   );
 }
 
@@ -273,6 +275,7 @@ export function calculateCategoryShipping(
     quadricycles: 0,
     ebikes: 0,
     scooters: 0,
+    electric_scooters: 0,
     evolutive: 0,
     accessories: 0,
   };
@@ -280,6 +283,7 @@ export function calculateCategoryShipping(
     quadricycles: 0,
     ebikes: 0,
     scooters: 0,
+    electric_scooters: 0,
     evolutive: 0,
     accessories: 0,
   };
@@ -303,6 +307,7 @@ export function calculateCategoryShipping(
     quantities.quadricycles > 0 ||
     quantities.ebikes > 0 ||
     quantities.scooters > 0 ||
+    quantities.electric_scooters > 0 ||
     quantities.evolutive > 0;
 
   // Mandatory registration & road-prep fee for L6e quadricycles (150€ once per quadricycle order or per vehicle)
@@ -318,10 +323,16 @@ export function calculateCategoryShipping(
       ? 49 * quantities.ebikes
       : 0;
 
-  // Scooters: 19€ per unit, free >= 500€
+  // Kick Scooters: 19€ per unit, free >= 500€
   const scooters =
     quantities.scooters > 0 && subtotals.scooters < 500
       ? 19 * quantities.scooters
+      : 0;
+
+  // Electric Mopeds (50cc / 125cc): 129€ per unit, free >= 2,500€
+  const electric_scooters =
+    quantities.electric_scooters > 0 && subtotals.electric_scooters < 2500
+      ? 129 * quantities.electric_scooters
       : 0;
 
   // Evolutive: 8.90€ flat, free >= 150€
@@ -338,13 +349,16 @@ export function calculateCategoryShipping(
       : 0;
 
   const shippingTotalEur =
-    Math.round((quadricycles + ebikes + scooters + evolutive + accessories) * 100) /
-    100;
+    Math.round(
+      (quadricycles + ebikes + scooters + electric_scooters + evolutive + accessories) *
+        100
+    ) / 100;
 
   return {
     quadricycles,
     ebikes,
     scooters,
+    electric_scooters,
     evolutive,
     accessories,
     accessoriesFreeViaVehicle,

@@ -19,8 +19,12 @@ export function getSmartCrossSellSuggestions(
   );
   const hasEbike = cartItems.some((i) => i.product.category === 'ebikes');
   const hasScooter = cartItems.some((i) => i.product.category === 'scooters');
+  const hasElectricScooter = cartItems.some(
+    (i) => i.product.category === 'electric_scooters'
+  );
   const hasEvolutive = cartItems.some((i) => i.product.category === 'evolutive');
-  const hasAnyVehicle = hasQuadricycle || hasEbike || hasScooter || hasEvolutive;
+  const hasAnyVehicle =
+    hasQuadricycle || hasEbike || hasScooter || hasElectricScooter || hasEvolutive;
   const cartModelTitles = cartItems.map((i) => i.product.name.fr.toLowerCase());
 
   const accessories = allProducts.filter(
@@ -66,7 +70,7 @@ export function getSmartCrossSellSuggestions(
           ? '3,7 kW Laden L6e · Versand 0,00 €'
           : '3.7 kW L6e fast charging · Free shipping (€0.00)';
     } else if (
-      (hasEbike || hasScooter) &&
+      (hasEbike || hasScooter || hasElectricScooter) &&
       (skuLower.includes('ulock') || titleLower.includes('u-lock'))
     ) {
       score = 98;
@@ -77,7 +81,7 @@ export function getSmartCrossSellSuggestions(
           ? 'U-Schloss + Alu-Halter · 0,00 € Versand mit Fahrzeug'
           : 'U-Lock + Alloy Mount · Free (€0.00) shipping with vehicle';
     } else if (
-      (hasEbike || hasScooter || hasEvolutive) &&
+      (hasEbike || hasScooter || hasElectricScooter || hasEvolutive) &&
       (skuLower.includes('sec') ||
         titleLower.includes('casque') ||
         titleLower.includes('antivol'))
@@ -90,7 +94,7 @@ export function getSmartCrossSellSuggestions(
           ? 'CE-Helm & Sicherheit · Versand 0,00 €'
           : 'CE helmet & safety · Free shipping (€0.00)';
     } else if (
-      (hasEbike || hasScooter) &&
+      (hasEbike || hasScooter || hasElectricScooter) &&
       (skuLower.includes('bat') || titleLower.includes('batterie'))
     ) {
       score = 88;

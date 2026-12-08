@@ -32,12 +32,14 @@ function buildInitialCacheState(): SourcingCacheState {
       quadricycles: buildAlgorithmicMockCategory('quadricycles'),
       ebikes: buildAlgorithmicMockCategory('ebikes'),
       scooters: buildAlgorithmicMockCategory('scooters'),
+      electric_scooters: buildAlgorithmicMockCategory('electric_scooters'),
       evolutive: buildAlgorithmicMockCategory('evolutive'),
     },
     categoryUpdatedAt: {
       quadricycles: now,
       ebikes: now,
       scooters: now,
+      electric_scooters: now,
       evolutive: now,
     },
     opportunities: opp.opportunities,
@@ -61,9 +63,11 @@ export async function loadSourcingCache(): Promise<SourcingCacheState> {
       Array.isArray(parsed.opportunities) && parsed.opportunities.length > 0;
 
     cacheState = {
-      byCategory: hasAnyCategory ? parsed.byCategory! : defaults.byCategory,
+      byCategory: hasAnyCategory
+        ? { ...defaults.byCategory, ...parsed.byCategory }
+        : defaults.byCategory,
       categoryUpdatedAt: hasAnyCategory
-        ? parsed.categoryUpdatedAt || defaults.categoryUpdatedAt
+        ? { ...defaults.categoryUpdatedAt, ...(parsed.categoryUpdatedAt || {}) }
         : defaults.categoryUpdatedAt,
       opportunities: hasOpps ? parsed.opportunities! : defaults.opportunities,
       opportunitySources:

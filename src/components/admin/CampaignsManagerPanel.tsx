@@ -157,16 +157,29 @@ export function CampaignsManagerPanel({
   };
 
   const handleDeleteCampaign = async (id: string) => {
+    if (!token || token === 'local-admin-session') {
+      onError('Session serveur requise pour supprimer une campagne dans Supabase.');
+      return;
+    }
     try {
       const res = await fetch(`/api/admin/campaigns/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const parsed = await safeParseJson<{ campaigns?: SeasonalCampaign[] }>(res);
+      const parsed = await safeParseJson<{
+        campaigns?: SeasonalCampaign[];
+        error?: string;
+      }>(res);
       if (res.ok && parsed.data?.campaigns) {
         setCampaigns(parsed.data.campaigns);
         if (editingId === id) handleCreateNew();
-        onNotify('Campagne supprimée.');
+        onNotify('Campagne supprimée de Supabase.');
+      } else {
+        onError(
+          parsed.data?.error ||
+            parsed.error ||
+            'Impossible de supprimer cette campagne dans Supabase.'
+        );
       }
     } catch {
       onError('Impossible de supprimer cette campagne.');

@@ -12,6 +12,7 @@ import {
   Zap,
   Sparkles,
   Package,
+  Gauge,
 } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
 import type {
@@ -123,6 +124,7 @@ export function HeroSection({
   }> = [
     { cat: 'ebikes', label: t.catalog.ebikes, icon: Bike },
     { cat: 'quadricycles', label: 'VSP Électriques (L6e)', icon: CarFront },
+    { cat: 'electric_scooters', label: t.catalog.electricScooters, icon: Gauge },
     { cat: 'scooters', label: t.catalog.scooters, icon: Zap },
     { cat: 'evolutive', label: t.catalog.evolutive, icon: Sparkles },
     { cat: 'accessories', label: 'Cargo, Remorques & Pièces', icon: Package },

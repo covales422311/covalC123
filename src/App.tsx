@@ -495,6 +495,7 @@ export default function App() {
       ebikes: products.filter((p) => matchesCat(p, 'ebikes')).length,
       quadricycles: products.filter((p) => matchesCat(p, 'quadricycles')).length,
       scooters: products.filter((p) => matchesCat(p, 'scooters')).length,
+      electric_scooters: products.filter((p) => matchesCat(p, 'electric_scooters')).length,
       evolutive: products.filter((p) => matchesCat(p, 'evolutive')).length,
       accessories: products.filter((p) => matchesCat(p, 'accessories')).length,
     };
@@ -528,6 +529,35 @@ export default function App() {
         const subLower = subCategoryFilter.toLowerCase();
         if (subLower === 'vsp') {
           if (product.category !== 'quadricycles' && !corpus.includes('l6e') && !corpus.includes('vsp')) {
+            return false;
+          }
+        } else if (subLower.includes('50cc')) {
+          if (
+            product.subCategory?.toLowerCase() !== subLower &&
+            !corpus.includes('50cc') &&
+            !corpus.includes('50 cc') &&
+            !corpus.includes('l1e')
+          ) {
+            return false;
+          }
+        } else if (subLower.includes('125cc')) {
+          if (
+            product.subCategory?.toLowerCase() !== subLower &&
+            !corpus.includes('125cc') &&
+            !corpus.includes('125 cc') &&
+            !corpus.includes('l3e') &&
+            !corpus.includes('maxi')
+          ) {
+            return false;
+          }
+        } else if (subLower.includes('accessoires & batteries scooters')) {
+          if (
+            product.subCategory?.toLowerCase() !== subLower &&
+            !(
+              (product.category === 'electric_scooters' || product.category === 'accessories') &&
+              (corpus.includes('batterie') || corpus.includes('accessoire') || corpus.includes('chargeur'))
+            )
+          ) {
             return false;
           }
         } else if (!corpus.includes(subLower)) {
@@ -596,6 +626,16 @@ export default function App() {
       }
       if (homologationFilter === 'en15194') {
         if (!product.homologation.fr.toLowerCase().includes('15194')) {
+          return false;
+        }
+      }
+      if (homologationFilter === 'l1e_l3e') {
+        const homLower = product.homologation.fr.toLowerCase();
+        if (
+          !homLower.includes('l1e') &&
+          !homLower.includes('l3e') &&
+          product.category !== 'electric_scooters'
+        ) {
           return false;
         }
       }

@@ -73,6 +73,14 @@ export function CategoriesSection({
       alt: t.categories.ebikesTitle,
     },
     {
+      id: 'electric_scooters',
+      title: t.categories.electricScootersTitle,
+      desc: t.categories.electricScootersDesc,
+      count: counts.electric_scooters,
+      image: '/src/assets/images/electric_scooter_moto_1796742295299.jpg',
+      alt: t.categories.electricScootersTitle,
+    },
+    {
       id: 'scooters',
       title: t.categories.scootersTitle,
       desc: t.categories.scootersDesc,
@@ -95,6 +103,10 @@ export function CategoriesSection({
   const gridColsClass = getDesktopGridColumnsClass(
     layoutConfig?.desktopColumns ?? 4
   );
+  const universesGridColsClass =
+    layoutConfig?.desktopColumns && layoutConfig.desktopColumns !== 4
+      ? gridColsClass
+      : 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5';
   const spotlightMinHeight =
     resolveSectionTargetHeightPx(layoutConfig, 'universes_spotlight') ?? 320;
   const cardAspectClass =
@@ -139,7 +151,7 @@ export function CategoriesSection({
             </button>
           </div>
 
-          <div className={`grid ${gridColsClass} gap-5`}>
+          <div className={`grid ${universesGridColsClass} gap-5`}>
             {categories.map((cat) => (
               <button
                 key={cat.id}
