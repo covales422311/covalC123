@@ -8,7 +8,7 @@
       "rcs": "RCS de Colmar 430129502",
       "vatNumber": "FR40430129502",
       "hqAddress": "10 RUE DE L'INDUSTRIE, Z.I. NORD, 67600 SELESTAT",
-      "email": "mondovelo.selestat@orange.fr",
+      "email": "contact@libertysport-veloce.com",
       "phone": "+33 (0)7 58 68 59 63",
       "whatsappNumber": "+330758685963",
       "socialLinks": {
@@ -165,11 +165,51 @@
     ],
     "emailjs": {
       "enabled": true,
-      "zohoReplyToEmail": "mondovelo.selestat@orange.fr",
+      "zohoReplyToEmail": "",
       "serviceId": "",
       "publicKey": "",
       "customerTemplateId": "template_order_confirmation",
       "supplierTemplateId": "template_supplier_dispatch"
+    },
+    "homeLayout": {
+      "sections": [
+        {
+          "id": "hero",
+          "visible": true,
+          "heightPreset": "normal",
+          "customHeightPx": 440,
+          "containerWidth": "wide_1400",
+          "desktopColumns": 4,
+          "verticalPaddingPx": 40
+        },
+        {
+          "id": "campaign_banner",
+          "visible": true,
+          "heightPreset": "normal",
+          "customHeightPx": 240,
+          "containerWidth": "wide_1400",
+          "desktopColumns": 4,
+          "verticalPaddingPx": 24
+        },
+        {
+          "id": "promo_carousel",
+          "visible": true,
+          "heightPreset": "normal",
+          "customHeightPx": 360,
+          "containerWidth": "wide_1400",
+          "desktopColumns": 6,
+          "verticalPaddingPx": 24
+        },
+        {
+          "id": "universes_spotlight",
+          "visible": true,
+          "heightPreset": "normal",
+          "customHeightPx": 480,
+          "containerWidth": "wide_1400",
+          "desktopColumns": 4,
+          "verticalPaddingPx": 48
+        }
+      ]
     }
   },
   "products": [
@@ -1760,7 +1800,17 @@
           "verified": true
         }
       ],
-      "reserveStockCount": 10
+      "reserveStockCount": 10,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4",
+        "Aero S3 Pro",
+        "Trail GT 1000",
+        "KiddyMove 6-en-1",
+        "FlexRide 4-en-1 / 5-en-1"
+      ],
+      "subCategory": "Sécurité & Sûreté"
     },
     {
       "id": "coval-battery-charger-kit",
@@ -1964,7 +2014,15 @@
           "verified": true
         }
       ],
-      "reserveStockCount": 10
+      "reserveStockCount": 10,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4",
+        "Aero S3 Pro",
+        "Trail GT 1000"
+      ],
+      "subCategory": "Batteries & Chargeurs"
     },
     {
       "id": "coval-wallbox-home-37",
@@ -2169,6 +2227,1691 @@
           "verified": true
         }
       ],
+      "reserveStockCount": 10,
+      "compatibiliteTags": [
+        "Quad City E2",
+        "Quad Touring GT4",
+        "Quad Pro Utility U1"
+      ],
+      "subCategory": "Batteries & Chargeurs"
+    },
+    {
+      "id": "coval-scooter-aero-s3",
+      "sku": "CEC-SC-S3",
+      "category": "scooters",
+      "name": {
+        "fr": "Aero S3 Pro — Trottinette Électrique Urbaine",
+        "de": "Aero S3 Pro — Urban E-Scooter",
+        "en": "Aero S3 Pro — Urban Electric Scooter"
+      },
+      "subtitle": {
+        "fr": "Moteur 500W · Pneus increvables 10\" · Pliage 3 secondes · Clignotants intégrés",
+        "de": "500W Motor · Pannensichere 10\"-Reifen · 3-Sek.-Faltmechanismus · Blinker",
+        "en": "500W motor · 10\" puncture-proof tires · 3-sec fold · Integrated turn signals"
+      },
+      "description": {
+        "fr": "Taillée pour le vélotaf et les trajets multimodaux, l’Aero S3 Pro associe un châssis magnésium-aluminium ultra-rigide de 16,2 kg à un double freinage disque + régénératif E-ABS. Certifiée EDPM 25 km/h pour la France et l’Europe.",
+        "de": "Entwickelt für Pendler: Der Aero S3 Pro kombiniert ein 16,2 kg leichtes Chassis mit Scheibenbremse + E-ABS Rekuperation und Straßenzulassung bis 25 km/h.",
+        "en": "Designed for effortless multimodal commuting, the Aero S3 Pro pairs a 16.2 kg magnesium-alloy frame with dual disc + regenerative E-ABS braking."
+      },
+      "priceEur": 590,
+      "weightKg": 16.2,
+      "image": "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+      "gallery": [
+        "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+        "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+        "/src/assets/images/acc_smart_helmet_1795076866238.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 19,
+      "rating": 4.8,
+      "reviewCount": 84,
+      "homologation": {
+        "fr": "CE EN 17128 · EDPM 25 km/h",
+        "de": "CE EN 17128 · E-Scooter",
+        "en": "CE EN 17128 · 25 km/h Legal"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison assurée 48h",
+        "de": "Versand innerhalb 24 Std. · Lieferung 48 Std.",
+        "en": "Dispatches within 24h · 48h insured delivery"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans châssis, moteur & batterie (SAV France)",
+        "de": "2 Jahre Garantie auf Rahmen, Motor & Akku",
+        "en": "2-year frame, motor & battery warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "55 km",
+          "de": "55 km",
+          "en": "55 km"
+        },
+        "maxSpeed": {
+          "fr": "25 km/h",
+          "de": "25 km/h",
+          "en": "25 km/h"
+        },
+        "power": {
+          "fr": "500 W (36V)",
+          "de": "500 W (36V)",
+          "en": "500 W (36V)"
+        },
+        "weight": {
+          "fr": "16,2 kg",
+          "de": "16,2 kg",
+          "en": "16.2 kg"
+        },
+        "chargingTime": {
+          "fr": "4h00",
+          "de": "4,0 Std.",
+          "en": "4.0h"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "graphite-black",
+          "label": {
+            "fr": "Noir Graphite & Cuivre",
+            "de": "Graphitschwarz & Kupfer",
+            "en": "Graphite Black & Copper"
+          },
+          "colorHex": "#18181B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "forest-sage",
+          "label": {
+            "fr": "Vert Forêt Mat",
+            "de": "Waldgrün Matt",
+            "en": "Matte Forest"
+          },
+          "colorHex": "#003314",
+          "priceDeltaEur": 20,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "468wh",
+          "label": {
+            "fr": "468 Wh (55 km)",
+            "de": "468 Wh (55 km)",
+            "en": "468 Wh (55 km)"
+          },
+          "rangeOverride": {
+            "fr": "55 km",
+            "de": "55 km",
+            "en": "55 km"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "612wh",
+          "label": {
+            "fr": "612 Wh Longue Portée (72 km)",
+            "de": "612 Wh Long Range (72 km)",
+            "en": "612 Wh Long Range (72 km)"
+          },
+          "rangeOverride": {
+            "fr": "72 km",
+            "de": "72 km",
+            "en": "72 km"
+          },
+          "priceDeltaEur": 95,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Autonomie",
+            "de": "Reichweite",
+            "en": "Range"
+          },
+          "value": {
+            "fr": "55 km (468 Wh) · 72 km (612 Wh)",
+            "de": "55 km (468 Wh) · 72 km (612 Wh)",
+            "en": "55 km (468 Wh) · 72 km (612 Wh)"
+          }
+        },
+        {
+          "label": {
+            "fr": "Vitesse maximale",
+            "de": "Höchstgeschwindigkeit",
+            "en": "Max Speed"
+          },
+          "value": {
+            "fr": "25 km/h (bridage légal EDPM 3 modes)",
+            "de": "25 km/h (3 Fahrmodi)",
+            "en": "25 km/h (3 modes)"
+          }
+        },
+        {
+          "label": {
+            "fr": "Puissance moteur",
+            "de": "Motorleistung",
+            "en": "Motor Power"
+          },
+          "value": {
+            "fr": "500 W nominaux (800 W crête) · Pentes 20 %",
+            "de": "500 W Nennleistung (800 W Peak)",
+            "en": "500 W continuous (800 W peak)"
+          }
+        },
+        {
+          "label": {
+            "fr": "Poids & Étanchéité",
+            "de": "Gewicht & Schutzart",
+            "en": "Weight & Rating"
+          },
+          "value": {
+            "fr": "16,2 kg · Étanchéité IPX5 pluie",
+            "de": "16,2 kg · IPX5 Regenschutz",
+            "en": "16.2 kg · IPX5 water-resistant"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-s3-1",
+          "author": "Julien Mercier",
+          "location": "Strasbourg, FR",
+          "rating": 5,
+          "date": "2026-11-05",
+          "verified": true,
+          "title": {
+            "fr": "Légère dans le tramway et très stable sur pavés",
+            "de": "Leicht in der Straßenbahn und stabil auf Kopfsteinpflaster",
+            "en": "Light enough for trams and rock solid on cobblestones"
+          },
+          "comment": {
+            "fr": "Les clignotants intégrés au guidon changent la vie le soir. Freinage progressif très rassurant.",
+            "de": "Die integrierten Lenkerblinker sind im Dunkeln ein echtes Plus.",
+            "en": "Built-in handlebar turn signals make night commuting much safer."
+          }
+        }
+      ],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-scooter-trail-gt1000",
+      "sku": "CEC-SC-GT10",
+      "category": "scooters",
+      "name": {
+        "fr": "Trail GT 1000 — Double Suspension Tout-Terrain",
+        "de": "Trail GT 1000 — Vollgefederter E-Scooter",
+        "en": "Trail GT 1000 — Dual-Suspension Off-Road Scooter"
+      },
+      "subtitle": {
+        "fr": "Double suspension hydraulique · Freins hydrauliques · Autonomie 85 km · 1000W",
+        "de": "Hydraulische Vollfederung · Hydraulikbremsen · 85 km Reichweite · 1000W",
+        "en": "Dual hydraulic suspension · Hydraulic disc brakes · 85 km range · 1000W"
+      },
+      "description": {
+        "fr": "Pensée pour les grands rouleurs exigeant confort absolu et motricité sur pavés, voies vertes ou côtes abruptes. Suspensions avant/arrière réglables, pneus tubeless 10,5 pouces anti-crevaison et deck antidérapant extra-large.",
+        "de": "Für anspruchsvolle Langstrecken auf Pflaster und Feldwegen: Einstellbare Vollfederung, 10,5\" Tubeless-Reifen und extrabreites Trittbrett.",
+        "en": "Built for long-distance riders demanding plush damping on rough roads and steep hills, featuring adjustable front/rear hydraulic suspension and 10.5\" tubeless tires."
+      },
+      "priceEur": 940,
+      "weightKg": 24.5,
+      "image": "/src/assets/images/scooter_pro_gt_1795950021676.jpg",
+      "gallery": [
+        "/src/assets/images/scooter_pro_gt_1795950021676.jpg",
+        "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+        "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 8,
+      "rating": 4.9,
+      "reviewCount": 46,
+      "homologation": {
+        "fr": "CE EN 17128 · Bridée 25 km/h voie publique",
+        "de": "CE EN 17128 · 25 km/h abgeregelt",
+        "en": "CE EN 17128 · 25 km/h street-legal cap"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison offerte dès 500 € · Expédition 48h",
+        "de": "Kostenloser Versand ab 500 € · 48 Std.",
+        "en": "Free shipping over €500 · 48h dispatch"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans pièces, moteur & batterie (SAV Sélestat)",
+        "de": "2 Jahre Vollgarantie",
+        "en": "2-year full warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "85 km",
+          "de": "85 km",
+          "en": "85 km"
+        },
+        "maxSpeed": {
+          "fr": "25 km/h",
+          "de": "25 km/h",
+          "en": "25 km/h"
+        },
+        "power": {
+          "fr": "1 000 W (48V)",
+          "de": "1.000 W (48V)",
+          "en": "1,000 W (48V)"
+        },
+        "weight": {
+          "fr": "24,5 kg",
+          "de": "24,5 kg",
+          "en": "24.5 kg"
+        },
+        "chargingTime": {
+          "fr": "5h30 (3A)",
+          "de": "5,5 Std. (3A)",
+          "en": "5.5h (3A)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "obsidian-orange",
+          "label": {
+            "fr": "Noir Carbone & Terracotta",
+            "de": "Karbonschwarz & Terrakotta",
+            "en": "Carbon Black & Terracotta"
+          },
+          "colorHex": "#C2410C",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "864wh",
+          "label": {
+            "fr": "48V 864 Wh (85 km)",
+            "de": "48V 864 Wh (85 km)",
+            "en": "48V 864 Wh (85 km)"
+          },
+          "rangeOverride": {
+            "fr": "85 km",
+            "de": "85 km",
+            "en": "85 km"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "1056wh",
+          "label": {
+            "fr": "48V 1 056 Wh Pro (105 km)",
+            "de": "48V 1.056 Wh Pro (105 km)",
+            "en": "48V 1,056 Wh Pro (105 km)"
+          },
+          "rangeOverride": {
+            "fr": "105 km",
+            "de": "105 km",
+            "en": "105 km"
+          },
+          "priceDeltaEur": 145,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Autonomie",
+            "de": "Reichweite",
+            "en": "Range"
+          },
+          "value": {
+            "fr": "85 km (864 Wh) · 105 km (1 056 Wh)",
+            "de": "85 km · 105 km",
+            "en": "85 km (864 Wh) · 105 km (1,056 Wh)"
+          }
+        },
+        {
+          "label": {
+            "fr": "Vitesse maximale",
+            "de": "Höchstgeschwindigkeit",
+            "en": "Max Speed"
+          },
+          "value": {
+            "fr": "25 km/h conforme réglementation EDPM",
+            "de": "25 km/h (EDPM/CE)",
+            "en": "25 km/h street regulated"
+          }
+        },
+        {
+          "label": {
+            "fr": "Puissance moteur",
+            "de": "Motorleistung",
+            "en": "Motor Power"
+          },
+          "value": {
+            "fr": "1 000 W 48V brushless · Pentes jusqu’à 28 %",
+            "de": "1.000 W 48V · Steigungen bis 28 %",
+            "en": "1,000 W 48V · Up to 28% climb"
+          }
+        },
+        {
+          "label": {
+            "fr": "Poids & Freinage",
+            "de": "Gewicht & Bremsen",
+            "en": "Weight & Brakes"
+          },
+          "value": {
+            "fr": "24,5 kg · Double disque hydraulique 140 mm",
+            "de": "24,5 kg · Hydraulische 140-mm-Scheiben",
+            "en": "24.5 kg · Dual 140 mm hydraulic discs"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-gt10-1",
+          "author": "David Schmitt",
+          "location": "Colmar, FR",
+          "rating": 5,
+          "date": "2026-10-30",
+          "verified": true,
+          "title": {
+            "fr": "Un tapis volant sur les routes abîmées",
+            "de": "Fährt sich extrem komfortabel auf unebenen Straßen",
+            "en": "Floats over rough pavement like a dream"
+          },
+          "comment": {
+            "fr": "La double suspension absorbe tout. Livraison gratuite rapide et déjà assemblée à 95 %.",
+            "de": "Die Vollfederung schluckt jede Unebenheit. Blitzschnelle kostenlose Lieferung.",
+            "en": "Dual suspension soaks up every bump. Free fast delivery and nearly ready out of the box."
+          }
+        }
+      ],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-evolutive-kiddymove-6in1",
+      "sku": "CEC-EV-6IN1",
+      "category": "evolutive",
+      "name": {
+        "fr": "KiddyMove 6-en-1 — Tricycle, Draisienne & Trottinette Évolutive",
+        "de": "KiddyMove 6-in-1 — Mitwachsendes Laufrad, Dreirad & Roller",
+        "en": "KiddyMove 6-in-1 — Convertible Trike, Balance Bike & Scooter"
+      },
+      "subtitle": {
+        "fr": "Transformation sans outil · De 1 à 8 ans · 6 configurations · Roues LED sans pile",
+        "de": "Werkzeugloser Umbau · 1 bis 8 Jahre · 6 Modi · LED-Räder ohne Batterien",
+        "en": "Tool-free transformation · Ages 1 to 8 · 6 configurations · Battery-free LED wheels"
+      },
+      "description": {
+        "fr": "Un seul investissement. Des années d’évolution. Conçu pour suivre chaque étape de la motricité de l’enfant de 12 mois à 8 ans : mode poussette canne parentale, tricycle guidé, tricycle autonome, draisienne 2 roues, puis trottinette 3 roues stable et trottinette 2 roues. Châssis magnésium-aluminium à verrouillage sécurisé sans outil.",
+        "de": "Eine Investition für Jahre: Begleitet Kinder von 1 bis 8 Jahren vom Schubstangen-Dreirad über das Laufrad bis hin zum Roller. Werkzeugloser Click-Lock-Umbau in Sekunden.",
+        "en": "One investment, years of growth. Adapts effortlessly without tools from parent push-trike and balance bike to a 3-wheel lean-to-steer and 2-wheel scooter for ages 1 to 8."
+      },
+      "priceEur": 169,
+      "weightKg": 5.8,
+      "image": "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg",
+      "gallery": [
+        "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg",
+        "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg",
+        "/src/assets/images/acc_smart_helmet_1795076866238.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 24,
+      "rating": 4.9,
+      "reviewCount": 112,
+      "homologation": {
+        "fr": "CE EN 71-1/2/3 · Sécurité Jouet & Mobilité Enfant",
+        "de": "CE EN 71-1/2/3 · Geprüfte Kindersicherheit",
+        "en": "CE EN 71-1/2/3 · Child Safety Certified"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison offerte dès 150 € · Expédition 24h",
+        "de": "Gratisversand ab 150 € · 24-Std.-Versand",
+        "en": "Free shipping over €150 · 24h dispatch"
+      },
+      "warranty": {
+        "fr": "Garantie 3 ans châssis & mécanismes de verrouillage",
+        "de": "3 Jahre Garantie auf Rahmen & Click-System",
+        "en": "3-year warranty on frame & locking joints"
+      },
+      "highlights": {
+        "range": {
+          "fr": "De 1 à 8 ans",
+          "de": "1 bis 8 Jahre",
+          "en": "Ages 1–8 yrs"
+        },
+        "maxSpeed": {
+          "fr": "6 modes sans outil",
+          "de": "6 Modi werkzeuglos",
+          "en": "6 tool-free modes"
+        },
+        "power": {
+          "fr": "Charge max 50 kg",
+          "de": "Bis 50 kg Traglast",
+          "en": "50 kg max load"
+        },
+        "weight": {
+          "fr": "5,8 kg",
+          "de": "5,8 kg",
+          "en": "5.8 kg"
+        },
+        "chargingTime": {
+          "fr": "Roues LED dynamo",
+          "de": "Dynamo LED-Räder",
+          "en": "Dynamo LED wheels"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "forest-terracotta",
+          "label": {
+            "fr": "Vert Forêt & Terracotta",
+            "de": "Waldgrün & Terrakotta",
+            "en": "Forest Green & Terracotta"
+          },
+          "colorHex": "#003314",
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "nordic-sand",
+          "label": {
+            "fr": "Sable Nordique & Sauge",
+            "de": "Nordischer Sand & Salbei",
+            "en": "Nordic Sand & Sage"
+          },
+          "colorHex": "#D6D3D1",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "kit-complet-6en1",
+          "label": {
+            "fr": "Kit Complet 6-en-1 + Canne Parentale & Panier",
+            "de": "Komplett-Set 6-in-1 + Schubstange",
+            "en": "Complete 6-in-1 Kit + Push Bar"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Évolutivité sans outil",
+            "de": "Werkzeugloser Umbau",
+            "en": "Tool-Free Modularity"
+          },
+          "value": {
+            "fr": "Boutons poussoirs sécurisés : 6 engins en 1 seul châssis",
+            "de": "Sicherheits-Klickverschlüsse: 6 Modi in einem Rahmen",
+            "en": "Safety click-locks: 6 configurations in one frame"
+          }
+        },
+        {
+          "label": {
+            "fr": "Tranche d’âge & Charge",
+            "de": "Alter & Belastbarkeit",
+            "en": "Age & Capacity"
+          },
+          "value": {
+            "fr": "12 mois à 8 ans · Jusqu’à 25 kg assis / 50 kg debout",
+            "de": "12 Monate bis 8 Jahre · Bis 50 kg",
+            "en": "12 months to 8 yrs · Up to 50 kg"
+          }
+        },
+        {
+          "label": {
+            "fr": "Sécurité & Ergonomie",
+            "de": "Sicherheit & Ergonomie",
+            "en": "Safety & Ergonomics"
+          },
+          "value": {
+            "fr": "Frein arrière enveloppant · Poignées TPE sans phtalates · Roulements ABEC-7",
+            "de": "Hinterradbremse · Schadstofffreie Griffe · ABEC-7",
+            "en": "Rear fender brake · Phthalate-free grips · ABEC-7"
+          }
+        },
+        {
+          "label": {
+            "fr": "Normes CE",
+            "de": "CE-Norm",
+            "en": "CE Certification"
+          },
+          "value": {
+            "fr": "Certifié CE EN 71-1/2/3 & EN 14619",
+            "de": "Geprüft nach EN 71 & EN 14619",
+            "en": "CE EN 71-1/2/3 & EN 14619 certified"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-6in1-1",
+          "author": "Amélie & Thomas R.",
+          "location": "Lyon, FR",
+          "rating": 5,
+          "date": "2026-10-19",
+          "verified": true,
+          "title": {
+            "fr": "Ultra solide, on passe du tricycle à la draisienne en 10 secondes",
+            "de": "Super robust, in 10 Sekunden vom Dreirad zum Laufrad",
+            "en": "Rock-solid build, converts from trike to balance bike in 10 seconds"
+          },
+          "comment": {
+            "fr": "Zéro clé Allen à chercher : mon fils de 2 ans l’adore en draisienne et le verrouillage ne prend aucun jeu.",
+            "de": "Kein Werkzeug nötig, der Klickmechanismus sitzt bombenfest.",
+            "en": "Zero Allen keys needed and the locking mechanism has zero wobble."
+          }
+        }
+      ],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-evolutive-flexride-4in1",
+      "sku": "CEC-EV-4IN1",
+      "category": "evolutive",
+      "name": {
+        "fr": "FlexRide 4-en-1 / 5-en-1 — Trottinette & Draisienne Évolutive LED",
+        "de": "FlexRide 4-in-1 / 5-in-1 — Mitwachsender LED-Roller",
+        "en": "FlexRide 4-in-1 / 5-in-1 — Convertible LED Balance Scooter"
+      },
+      "subtitle": {
+        "fr": "De 15 mois à 10 ans · Direction intuitive à bascule · Siège amovible 3 hauteurs",
+        "de": "15 Monate bis 10 Jahre · Gewichts-Lenkung · 3-fach verstellbarer Sitz",
+        "en": "15 months to 10 yrs · Lean-to-steer deck · 3-height removable seat"
+      },
+      "description": {
+        "fr": "Compact et ultra-maniable, le FlexRide évolue sans outil : draisienne guidée pour les tout-petits, trottinette avec assise puis trottinette grand enfant à guidon télescopique (jusqu’à 1,45 m). Roues larges silencieuses PU à éclairage LED auto-alimenté.",
+        "de": "Kompakt und wendig: wächst vom Sitzroller bis zum Kinderroller mit Teleskoplenker (bis 1,45 m Körpergröße) mit.",
+        "en": "Compact lean-to-steer system that grows seamlessly without tools from a seated toddler ride-on to a full big-kid telescopic scooter with glowing dynamo wheels."
+      },
+      "priceEur": 119,
+      "weightKg": 4.2,
+      "image": "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg",
+      "gallery": [
+        "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg",
+        "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 31,
+      "rating": 4.8,
+      "reviewCount": 77,
+      "homologation": {
+        "fr": "CE EN 71 · Roulements ABEC-7 haute précision",
+        "de": "CE EN 71 · ABEC-7 Kugellager",
+        "en": "CE EN 71 · ABEC-7 precision bearings"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Colis livré en 48h (8,90 € ou offert dès 150 €)",
+        "de": "Versand innerhalb 24 Std. (ab 150 € gratis)",
+        "en": "Dispatches within 24h · 48h delivery"
+      },
+      "warranty": {
+        "fr": "Garantie 3 ans châssis & pièces d’usure disponibles",
+        "de": "3 Jahre Garantie & Ersatzteilversorgung",
+        "en": "3-year frame warranty & spare parts support"
+      },
+      "highlights": {
+        "range": {
+          "fr": "De 15 mois à 10 ans",
+          "de": "15 Mon. bis 10 Jahre",
+          "en": "15m to 10 yrs"
+        },
+        "maxSpeed": {
+          "fr": "4-en-1 / 5-en-1",
+          "de": "4-in-1 / 5-in-1",
+          "en": "4-in-1 / 5-in-1"
+        },
+        "power": {
+          "fr": "Deck fibreglass 50 kg",
+          "de": "Glasfaser-Deck 50 kg",
+          "en": "50 kg fiberglass deck"
+        },
+        "weight": {
+          "fr": "4,2 kg",
+          "de": "4,2 kg",
+          "en": "4.2 kg"
+        },
+        "chargingTime": {
+          "fr": "Roues LED PU 120 mm",
+          "de": "120 mm LED PU-Rollen",
+          "en": "120 mm LED PU wheels"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "mint-cream",
+          "label": {
+            "fr": "Sauge & Crème",
+            "de": "Salbei & Creme",
+            "en": "Sage & Cream"
+          },
+          "colorHex": "#6EE7B7",
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "copper-forest",
+          "label": {
+            "fr": "Vert Forêt & Cuivre",
+            "de": "Waldgrün & Kupfer",
+            "en": "Forest & Copper"
+          },
+          "colorHex": "#C2410C",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "edition-5en1",
+          "label": {
+            "fr": "Édition 5-en-1 (Canne + Siège + Repose-pieds)",
+            "de": "5-in-1 Edition (komplett)",
+            "en": "5-in-1 Full Edition"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Configurations incluses",
+            "de": "Enthaltene Modi",
+            "en": "Included Modes"
+          },
+          "value": {
+            "fr": "Poussette draisienne · Draisienne · Trottinette assise · Trottinette 3 roues · Mode grand enfant",
+            "de": "5 werkzeuglose Umbau-Modi",
+            "en": "5 tool-free convertible stages"
+          }
+        },
+        {
+          "label": {
+            "fr": "Réglage guidon",
+            "de": "Lenkerhöhe",
+            "en": "Handlebar Height"
+          },
+          "value": {
+            "fr": "4 hauteurs crantées (58 cm à 82 cm)",
+            "de": "4-fach höhenverstellbar (58–82 cm)",
+            "en": "4 notched heights (58–82 cm)"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-4in1-1",
+          "author": "Camille Dupont",
+          "location": "Nantes, FR",
+          "rating": 5,
+          "date": "2026-10-25",
+          "verified": true,
+          "title": {
+            "fr": "Économique et évolutif : sert autant au petit frère qu’à la grande sœur",
+            "de": "Wächst perfekt mit und erspart mehrere Einzelkäufe",
+            "en": "Smart long-term value for growing siblings"
+          },
+          "comment": {
+            "fr": "Très facile à nettoyer et les roues LED lumineuses rassurent à la tombée du jour.",
+            "de": "Leicht zu reinigen und die leuchtenden LED-Räder sorgen für Sichtbarkeit.",
+            "en": "Easy to clean and the glowing wheels boost dusk visibility."
+          }
+        }
+      ],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-ulock-kit",
+      "sku": "CEC-AC-ULOCK",
+      "category": "accessories",
+      "subCategory": "Sécurité & Sûreté",
+      "name": {
+        "fr": "Kit Sécurité U-Lock Acier + Support Smartphone Alu + Sacoche Charge",
+        "de": "Sicherheitsset U-Bügelschloss + Alu-Handyhalter + Ladetasche",
+        "en": "U-Lock Steel Security Kit + Alloy Phone Mount + Charger Pouch"
+      },
+      "subtitle": {
+        "fr": "Compatible Vélos Électriques, Trottinettes & Engins Évolutifs · Montage rapide",
+        "de": "Passend für E-Bikes, E-Scooter & mitwachsende Fahrzeuge · Schnellmontage",
+        "en": "Fits E-Bikes, Electric Scooters & Evolutive Rides · Quick mount"
+      },
+      "description": {
+        "fr": "Protégez et équipez votre véhicule en un seul coffret : antivol en U acier trempé 14 mm gainé anti-rayures, support smartphone usiné CNC avec amortisseur de vibrations et sacoche étanche de potence/guidon pour transporter votre chargeur.",
+        "de": "Komplett-Set für Alltag & Pendeln: 14-mm-Stahlbügelschloss mit Kratzschutz, CNC-Alu-Smartphonehalter und wasserdichte Lenkertasche.",
+        "en": "Complete daily commuter kit: 14 mm hardened steel U-lock with scratch sleeve, CNC alloy vibration-damped phone mount, and weatherproof handlebar pouch."
+      },
+      "priceEur": 69,
+      "weightKg": 1.8,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4",
+        "Aero S3 Pro",
+        "Trail GT 1000",
+        "KiddyMove 6-en-1",
+        "FlexRide 4-en-1 / 5-en-1"
+      ],
+      "image": "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+      "gallery": [
+        "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg",
+        "/src/assets/images/scooter_urban_s3_1795950021369.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 37,
+      "rating": 4.9,
+      "reviewCount": 53,
+      "homologation": {
+        "fr": "Antivol certifié SRA / Sold Secure Gold",
+        "de": "Zertifiziert nach Sold Secure Gold / SRA",
+        "en": "SRA / Sold Secure Gold rated lock"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison 48h · Offerte (0,00 €) si commandé avec un véhicule",
+        "de": "48-Std.-Versand · Kostenlos (0,00 €) zusammen mit einem Fahrzeug",
+        "en": "48h delivery · Free (€0.00) when paired with any vehicle"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Herstellergarantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Acier 14 mm",
+          "de": "14 mm Stahl",
+          "en": "14 mm steel"
+        },
+        "maxSpeed": {
+          "fr": "Cintre 22–35 mm",
+          "de": "Lenker 22–35 mm",
+          "en": "22–35 mm bar"
+        },
+        "power": {
+          "fr": "Sacoche 2,5 L IPX6",
+          "de": "2,5 L Tasche IPX6",
+          "en": "2.5 L IPX6 pouch"
+        },
+        "weight": {
+          "fr": "1,80 kg",
+          "de": "1,80 kg",
+          "en": "1.80 kg"
+        },
+        "chargingTime": {
+          "fr": "3 clés codées",
+          "de": "3 Sicherheitsschlüssel",
+          "en": "3 coded keys"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "obsidian-black",
+          "label": {
+            "fr": "Noir Anodisé",
+            "de": "Eloxiertes Schwarz",
+            "en": "Anodized Black"
+          },
+          "colorHex": "#18181B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "universal-fit",
+          "label": {
+            "fr": "Fixation Universelle Guidon & Potence",
+            "de": "Universal-Halterung",
+            "en": "Universal Bar & Stem Mount"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Compatibilité véhicules",
+            "de": "Kompatibilität",
+            "en": "Vehicle Compatibility"
+          },
+          "value": {
+            "fr": "Tous Vélos Électriques, Trottinettes Électriques & Châssis Évolutifs",
+            "de": "Alle E-Bikes, E-Scooter & Kinderfahrzeuge",
+            "en": "All E-Bikes, E-Scooters & Evolutive rides"
+          }
+        },
+        {
+          "label": {
+            "fr": "Protection antivol",
+            "de": "Diebstahlschutz",
+            "en": "Security Rating"
+          },
+          "value": {
+            "fr": "Anse acier trempé 14 mm double verrouillage + câble boucle acier 120 cm",
+            "de": "14 mm gehärteter Bügel + 120 cm Schlaufenkabel",
+            "en": "14 mm hardened shackle + 120 cm loop cable"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-ulock-1",
+          "author": "Romain Lefèvre",
+          "location": "Lille, FR",
+          "rating": 5,
+          "date": "2026-11-08",
+          "verified": true,
+          "title": {
+            "fr": "Livraison accessoire passée à 0 € avec ma trottinette Aero S3 Pro",
+            "de": "Zubehör-Versand war 0 € zusammen mit meinem E-Scooter",
+            "en": "Accessory shipping dropped to €0 with my Aero S3 Pro"
+          },
+          "comment": {
+            "fr": "Le support smartphone tient parfaitement sur les pavés et la sacoche range le chargeur sans prendre de place.",
+            "de": "Der Handyhalter sitzt bombenfest und in der Tasche ist das Ladegerät immer dabei.",
+            "en": "Phone mount never shifts over cobblestones and the pouch fits the charger cleanly."
+          }
+        }
+      ],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-rack-pannier-25l",
+      "sku": "CEC-AC-BAG25",
+      "category": "accessories",
+      "subCategory": "Stockage & Transport",
+      "name": {
+        "fr": "Porte-Bagages MIK HD 27 kg + Double Sacoche Étanche 25L",
+        "de": "MIK HD Gepäckträger 27 kg + Wasserdichte Doppeltasche 25L",
+        "en": "MIK HD 27 kg Rear Rack + Waterproof 25L Double Pannier"
+      },
+      "subtitle": {
+        "fr": "Tissus TPU étanches IPX6 · Fixation rapide sans outil · Charge 27 kg",
+        "de": "IPX6 TPU-Gewebe · Werkzeuglose Schnellbefestigung · 27 kg Traglast",
+        "en": "IPX6 waterproof TPU · Tool-free quick release · 27 kg load rated"
+      },
+      "description": {
+        "fr": "Transportez courses, ordinateur 16 pouces et équipements en toute sécurité par tous les temps. Porte-bagages aluminium renforcé compatible système MIK HD et sacoche double 25L thermosoudée avec sangles réfléchissantes.",
+        "de": "Sicherer Transport von Einkäufen und Laptop bei jedem Wetter: Verstärkter Aluminiumträger (MIK HD) mit wasserdichter 25L-Tasche.",
+        "en": "Carry groceries, a 16-inch laptop, and gear safely in any weather with a reinforced MIK HD alloy rack and heat-welded 25L waterproof pannier set."
+      },
+      "priceEur": 139,
+      "weightKg": 2.1,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4"
+      ],
+      "image": "/src/assets/images/acc_bike_rack_bag_1796710682828.jpg",
+      "gallery": [
+        "/src/assets/images/acc_bike_rack_bag_1796710682828.jpg",
+        "/src/assets/images/bike_urban_pro_1795076866358.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 22,
+      "rating": 4.9,
+      "reviewCount": 38,
+      "homologation": {
+        "fr": "CE · ISO 11243 (27 kg) · Étanchéité IPX6",
+        "de": "CE · ISO 11243 (27 kg) · IPX6 wasserdicht",
+        "en": "CE · ISO 11243 (27 kg) · IPX6 waterproof"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison assurée 48h",
+        "de": "Versand innerhalb 24 Std. · 48 Std.",
+        "en": "Dispatches within 24h · 48h delivery"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Herstellergarantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Volume 25 L",
+          "de": "25 L Volumen",
+          "en": "25 L capacity"
+        },
+        "maxSpeed": {
+          "fr": "MIK HD 27 kg",
+          "de": "MIK HD 27 kg",
+          "en": "MIK HD 27 kg"
+        },
+        "power": {
+          "fr": "Étanche IPX6",
+          "de": "IPX6 Schutz",
+          "en": "IPX6 sealed"
+        },
+        "weight": {
+          "fr": "2,10 kg",
+          "de": "2,10 kg",
+          "en": "2.10 kg"
+        },
+        "chargingTime": {
+          "fr": "Montage 2 min",
+          "de": "2 Min. Montage",
+          "en": "2-min mount"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "slate-forest",
+          "label": {
+            "fr": "Noir Mat & Forêt",
+            "de": "Mattschwarz & Waldgrün",
+            "en": "Matte Black & Forest"
+          },
+          "colorHex": "#1E293B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "pack-mik-25l",
+          "label": {
+            "fr": "Porte-bagages + Sacoche 25L",
+            "de": "Träger + 25L Tasche",
+            "en": "Rack + 25L Pannier"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Charge maximale certifiée",
+            "de": "Maximale Zuladung",
+            "en": "Rated Load"
+          },
+          "value": {
+            "fr": "27 kg (ISO 11243 · siège enfant MIK HD compatible)",
+            "de": "27 kg (ISO 11243 · MIK HD)",
+            "en": "27 kg (ISO 11243 · MIK HD)"
+          }
+        },
+        {
+          "label": {
+            "fr": "Étanchéité & Matériaux",
+            "de": "Material & Schutz",
+            "en": "Material & Sealing"
+          },
+          "value": {
+            "fr": "TPU 600D coutures soudées IPX6 · Aluminium 6061 anodisé",
+            "de": "TPU 600D IPX6 · Aluminium 6061",
+            "en": "Heat-welded 600D TPU IPX6 · 6061 Alloy"
+          }
+        }
+      ],
+      "reviews": [],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-safety-repair-kit",
+      "sku": "CEC-AC-TOOL8",
+      "category": "accessories",
+      "subCategory": "Sécurité & Sûreté",
+      "name": {
+        "fr": "Pack Sûreté & Dépannage : Rétroviseur HD + Mini-Pompe + Multi-Outils",
+        "de": "Pannenset: HD-Rückspiegel + Minipumpe + Multitool",
+        "en": "Safety & Roadside Kit: HD Mirror + Alloy Mini-Pump + Multi-Tool"
+      },
+      "subtitle": {
+        "fr": "Rétroviseur anti-éblouissement gauche · Pompe manomètre 110 PSI · 12 embouts Cr-V",
+        "de": "Blendfreier Spiegel · 110 PSI Pumpe mit Manometer · 12-fach Multitool",
+        "en": "Anti-glare bar mirror · 110 PSI gauge pump · 12-bit Cr-V tool"
+      },
+      "description": {
+        "fr": "Restez autonome sur chaque trajet. Ce pack regroupe un rétroviseur HD grand-angle certifié E-mark pour cintre 22 mm, une mini-pompe aluminium haute pression Presta/Schrader et un multi-outils acier chrome-vanadium.",
+        "de": "Unabhängig auf jeder Fahrt: E-geprüfter Weitwinkelspiegel, Hochdruck-Alupumpe mit Manometer und Chrome-Vanadium-Multitool.",
+        "en": "Stay self-sufficient on every ride with an E-marked wide-angle bar mirror, Presta/Schrader gauge mini-pump, and chrome-vanadium multi-tool."
+      },
+      "priceEur": 64,
+      "weightKg": 0.78,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4",
+        "Aero S3 Pro",
+        "Trail GT 1000"
+      ],
+      "image": "/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg",
+      "gallery": [
+        "/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 35,
+      "rating": 4.8,
+      "reviewCount": 44,
+      "homologation": {
+        "fr": "Rétroviseur homologué CE E-mark · Outillage Cr-V",
+        "de": "E-geprüfter Spiegel · Cr-V Werkzeug",
+        "en": "CE E-mark mirror · Cr-V Steel tools"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison 48h",
+        "de": "Versand innerhalb 24 Std.",
+        "en": "Dispatches within 24h · 48h delivery"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Pression 110 PSI",
+          "de": "Bis 110 PSI",
+          "en": "Up to 110 PSI"
+        },
+        "maxSpeed": {
+          "fr": "Homologué E-mark",
+          "de": "E-Prüfzeichen",
+          "en": "E-mark rated"
+        },
+        "power": {
+          "fr": "12 fonctions Cr-V",
+          "de": "12 Funktionen",
+          "en": "12-in-1 Cr-V"
+        },
+        "weight": {
+          "fr": "0,78 kg",
+          "de": "0,78 kg",
+          "en": "0.78 kg"
+        },
+        "chargingTime": {
+          "fr": "Presta & Schrader",
+          "de": "Presta & Schrader",
+          "en": "Dual valve"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "anodized-graphite",
+          "label": {
+            "fr": "Noir & Argent CNC",
+            "de": "Schwarz & Silber CNC",
+            "en": "Black & CNC Silver"
+          },
+          "colorHex": "#334155",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "kit-3-pieces",
+          "label": {
+            "fr": "Coffret complet 3 pièces",
+            "de": "Komplett-Set 3-teilig",
+            "en": "Complete 3-Piece Kit"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Rétroviseur",
+            "de": "Rückspiegel",
+            "en": "Mirror"
+          },
+          "value": {
+            "fr": "Verre bleuté anti-reflets incassable · Rotule 360° aluminium",
+            "de": "Bruchsicheres Blauglas · 360° Alu-Arm",
+            "en": "Shatterproof blue anti-glare glass · 360° arm"
+          }
+        },
+        {
+          "label": {
+            "fr": "Pompe & Outillage",
+            "de": "Pumpe & Werkzeug",
+            "en": "Pump & Tools"
+          },
+          "value": {
+            "fr": "Corps alu usiné 7,5 bar + manomètre · Clés Allen 2–8 mm, Torx T25",
+            "de": "Alupumpe 7,5 bar + Inbus 2–8 mm, T25",
+            "en": "Alloy pump 7.5 bar + Hex 2–8 mm, T25"
+          }
+        }
+      ],
+      "reviews": [],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-ebike-upgrade-pro",
+      "sku": "CEC-AC-UPG48",
+      "category": "accessories",
+      "subCategory": "Vélo électrique amélioré",
+      "name": {
+        "fr": "Kit Upgrade Confort & Performance VAE : Tige Suspendue + Selle Gel + Pédales CNC",
+        "de": "E-Bike Komfort- & Performance-Upgrade: Federsattelstütze + Gelsattel + CNC-Pedale",
+        "en": "E-Bike Pro Upgrade Kit: Suspension Seatpost + Gel Saddle + CNC Pedals"
+      },
+      "subtitle": {
+        "fr": "Parallélogramme débattement 50 mm · Selle à mémoire de forme · Pédales grip Cr-Mo",
+        "de": "50 mm Parallelogramm-Federung · Memory-Foam Sattel · CNC Cr-Mo Pedale",
+        "en": "50 mm parallelogram damping · Memory foam saddle · Cr-Mo CNC pedals"
+      },
+      "description": {
+        "fr": "Transformez votre confort et votre rendement au pédalage : tige de selle parallélogramme filtrant chocs et pavés, selle anatomique haute densité sans pression périnéale et paire de pédales plateforme en aluminium CNC avec picots antidérapants.",
+        "de": "Spürbar mehr Komfort und Kraftübertragung: Parallelogramm-Federsattelstütze, ergonomischer Gelsattel und rutschfeste CNC-Plattformpedale.",
+        "en": "Upgrade ride plushness and pedaling efficiency with a parallelogram suspension seatpost, pressure-relief gel saddle, and sealed-bearing CNC alloy platform pedals."
+      },
+      "priceEur": 179,
+      "weightKg": 1.65,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4"
+      ],
+      "image": "/src/assets/images/acc_ebike_upgrade_kit_1796710684474.jpg",
+      "gallery": [
+        "/src/assets/images/acc_ebike_upgrade_kit_1796710684474.jpg",
+        "/src/assets/images/bike_trekking_allroad_1795076865960.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 15,
+      "rating": 4.9,
+      "reviewCount": 29,
+      "homologation": {
+        "fr": "ISO 4210-9 · Résistance VAE / VTT électrique jusqu’à 130 kg",
+        "de": "ISO 4210-9 · Bis 130 kg Fahrergewicht",
+        "en": "ISO 4210-9 · E-Bike rated up to 130 kg"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison offerte dès 150 €",
+        "de": "Versand innerhalb 24 Std. · Gratisversand ab 150 €",
+        "en": "Dispatches within 24h · Free shipping over €150"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Débattement 50 mm",
+          "de": "50 mm Federweg",
+          "en": "50 mm travel"
+        },
+        "maxSpeed": {
+          "fr": "Diamètre 27,2 / 31,6 mm",
+          "de": "27,2 / 31,6 mm",
+          "en": "27.2 / 31.6 mm"
+        },
+        "power": {
+          "fr": "Roulements étanches CNC",
+          "de": "Industrielager CNC",
+          "en": "Sealed CNC bearings"
+        },
+        "weight": {
+          "fr": "1,65 kg (kit)",
+          "de": "1,65 kg (Set)",
+          "en": "1.65 kg (kit)"
+        },
+        "chargingTime": {
+          "fr": "Installation 10 min",
+          "de": "10 Min. Einbau",
+          "en": "10-min install"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "obsidian-pro",
+          "label": {
+            "fr": "Noir Anodisé & Titane",
+            "de": "Schwarz & Titan",
+            "en": "Anodized Black & Titanium"
+          },
+          "colorHex": "#18181B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "diam-31-6",
+          "label": {
+            "fr": "Diamètre 31,6 mm + adaptateur 27,2 mm inclus",
+            "de": "31,6 mm inkl. 27,2 mm Hülse",
+            "en": "31.6 mm + 27.2 mm shim included"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Suspension tige de selle",
+            "de": "Federung",
+            "en": "Seatpost Travel"
+          },
+          "value": {
+            "fr": "Parallélogramme 4 pivots · Réglage précharge 55–130 kg",
+            "de": "4-Gelenk Parallelogramm · 55–130 kg einstellbar",
+            "en": "4-bar parallelogram · 55–130 kg preload adjust"
+          }
+        },
+        {
+          "label": {
+            "fr": "Selle & Pédales",
+            "de": "Sattel & Pedale",
+            "en": "Saddle & Pedals"
+          },
+          "value": {
+            "fr": "Gel haute densité + canal central · Pédales plateforme 9/16\" Cr-Mo",
+            "de": "Ergonomischer Gelsattel · 9/16\" Cr-Mo CNC Pedale",
+            "en": "Vented gel saddle · 9/16\" Cr-Mo CNC pedals"
+          }
+        }
+      ],
+      "reviews": [],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-lighting-stvz0-1200",
+      "sku": "CEC-AC-LUX12",
+      "category": "accessories",
+      "subCategory": "Éclairage & Visibilité",
+      "name": {
+        "fr": "Kit Éclairage Full LED StVZO 1200 lm + Feu Stop Radar USB-C",
+        "de": "StVZO LED-Lichtset 1200 lm + Radar-Bremslicht USB-C",
+        "en": "StVZO 1200 lm Full-LED Light Set + Brake Sensor Rear Light"
+      },
+      "subtitle": {
+        "fr": "Faisceau anti-éblouissement 140 m · Capteur de freinage arrière · Boîtier alu IPX6",
+        "de": "140 m blendfreier Lichtkegel · Integrierter Bremssensor · IPX6 Alu-Gehäuse",
+        "en": "140 m anti-glare cutoff beam · Auto brake-sensing tail light · IPX6 alloy"
+      },
+      "description": {
+        "fr": "Voyez et soyez vu jusqu’à 1,2 km. Phare avant CNC de 1 200 lumens à coupure nette conforme StVZO (n’éblouit pas les véhicules en face) couplé à un feu arrière intelligent qui s’intensifie instantanément à chaque décélération.",
+        "de": "Sehen und gesehen werden bis 1,2 km: Blendfreier 1.200-Lumen StVZO-Frontscheinwerfer und intelligentes Brems-Rücklicht mit USB-C.",
+        "en": "Dual StVZO-cut front beam (1,200 lumens, 140 m throw) paired with an accelerometer rear brake light housed in waterproof IPX6 CNC aluminum."
+      },
+      "priceEur": 89,
+      "weightKg": 0.34,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4",
+        "Aero S3 Pro",
+        "Trail GT 1000",
+        "KiddyMove 6-en-1",
+        "FlexRide 4-en-1 / 5-en-1"
+      ],
+      "image": "/src/assets/images/acc_bike_lights_set_1796710684938.jpg",
+      "gallery": [
+        "/src/assets/images/acc_bike_lights_set_1796710684938.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 29,
+      "rating": 4.9,
+      "reviewCount": 61,
+      "homologation": {
+        "fr": "StVZO / CE R10 · Étanchéité IPX6",
+        "de": "StVZO zugelassen · IPX6",
+        "en": "StVZO / CE R10 · IPX6 Rated"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison 48h",
+        "de": "Versand innerhalb 24 Std.",
+        "en": "Dispatches within 24h · 48h delivery"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Autonomie 36h éco",
+          "de": "Bis 36 Std. Eco",
+          "en": "Up to 36h Eco"
+        },
+        "maxSpeed": {
+          "fr": "Portée 140 mètres",
+          "de": "140 m Leuchtweite",
+          "en": "140 m beam throw"
+        },
+        "power": {
+          "fr": "1 200 lm · Capteur stop",
+          "de": "1.200 lm · Bremslicht",
+          "en": "1,200 lm · Brake LED"
+        },
+        "weight": {
+          "fr": "0,34 kg (paire)",
+          "de": "0,34 kg (Set)",
+          "en": "0.34 kg (pair)"
+        },
+        "chargingTime": {
+          "fr": "2h30 (USB-C)",
+          "de": "2,5 Std. (USB-C)",
+          "en": "2.5h (USB-C)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "matte-alu",
+          "label": {
+            "fr": "Aluminium Noir Mat",
+            "de": "Alu Mattschwarz",
+            "en": "Matte Black Alloy"
+          },
+          "colorHex": "#18181B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "usb-c-4000mah",
+          "label": {
+            "fr": "Pack Avant 4 000 mAh + Arrière 900 mAh",
+            "de": "Front 4.000 mAh + Rück 900 mAh",
+            "en": "Front 4,000 mAh + Rear 900 mAh"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Puissance & Faisceau",
+            "de": "Leuchtkraft",
+            "en": "Output & Beam"
+          },
+          "value": {
+            "fr": "1 200 lm CREE LED · Coupure optique StVZO anti-éblouissement",
+            "de": "1.200 lm CREE · Blendfreie StVZO Optik",
+            "en": "1,200 lm CREE LED · StVZO anti-glare cutoff"
+          }
+        },
+        {
+          "label": {
+            "fr": "Batterie & Recharge",
+            "de": "Akku & Laden",
+            "en": "Battery & Charging"
+          },
+          "value": {
+            "fr": "4 000 mAh (6h pleine puissance / 36h éco) · USB-C charge rapide",
+            "de": "4.000 mAh · USB-C Schnellladung",
+            "en": "4,000 mAh · USB-C fast charge"
+          }
+        }
+      ],
+      "reviews": [],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-gps-cockpit-pro",
+      "sku": "CEC-AC-GPS5",
+      "category": "accessories",
+      "subCategory": "Compteurs, GPS & Électronique",
+      "name": {
+        "fr": "Compteur GPS Couleur ANT+/BLE + Support Smartphone Aluminium CNC",
+        "de": "ANT+/BLE Farb-GPS-Computer + CNC Alu-Handyhalter",
+        "en": "ANT+/BLE Color GPS Bike Computer + CNC Alloy Phone Mount"
+      },
+      "subtitle": {
+        "fr": "Navigation virage par virage · Synchronisation batterie VAE · Fixation quart-de-tour",
+        "de": "Abbiegehinweise · E-Bike Akku-Telemetrie · Quarter-Turn CNC-Halterung",
+        "en": "Turn-by-turn navigation · E-bike telemetry · Quarter-turn CNC clamp"
+      },
+      "description": {
+        "fr": "Pilotez chaque kilomètre avec précision. Compteur GPS multi-constellations (GPS + Galileo + GLONASS) à écran couleur anti-reflets 2,6\" avec alertes autonomie VAE, accompagné d’un support smartphone alu usiné anti-vibrations pour cintres 22–35 mm.",
+        "de": "Präzise Navigation auf jeder Tour: Multi-GNSS Farb-Bikecomputer mit 2,6\"-Display und E-Bike-Reichweitenanzeige plus gefederter Alu-Handyhalterung.",
+        "en": "Multi-GNSS 2.6\" anti-glare color GPS cycling computer with live e-bike range & battery telemetry, paired with a vibration-damped CNC bar mount."
+      },
+      "priceEur": 119,
+      "weightKg": 0.28,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4",
+        "Aero S3 Pro",
+        "Trail GT 1000"
+      ],
+      "image": "/src/assets/images/acc_phone_gps_mount_1796710684031.jpg",
+      "gallery": [
+        "/src/assets/images/acc_phone_gps_mount_1796710684031.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 27,
+      "rating": 4.9,
+      "reviewCount": 34,
+      "homologation": {
+        "fr": "CE RED · Étanchéité IPX7 immersion · ANT+ / BLE 5.2",
+        "de": "CE RED · IPX7 wasserdicht · ANT+ / BLE 5.2",
+        "en": "CE RED · IPX7 waterproof · ANT+ / BLE 5.2"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison 48h",
+        "de": "Versand innerhalb 24 Std.",
+        "en": "Dispatches within 24h · 48h delivery"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Autonomie 32h GPS",
+          "de": "32 Std. GPS-Laufzeit",
+          "en": "32h GPS runtime"
+        },
+        "maxSpeed": {
+          "fr": "GPS / Galileo / GLONASS",
+          "de": "Multi-GNSS",
+          "en": "Multi-GNSS"
+        },
+        "power": {
+          "fr": "ANT+ / Bluetooth 5.2",
+          "de": "ANT+ / BLE 5.2",
+          "en": "ANT+ / BLE 5.2"
+        },
+        "weight": {
+          "fr": "0,28 kg (pack)",
+          "de": "0,28 kg (Set)",
+          "en": "0.28 kg (set)"
+        },
+        "chargingTime": {
+          "fr": "2h00 (USB-C)",
+          "de": "2 Std. (USB-C)",
+          "en": "2h (USB-C)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "stealth-cnc",
+          "label": {
+            "fr": "Noir CNC Anodisé",
+            "de": "CNC Schwarz Eloxiert",
+            "en": "Anodized Black CNC"
+          },
+          "colorHex": "#18181B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "bundle-gps-alu",
+          "label": {
+            "fr": "Compteur GPS + Support Alu déporté",
+            "de": "GPS-Computer + Alu-Halter",
+            "en": "GPS Computer + Out-Front Alloy Mount"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Écran & Autonomie",
+            "de": "Display & Akku",
+            "en": "Display & Battery"
+          },
+          "value": {
+            "fr": "LCD transflectif couleur 2,6\" haute lisibilité · 32h USB-C",
+            "de": "2,6\" transflexives Farbdisplay · 32 Std. Laufzeit",
+            "en": "2.6\" transflective color screen · 32h USB-C"
+          }
+        },
+        {
+          "label": {
+            "fr": "Connectivité",
+            "de": "Konnektivität",
+            "en": "Connectivity"
+          },
+          "value": {
+            "fr": "ANT+ LEV (VAE), Bluetooth 5.2 (Strava/Komoot GPX sync), altimètre barométrique",
+            "de": "ANT+ LEV, BLE 5.2, Barometer",
+            "en": "ANT+ LEV, BLE 5.2, Barometric altimeter"
+          }
+        }
+      ],
+      "reviews": [],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-acc-sport-sensors-kit",
+      "sku": "CEC-AC-SPT3",
+      "category": "accessories",
+      "subCategory": "Sport, Performance & Capteurs",
+      "name": {
+        "fr": "Pack Sport & Capteurs : Montre GPS Endurance + Cardio + Capteur Cadence",
+        "de": "Sport- & Sensoren-Set: GPS-Sportuhr + Herzfrequenzgurt + Trittfrequenzsensor",
+        "en": "Sport & Telemetry Bundle: GPS Watch + Heart Rate Strap + Cadence Sensor"
+      },
+      "subtitle": {
+        "fr": "Suivi cadence, puissance & zones cardio · Double protocole ANT+ / BLE · IP68",
+        "de": "Trittfrequenz-, Leistungs- & Puls-Analyse · Dual ANT+ / BLE · IP68",
+        "en": "Cadence, wattage & HR zone tracking · Dual ANT+ / BLE · IP68"
+      },
+      "description": {
+        "fr": "Optimisez vos entraînements et votre cadence sur vélo électrique ou musculaire. Inclut une montre GPS multi-sports 14 jours d’autonomie, une ceinture cardio optique/ECG et un capteur combiné vitesse/cadence sans aimant.",
+        "de": "Perfekte Leistungssteuerung beim Training und Pendeln: GPS-Sportuhr (14 Tage Akku), präziser Brustgurt und magnetloser Trittfrequenzsensor.",
+        "en": "Track pedaling efficiency, cardiac zones, and range effort with a 14-day GPS sport watch, ECG chest strap, and magnet-free cadence/speed pod."
+      },
+      "priceEur": 199,
+      "weightKg": 0.22,
+      "compatibiliteTags": [
+        "Urban Glide S7",
+        "Terra Trek X9",
+        "Fold Cargo C4"
+      ],
+      "image": "/src/assets/images/acc_sport_sensors_watch_1796710684655.jpg",
+      "gallery": [
+        "/src/assets/images/acc_sport_sensors_watch_1796710684655.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 18,
+      "rating": 4.9,
+      "reviewCount": 23,
+      "homologation": {
+        "fr": "CE / RoHS · Étanche 5 ATM (IP68)",
+        "de": "CE / RoHS · Wasserdicht 5 ATM",
+        "en": "CE / RoHS · 5 ATM Waterproof (IP68)"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24h · Livraison offerte dès 150 €",
+        "de": "Versand innerhalb 24 Std. · Gratisversand ab 150 €",
+        "en": "Dispatches within 24h · Free shipping over €150"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Autonomie 14 jours",
+          "de": "14 Tage Akkulaufzeit",
+          "en": "14-day battery"
+        },
+        "maxSpeed": {
+          "fr": "GPS + Cardio + Cadence",
+          "de": "GPS + Puls + Kadenz",
+          "en": "GPS + HR + Cadence"
+        },
+        "power": {
+          "fr": "Zones VO2 & Puissance",
+          "de": "VO2 & Leistungszonen",
+          "en": "VO2 & Power zones"
+        },
+        "weight": {
+          "fr": "0,22 kg (pack)",
+          "de": "0,22 kg (Set)",
+          "en": "0.22 kg (bundle)"
+        },
+        "chargingTime": {
+          "fr": "1h30 magnétique",
+          "de": "1,5 Std. Magnetlader",
+          "en": "1.5h magnetic"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "forest-slate",
+          "label": {
+            "fr": "Ardoise & Vert Forêt",
+            "de": "Schiefer & Waldgrün",
+            "en": "Slate & Forest"
+          },
+          "colorHex": "#003314",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "full-telemetry-kit",
+          "label": {
+            "fr": "Montre GPS + Ceinture Cardio + Capteur Cadence",
+            "de": "Uhr + Brustgurt + Kadenzsensor",
+            "en": "GPS Watch + HR Strap + Cadence Pod"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Capteurs inclus",
+            "de": "Enthaltene Sensoren",
+            "en": "Included Sensors"
+          },
+          "value": {
+            "fr": "Cardiofréquencemètre ±1 bpm · Capteur cadence & vitesse sans aimant",
+            "de": "Herzfrequenz ±1 bpm · Magnetloser Kadenz- & Speedsensor",
+            "en": "±1 bpm HR strap · Magnetless cadence & speed pod"
+          }
+        },
+        {
+          "label": {
+            "fr": "Compatibilité applications",
+            "de": "App-Kompatibilität",
+            "en": "App Compatibility"
+          },
+          "value": {
+            "fr": "ANT+ & Bluetooth 5.3 · Export Strava, Komoot, Garmin & Apple Santé",
+            "de": "ANT+ & BLE 5.3 · Strava, Komoot, Apple Health",
+            "en": "ANT+ & BLE 5.3 · Strava, Komoot & Apple Health sync"
+          }
+        }
+      ],
+      "reviews": [],
       "reserveStockCount": 10
     }
   ],
@@ -2389,5 +4132,6 @@
       ]
     }
   ],
-  "updatedAt": "2026-12-07T18:35:35.729Z"
+  "deletedProductIds": [],
+  "updatedAt": "2026-12-08T08:37:12.492Z"
 }

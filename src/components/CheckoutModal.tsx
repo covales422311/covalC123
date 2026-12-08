@@ -22,6 +22,9 @@ import {
   Tag,
   HelpCircle,
   Truck,
+  Mail,
+  Wrench,
+  Award,
 } from 'lucide-react';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
 import type {
@@ -63,7 +66,6 @@ import { persistOrderRecord } from '../services/storeRepository';
 import {
   fetchPublicPaymentConfig,
   initiateMultiGatewayPayment,
-  submitBankTransferProofApi,
   submitCryptoTxHashApi,
   type PublicBankTransferDetails,
 } from '../services/paymentHubService';
@@ -272,8 +274,6 @@ export function CheckoutModal({
   const [idempotencySeed, setIdempotencySeed] = useState<string>(
     () => `idem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
-  const [bankTransferRefInput, setBankTransferRefInput] = useState('');
-  const [bankProofNoteInput, setBankProofNoteInput] = useState('');
   const [cryptoTxHashInput, setCryptoTxHashInput] = useState('');
   const [proofFeedback, setProofFeedback] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -1152,134 +1152,105 @@ export function CheckoutModal({
               </p>
             </div>
 
-            {/* Bank Transfer Instructions if Pending Bank Transfer */}
+            {/* Reassuring Branded Block for Pending Bank Transfer (No public IBAN exposure) */}
             {(receipt.pendingTx?.bankTransfer ||
               receipt.order.paymentStatus === 'En attente de virement bancaire' ||
-              receipt.order.paymentStatus === 'En attente de virement') &&
-              (() => {
-                const txBank = receipt.pendingTx?.bankTransfer;
-                const ordBank = receipt.order.bankTransferDetails;
-                const beneficiaryName =
-                  txBank?.beneficiaryName ||
-                  ordBank?.beneficiaryName ||
-                  publicBankDetails?.beneficiaryName ||
-                  `${settings.legal.companyName} ${settings.legal.legalForm}`;
-                const bankName =
-                  txBank?.bankName ||
-                  ordBank?.bankName ||
-                  publicBankDetails?.bankName ||
-                  'BNP Paribas Alsace Entreprises';
-                const iban =
-                  txBank?.ibanMaskedOrDisplay ||
-                  ordBank?.iban ||
-                  publicBankDetails?.iban ||
-                  'FR76 3000 4000 0100 0123 4567 891';
-                const bic =
-                  txBank?.bic ||
-                  ordBank?.bic ||
-                  publicBankDetails?.bic ||
-                  'BNPAFRPPXXX';
-                const paymentReference =
-                  txBank?.paymentReference || receipt.order.orderNumber;
-                const instructionText =
-                  txBank?.instructionText ||
-                  publicBankDetails?.priorityInstruction ||
-                  LIBERTY_BANK_TRANSFER_INSTRUCTION;
-
-                return (
-                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 sm:p-5 space-y-3 text-xs">
-                    <div className="p-3 rounded-lg bg-white border border-emerald-200 text-[#003314] font-medium leading-relaxed">
-                      {instructionText}
-                    </div>
-                    <h4 className="font-bold text-[#003314] flex items-center gap-2 text-sm">
-                      <Landmark className="w-4 h-4 text-[#059669]" />
-                      <span>Coordonnées bancaires (Virement SEPA / International)</span>
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-emerald-200">
-                      <div>
-                        <span className="text-slate-500 block">Bénéficiaire</span>
-                        <span className="font-semibold text-[#1E293B]">
-                          {beneficiaryName}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Banque</span>
-                        <span className="font-semibold text-[#1E293B]">
-                          {bankName}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">BIC / SWIFT</span>
-                        <span className="font-mono font-bold text-[#1E293B]">
-                          {bic}
-                        </span>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <span className="text-slate-500 block">IBAN</span>
-                        <span className="font-mono font-bold text-[#1E293B] break-all">
-                          {iban}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Référence obligatoire</span>
-                        <span className="font-mono font-bold text-[#059669]">
-                          {paymentReference}
-                        </span>
-                      </div>
-                    </div>
-
-                    {receipt.pendingTx && (
-                      <div className="pt-2 space-y-2">
-                        <p className="font-semibold text-[#1E293B]">
-                          Transmettre votre référence de virement (facultatif)
-                        </p>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={bankTransferRefInput}
-                            onChange={(e) => setBankTransferRefInput(e.target.value)}
-                            placeholder="Référence virement bancaire"
-                            className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                          />
-                          <input
-                            type="text"
-                            value={bankProofNoteInput}
-                            onChange={(e) => setBankProofNoteInput(e.target.value)}
-                            placeholder="Nom banque émettrice / date"
-                            className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (!receipt.pendingTx) return;
-                              try {
-                                const res = await submitBankTransferProofApi(
-                                  receipt.pendingTx.orderNumber,
-                                  bankTransferRefInput,
-                                  bankProofNoteInput
-                                );
-                                setReceipt((prev) =>
-                                  prev ? { ...prev, pendingTx: res.transaction } : prev
-                                );
-                                setProofFeedback(
-                                  'Référence transmise. Statut maintenu en attente de validation comptable.'
-                                );
-                              } catch (err) {
-                                setProofFeedback(
-                                  err instanceof Error ? err.message : 'Erreur envoi.'
-                                );
-                              }
-                            }}
-                            className="px-4 py-2 bg-[#003314] hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0"
-                          >
-                            Envoyer
-                          </button>
-                        </div>
+              receipt.order.paymentStatus === 'En attente de virement') && (
+              <div className="bg-gradient-to-br from-emerald-50/90 via-white to-slate-50 border border-emerald-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-emerald-200/80">
+                  <div className="flex items-center gap-3">
+                    {settings.branding.logoUrl ? (
+                      <img
+                        src={settings.branding.logoUrl}
+                        alt={settings.branding.logoAlt || settings.legal.companyName}
+                        className="h-10 w-auto object-contain rounded-lg bg-white px-2 py-1 border border-slate-200"
+                      />
+                    ) : (
+                      <div className="px-3 py-1.5 rounded-lg bg-[#003314] text-white font-extrabold text-sm tracking-wide">
+                        {settings.legal.companyName}
                       </div>
                     )}
+                    <div>
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#003314]">
+                        {settings.legal.companyName}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Commande N°{' '}
+                        <span className="font-mono font-bold text-[#1E293B]">
+                          {receipt.order.orderNumber}
+                        </span>
+                      </p>
+                    </div>
                   </div>
-                );
-              })()}
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#003314]">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#059669]" />
+                      Paiement sécurisé
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#003314]">
+                      <Award className="w-3.5 h-3.5 text-[#059669]" />
+                      Garantie 2 ans &amp; Retour 30 j.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="rounded-xl bg-white border border-emerald-200/80 p-3.5 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-[#003314] text-white flex items-center justify-center shrink-0">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <div className="space-y-0.5 text-xs">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#059669] block">
+                        Étape 1
+                      </span>
+                      <p className="font-bold text-[#1E293B] leading-snug">
+                        1. Validation &amp; Virement sécurisé via votre e-mail
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-white border border-slate-200 p-3.5 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-100 text-[#003314] flex items-center justify-center shrink-0">
+                      <Wrench className="w-4 h-4" />
+                    </div>
+                    <div className="space-y-0.5 text-xs">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">
+                        Étape 2
+                      </span>
+                      <p className="font-bold text-[#1E293B] leading-snug">
+                        2. Préparation &amp; Contrôle qualité en atelier
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-white border border-slate-200 p-3.5 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-100 text-[#003314] flex items-center justify-center shrink-0">
+                      <Truck className="w-4 h-4" />
+                    </div>
+                    <div className="space-y-0.5 text-xs">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">
+                        Étape 3
+                      </span>
+                      <p className="font-bold text-[#1E293B] leading-snug">
+                        3. Expédition suivie jusqu&apos;à votre domicile
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-white border border-emerald-300 px-4 py-3 flex items-start gap-3 text-xs text-[#003314]">
+                  <Mail className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                  <p className="font-medium leading-relaxed">
+                    Les coordonnées bancaires complètes ainsi que votre référence de règlement viennent de vous être envoyées par e-mail à{' '}
+                    <strong className="font-bold text-[#1E293B]">
+                      {receipt.order.customer.email}
+                    </strong>
+                    .
+                  </p>
+                </div>
+              </div>
+            )}
 
             {receipt.pendingTx?.crypto && (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 text-xs">

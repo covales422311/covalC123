@@ -4053,7 +4053,7 @@ export function AdminPage({
                       <input
                         type="email"
                         value={
-                          settingsDraft.emailjs.zohoReplyToEmail ??
+                          settingsDraft.emailjs.zohoReplyToEmail ||
                           settingsDraft.legal.email
                         }
                         onChange={(e) =>

@@ -50,7 +50,7 @@ export function buildDefaultEmailTemplates(
   settings?: StoreSettings
 ): EmailTemplateConfig[] {
   const company = settings?.legal?.companyName || 'LIBERTY SPORT';
-  const supportEmail = settings?.legal?.email || 'mondovelo.selestat@orange.fr';
+  const supportEmail = settings?.legal?.email || 'contact@libertysport-veloce.com';
   const hqAddress =
     settings?.legal?.hqAddress ||
     'ZA Parc Économique du Giessen, 67730 Châtenois / Sélestat, France';
@@ -112,9 +112,9 @@ export function buildDefaultEmailTemplates(
       label: 'Instructions Virement Bancaire',
       subject: 'Coordonnées bancaires - Votre numéro de commande {{orderNumber}}',
       bodyHtml: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;color:#0f172a;background:#ffffff;">
-  <div style="background:#003314;color:#ffffff;padding:22px 28px;">
-    <div style="font-size:18px;font-weight:800;">{{companyName}}</div>
-    <div style="font-size:13px;color:#cbd5e1;margin-top:4px;">Coordonnées bancaires · Commande {{orderNumber}}</div>
+  <div style="background:#ffffff;padding:24px 28px 16px;border-bottom:3px solid #003314;text-align:center;">
+    {{logoHtml}}
+    <div style="margin-top:12px;font-size:13px;font-weight:800;letter-spacing:0.14em;color:#003314;text-transform:uppercase;">COORDONNÉES BANCAIRES · COMMANDE {{orderNumber}}</div>
   </div>
   <div style="padding:26px 28px;font-size:14px;line-height:1.6;">
     <p style="margin-top:0;">Bonjour <strong>{{firstName}}</strong>,</p>
@@ -333,12 +333,17 @@ export async function initCampaignsAndEmails(
     const parsed = JSON.parse(raw) as Partial<CampaignsAndEmailsDiskState>;
     if (Array.isArray(parsed.campaigns)) state.campaigns = parsed.campaigns;
     if (Array.isArray(parsed.templates) && parsed.templates.length > 0) {
-      // Ensure all 3 template keys exist
+      // Ensure all 3 template keys exist and upgrade legacy bank_transfer header if needed
       state.templates = defaultTemplates.map((def) => {
         const found = parsed.templates!.find(
           (t) => t.templateKey === def.templateKey
         );
-        return found ? { ...def, ...found } : def;
+        if (!found) return def;
+        const merged = { ...def, ...found };
+        if (merged.templateKey === 'bank_transfer') {
+          merged.bodyHtml = ensureBankTransferLogoHeader(merged.bodyHtml);
+        }
+        return merged;
       });
     } else {
       state.templates = defaultTemplates;
@@ -376,6 +381,9 @@ export async function initCampaignsAndEmails(
         const remoteMap = new Map<EmailTemplateKey, EmailTemplateConfig>();
         for (const r of tplData) {
           const mapped = mapSupabaseTemplateRow(r as Record<string, unknown>);
+          if (mapped.templateKey === 'bank_transfer') {
+            mapped.bodyHtml = ensureBankTransferLogoHeader(mapped.bodyHtml);
+          }
           remoteMap.set(mapped.templateKey, mapped);
         }
         state.templates = defaultTemplates.map(
@@ -388,6 +396,18 @@ export async function initCampaignsAndEmails(
       // Tables may not be created in Supabase yet; disk state remains authoritative
     }
   }
+}
+
+export function ensureBankTransferLogoHeader(bodyHtml: string): string {
+  if (!bodyHtml || bodyHtml.includes('{{logoHtml}}') || /<img\b/i.test(bodyHtml)) {
+    return bodyHtml;
+  }
+  const newHeader = `<div style="background:#ffffff;padding:24px 28px 16px;border-bottom:3px solid #003314;text-align:center;">\n    {{logoHtml}}\n    <div style="margin-top:12px;font-size:13px;font-weight:800;letter-spacing:0.14em;color:#003314;text-transform:uppercase;">COORDONNÉES BANCAIRES · COMMANDE {{orderNumber}}</div>\n  </div>`;
+  const legacyHeaderRegex = /<div\b[^>]*background\s*:\s*#003314[^>]*>[\s\S]*?<\/div>\s*<\/div>/i;
+  if (legacyHeaderRegex.test(bodyHtml)) {
+    return bodyHtml.replace(legacyHeaderRegex, newHeader);
+  }
+  return `${newHeader}\n${bodyHtml}`;
 }
 
 export function listCampaigns(): SeasonalCampaign[] {
@@ -472,10 +492,16 @@ export function getEmailTemplate(
   settings?: StoreSettings
 ): EmailTemplateConfig {
   const all = listEmailTemplates(settings);
-  return (
+  const found =
     all.find((t) => t.templateKey === key) ||
-    buildDefaultEmailTemplates(settings).find((t) => t.templateKey === key)!
-  );
+    buildDefaultEmailTemplates(settings).find((t) => t.templateKey === key)!;
+  if (key === 'bank_transfer') {
+    return {
+      ...found,
+      bodyHtml: ensureBankTransferLogoHeader(found.bodyHtml),
+    };
+  }
+  return found;
 }
 
 export async function updateEmailTemplate(
@@ -699,9 +725,13 @@ export function formatOrderEmailVariables(params: {
       ? `<div style="display:flex;justify-content:space-between;margin-bottom:4px;color:#b91c1c;"><span>Remise code promo (${escapeVal(order.promoCodeApplied || 'PROMO')}) :</span> <strong>-${discountNum.toFixed(2)} €</strong></div>`
       : '';
 
-  const logoSrc = settings.branding.logoUrl?.startsWith('/')
-    ? `${appBaseUrl}${settings.branding.logoUrl}`
-    : settings.branding.logoUrl || '';
+  const rawLogoUrl =
+    settings.branding?.logoUrl ||
+    (settings.branding as { logo_url?: string } | undefined)?.logo_url ||
+    '';
+  const logoSrc = rawLogoUrl.startsWith('/')
+    ? `${appBaseUrl}${rawLogoUrl}`
+    : rawLogoUrl;
   const logoHtml = logoSrc
     ? `<img src="${escapeVal(logoSrc)}" alt="${escapeVal(settings.legal.companyName)}" style="max-height:48px;width:auto;display:inline-block;"/>`
     : `<strong style="font-size:20px;color:#003314;">${escapeVal(settings.legal.companyName)}</strong>`;

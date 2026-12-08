@@ -34,6 +34,7 @@ interface SubscriberRow {
 const TEMPLATE_VARIABLES: Record<EmailTemplateKey, string[]> = {
   order_ack: [
     '{{companyName}}',
+    '{{logoHtml}}',
     '{{firstName}}',
     '{{customerName}}',
     '{{orderNumber}}',
@@ -51,6 +52,7 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateKey, string[]> = {
   ],
   bank_transfer: [
     '{{companyName}}',
+    '{{logoHtml}}',
     '{{firstName}}',
     '{{orderNumber}}',
     '{{grandTotalTtc}}',

@@ -13,7 +13,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     rcs: 'RCS de Colmar 430129502',
     vatNumber: 'FR40430129502',
     hqAddress: "10 RUE DE L'INDUSTRIE, Z.I. NORD, 67600 SELESTAT",
-    email: 'mondovelo.selestat@orange.fr',
+    email: 'contact@libertysport-veloce.com',
     phone: '+33 (0)7 58 68 59 63',
     whatsappNumber: '+330758685963',
     socialLinks: {
@@ -157,7 +157,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   ],
   emailjs: {
     enabled: true,
-    zohoReplyToEmail: 'mondovelo.selestat@orange.fr',
+    zohoReplyToEmail: '',
   },
   homeLayout: createDefaultHomeLayoutSettings(),
 };

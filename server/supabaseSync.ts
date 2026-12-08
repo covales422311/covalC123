@@ -382,10 +382,28 @@ export async function pullSupabaseSettingsIntoMemory(): Promise<Partial<StoreSet
     const row = data as Record<string, unknown>;
     const result: Partial<StoreSettings> = {};
     if (row.legal && typeof row.legal === 'object') {
-      result.legal = row.legal as StoreSettings['legal'];
+      const legalObj = { ...(row.legal as Record<string, unknown>) };
+      if (!legalObj.email && typeof row.contact_email === 'string') {
+        legalObj.email = row.contact_email;
+      }
+      if (!legalObj.email && typeof row.email === 'string') {
+        legalObj.email = row.email;
+      }
+      result.legal = legalObj as unknown as StoreSettings['legal'];
     }
     if (row.branding && typeof row.branding === 'object') {
-      result.branding = row.branding as StoreSettings['branding'];
+      const brandingObj = { ...(row.branding as Record<string, unknown>) };
+      if (!brandingObj.logoUrl && typeof brandingObj.logo_url === 'string') {
+        brandingObj.logoUrl = brandingObj.logo_url;
+      }
+      if (!brandingObj.logoUrl && typeof row.logo_url === 'string') {
+        brandingObj.logoUrl = row.logo_url;
+      }
+      result.branding = brandingObj as unknown as StoreSettings['branding'];
+    } else if (typeof row.logo_url === 'string' && row.logo_url.trim()) {
+      result.branding = {
+        logoUrl: row.logo_url.trim(),
+      } as StoreSettings['branding'];
     }
     const rawInvoiceTpl = row.invoice_template || row.invoiceTemplate;
     if (rawInvoiceTpl && typeof rawInvoiceTpl === 'object') {

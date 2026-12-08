@@ -91,18 +91,38 @@ export function resolveResendFromAddress(): string {
   return DEFAULT_FROM_ADDRESS;
 }
 
+const LEGACY_HARDCODED_EMAIL = 'mondovelo.selestat@orange.fr';
+const DEFAULT_CONTACT_EMAIL = 'contact@libertysport-veloce.com';
+
 export function resolveZohoReplyToEmail(settings: StoreSettings): string {
-  const candidates = [
-    process.env.ZOHO_EMAIL,
-    settings.emailjs?.zohoReplyToEmail,
-    settings.legal?.email,
-  ];
-  for (const candidate of candidates) {
-    if (isValidEmail(candidate)) {
-      return candidate.trim();
+  const storeContactEmail = isValidEmail(settings.legal?.email)
+    ? settings.legal.email.trim()
+    : '';
+  const customReplyTo = isValidEmail(settings.emailjs?.zohoReplyToEmail)
+    ? settings.emailjs!.zohoReplyToEmail!.trim()
+    : '';
+
+  if (
+    customReplyTo &&
+    customReplyTo.toLowerCase() !== LEGACY_HARDCODED_EMAIL
+  ) {
+    return customReplyTo;
+  }
+  if (
+    storeContactEmail &&
+    storeContactEmail.toLowerCase() !== LEGACY_HARDCODED_EMAIL
+  ) {
+    return storeContactEmail;
+  }
+  if (isValidEmail(process.env.ZOHO_EMAIL)) {
+    const envEmail = process.env.ZOHO_EMAIL.trim();
+    if (envEmail.toLowerCase() !== LEGACY_HARDCODED_EMAIL) {
+      return envEmail;
     }
   }
-  return 'mondovelo.selestat@orange.fr';
+  if (storeContactEmail) return storeContactEmail;
+  if (customReplyTo) return customReplyTo;
+  return DEFAULT_CONTACT_EMAIL;
 }
 
 export function getNotificationsServerStatus(settings: StoreSettings) {
@@ -530,11 +550,15 @@ export async function dispatchNewsletterOptInEmail(
   const zohoEmail = resolveZohoReplyToEmail(settings);
   const template = getEmailTemplate('newsletter_optin', settings);
 
-  const logoSrc = settings.branding.logoUrl?.startsWith('/')
-    ? `${appBaseUrl}${settings.branding.logoUrl}`
-    : settings.branding.logoUrl || '';
+  const rawLogoUrl =
+    settings.branding?.logoUrl ||
+    (settings.branding as { logo_url?: string } | undefined)?.logo_url ||
+    '';
+  const logoSrc = rawLogoUrl.startsWith('/')
+    ? `${appBaseUrl}${rawLogoUrl}`
+    : rawLogoUrl;
   const logoHtml = logoSrc
-    ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(settings.legal.companyName)}" style="max-height:46px;width:auto;display:inline-block;"/>`
+    ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(settings.legal.companyName)}" style="max-height:48px;width:auto;display:inline-block;"/>`
     : `<strong style="font-size:20px;color:#003314;">${escapeHtml(settings.legal.companyName)}</strong>`;
 
   const escapedVars: Record<string, string> = {
