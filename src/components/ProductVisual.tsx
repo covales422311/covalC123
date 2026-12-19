@@ -37,6 +37,7 @@ export function ProductVisual({
         alt={alt}
         referrerPolicy="no-referrer"
         loading="lazy"
+        decoding="async"
         onError={() => setFailed(true)}
         className={`w-full h-full object-cover object-center ${className}`}
       />

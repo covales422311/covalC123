@@ -1009,7 +1009,7 @@ export function buildGoogleMerchantFeedXml(params: {
         ? p.image
         : `${cleanBase}${p.image?.startsWith('/') ? '' : '/'}${p.image || ''}`;
       const linkUrl = `${cleanBase}/?sku=${encodeURIComponent(p.sku)}`;
-      const priceStr = `${Number(p.priceEur).toFixed(2)} EUR`;
+      const priceStr = `${Math.max(1, Math.round(Number(p.priceEur))).toFixed(2)} EUR`;
       const shippingEur =
         p.category === 'quadricycles'
           ? 0

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import express from 'express';
+import compression from 'compression';
 import type { NextFunction, Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,6 +133,15 @@ import {
   processIdempotentErpEvent,
 } from './server/erp.ts';
 import { mountErpAndComplianceRoutes } from './server/erpRoutes.ts';
+import {
+  buildBulkPricingPreview,
+  computeAdjustedFixedPriceEur,
+  computePriceHtFromTtc,
+  parseVariationPercent,
+  readPricingHistory,
+  writePricingHistory,
+  type PricingRevisionSnapshot,
+} from './server/pricingAdjust.ts';
 
 const __filename =
   typeof import.meta !== 'undefined' && import.meta.url
@@ -167,6 +177,7 @@ const IS_VERCEL_RUNTIME =
   Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DATA_DIR = resolveServerDataDir();
 const STATE_FILE = path.join(DATA_DIR, 'store-state.json');
+const PRICING_HISTORY_FILE = path.join(DATA_DIR, 'pricing-history.json');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg']);
@@ -1044,6 +1055,7 @@ export async function createApp(): Promise<express.Express> {
     }, 60 * 1000);
   }
   const app = express();
+  app.use(compression({ threshold: 1024 }));
   app.use(
     express.json({
       limit: '16mb',
@@ -1069,6 +1081,9 @@ export async function createApp(): Promise<express.Express> {
       },
     })
   );
+  app.use('/uploads', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Fichier introuvable.' });
+  });
 
   // Visitor Geo-Localization API (maps proxy IP country headers or Accept-Language to language & currency)
   app.get('/api/geo', (req: Request, res: Response) => {
@@ -3185,6 +3200,192 @@ export async function createApp(): Promise<express.Express> {
     }
   );
 
+  // Admin-only bulk fixed-price revision (NOT a promotion — updates official fixed TTC price)
+  app.get(
+    '/api/admin/pricing/bulk-adjust/history',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (_req: Request, res: Response) => {
+      const history = await readPricingHistory(PRICING_HISTORY_FILE);
+      const latest = history[0] || null;
+      res.json({
+        hasRollback: history.length > 0,
+        historyCount: history.length,
+        latest: latest
+          ? {
+              id: latest.id,
+              appliedAt: latest.appliedAt,
+              appliedBy: latest.appliedBy,
+              variationPercent: latest.variationPercent,
+              productCount: latest.previousPrices.length,
+            }
+          : null,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/pricing/bulk-adjust',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const body = (req.body || {}) as {
+        variation?: unknown;
+        mode?: unknown;
+      };
+      const parsed = parseVariationPercent(body.variation);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.error });
+        return;
+      }
+
+      const mode = body.mode === 'apply' ? 'apply' : 'preview';
+      const variationPercent = parsed.value;
+      const preview = buildBulkPricingPreview(liveProducts, variationPercent);
+
+      if (mode === 'preview') {
+        res.json({
+          mode: 'preview',
+          applied: false,
+          ...preview,
+        });
+        return;
+      }
+
+      const session = (req as AdminRequest).adminSession;
+      const appliedBy =
+        session?.identifier || session?.displayName || 'admin';
+
+      // Snapshot previous official fixed prices strictly in admin-only history file
+      const snapshot: PricingRevisionSnapshot = {
+        id: `rev_${Date.now()}`,
+        appliedAt: new Date().toISOString(),
+        appliedBy,
+        variationPercent,
+        previousPrices: liveProducts.map((p) => ({
+          productId: p.id,
+          sku: p.sku,
+          nameFr: p.name?.fr || p.sku,
+          priceEur: Math.max(1, Math.round(Number(p.priceEur || 0))),
+          priceHtEur:
+            typeof p.priceHtEur === 'number' ? p.priceHtEur : undefined,
+        })),
+      };
+
+      const changedProducts: Product[] = [];
+      for (const product of liveProducts) {
+        const currentPriceEur = Math.max(1, Math.round(Number(product.priceEur || 0)));
+        const nextPriceEur = computeAdjustedFixedPriceEur(
+          currentPriceEur,
+          variationPercent
+        );
+        product.priceEur = nextPriceEur;
+        product.priceHtEur = computePriceHtFromTtc(
+          nextPriceEur,
+          product.vatRatePercent
+        );
+        // Never turn a fixed-price market revision into a promo/strikethrough
+        delete product.originalPriceEur;
+        changedProducts.push(product);
+      }
+
+      await persistStoreState();
+
+      const history = await readPricingHistory(PRICING_HISTORY_FILE);
+      history.unshift(snapshot);
+      await writePricingHistory(PRICING_HISTORY_FILE, history);
+
+      let supabaseSyncedCount = 0;
+      for (const product of changedProducts) {
+        const syncRes = await pushProductToSupabase(product);
+        if (syncRes.ok) supabaseSyncedCount += 1;
+      }
+
+      res.json({
+        mode: 'apply',
+        applied: true,
+        variationPercent,
+        updatedCount: changedProducts.length,
+        supabaseSyncedCount,
+        summary: preview.summary,
+        items: preview.items,
+        products: liveProducts,
+        hasRollback: true,
+        latest: {
+          id: snapshot.id,
+          appliedAt: snapshot.appliedAt,
+          appliedBy: snapshot.appliedBy,
+          variationPercent: snapshot.variationPercent,
+          productCount: snapshot.previousPrices.length,
+        },
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/pricing/bulk-adjust/rollback',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (_req: Request, res: Response) => {
+      const history = await readPricingHistory(PRICING_HISTORY_FILE);
+      if (history.length === 0) {
+        res.status(404).json({
+          error: 'Aucune révision tarifaire précédente à annuler.',
+        });
+        return;
+      }
+
+      const latest = history.shift()!;
+      const prevById = new Map(
+        latest.previousPrices.map((entry) => [entry.productId, entry])
+      );
+
+      let restoredCount = 0;
+      const restoredProducts: Product[] = [];
+      for (const product of liveProducts) {
+        const prev = prevById.get(product.id);
+        if (!prev) continue;
+        product.priceEur = Math.max(1, Math.round(prev.priceEur));
+        product.priceHtEur =
+          typeof prev.priceHtEur === 'number'
+            ? prev.priceHtEur
+            : computePriceHtFromTtc(product.priceEur, product.vatRatePercent);
+        delete product.originalPriceEur;
+        restoredCount += 1;
+        restoredProducts.push(product);
+      }
+
+      await persistStoreState();
+      await writePricingHistory(PRICING_HISTORY_FILE, history);
+
+      let supabaseSyncedCount = 0;
+      for (const product of restoredProducts) {
+        const syncRes = await pushProductToSupabase(product);
+        if (syncRes.ok) supabaseSyncedCount += 1;
+      }
+
+      const nextLatest = history[0] || null;
+      res.json({
+        rolledBack: true,
+        restoredRevisionId: latest.id,
+        restoredVariationPercent: latest.variationPercent,
+        restoredCount,
+        supabaseSyncedCount,
+        products: liveProducts,
+        hasRollback: history.length > 0,
+        latest: nextLatest
+          ? {
+              id: nextLatest.id,
+              appliedAt: nextLatest.appliedAt,
+              appliedBy: nextLatest.appliedBy,
+              variationPercent: nextLatest.variationPercent,
+              productCount: nextLatest.previousPrices.length,
+            }
+          : null,
+      });
+    }
+  );
+
   app.post(
     '/api/admin/products/bulk-delete',
     requireAdmin,
@@ -4337,6 +4538,11 @@ export async function createApp(): Promise<express.Express> {
     port: PORT,
   });
 
+  // Return clean JSON 404 for unknown /api/* routes instead of falling through to SPA HTML
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Route API introuvable.' });
+  });
+
   if (!IS_VERCEL_RUNTIME) {
     if (process.env.NODE_ENV !== 'production') {
       const { createServer: createViteServer } = await import('vite');
@@ -4347,7 +4553,24 @@ export async function createApp(): Promise<express.Express> {
       app.use(vite.middlewares);
     } else {
       const distDir = path.resolve(__dirname, 'dist');
-      app.use(express.static(distDir));
+      const productAssetsDir = path.resolve(__dirname, 'src', 'assets', 'images');
+      app.use(
+        '/src/assets/images',
+        express.static(productAssetsDir, {
+          maxAge: '30d',
+          setHeaders: (res) => {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+          },
+        })
+      );
+      app.use(
+        '/assets',
+        express.static(path.join(distDir, 'assets'), {
+          maxAge: '365d',
+          immutable: true,
+        })
+      );
+      app.use(express.static(distDir, { maxAge: '1h' }));
       app.get('*', (_req: Request, res: Response) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });

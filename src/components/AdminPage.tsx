@@ -91,6 +91,13 @@ import {
   extractPostalCodeFromAddress,
 } from '../utils/storeText';
 import { XpAkontcheModule } from './XpAkontcheModule';
+import { BulkPricingPanel } from './admin/BulkPricingPanel';
+import {
+  EDITORIAL_TAXONOMY,
+  getParentCategoryForEditorial,
+  resolveProductEditorialCategory,
+  type EditorialCategoryId,
+} from '../data/taxonomy';
 import {
   PaymentManagementModule,
   type PaymentHubSubSection,
@@ -4496,18 +4503,26 @@ export function AdminPage({
                         />
                       )}
 
+                      <BulkPricingPanel
+                        token={token}
+                        canEditCatalog={can('editCatalog')}
+                        onProductsUpdated={(nextProducts) => {
+                          setProducts(nextProducts);
+                          setProductDrafts(buildDraftsMap(nextProducts));
+                          onProductsUpdated(nextProducts);
+                          saveLocalProductsSnapshot(nextProducts);
+                        }}
+                      />
+
                       <datalist id="admin-subcategories-list">
+                        {EDITORIAL_TAXONOMY.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.label.fr}
+                          </option>
+                        ))}
                         {ELECTRIC_SCOOTER_SUBCATEGORIES.map((sub) => (
                           <option key={sub} value={sub} />
                         ))}
-                        <option value="VTT" />
-                        <option value="Cargo" />
-                        <option value="Biporteur" />
-                        <option value="Triporteur" />
-                        <option value="Poussette" />
-                        <option value="Remorque" />
-                        <option value="VSP L6e" />
-                        <option value="Trottinette" />
                       </datalist>
 
                       <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -4633,6 +4648,32 @@ export function AdminPage({
                                   </td>
                                   <td className="py-3 px-3.5 space-y-1.5 min-w-[210px]">
                                     <select
+                                      aria-label={`Catégorie éditoriale ${product.sku}`}
+                                      value={resolveProductEditorialCategory({
+                                        ...product,
+                                        category: draft.category,
+                                        subCategory: draft.subCategory,
+                                      })}
+                                      onChange={(e) => {
+                                        const nextId = e.target.value as EditorialCategoryId;
+                                        setProductDrafts((prev) => ({
+                                          ...prev,
+                                          [product.id]: {
+                                            ...draft,
+                                            category: getParentCategoryForEditorial(nextId),
+                                            subCategory: nextId,
+                                          },
+                                        }));
+                                      }}
+                                      className="w-full px-2 py-1.5 border border-[#2563EB]/40 rounded-lg bg-blue-50/40 text-xs font-medium text-[#0F172A]"
+                                    >
+                                      {EDITORIAL_TAXONOMY.map((cat) => (
+                                        <option key={cat.id} value={cat.id}>
+                                          {cat.label.fr}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
                                       aria-label={`Catégorie ${product.sku}`}
                                       value={draft.category}
                                       onChange={(e) =>
@@ -4645,7 +4686,7 @@ export function AdminPage({
                                           },
                                         }))
                                       }
-                                      className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs"
+                                      className="w-full px-2 py-1 border border-slate-200 rounded-lg bg-white text-[11px] text-slate-600"
                                     >
                                       <option value="ebikes">
                                         Vélos Électriques (VAE)

@@ -154,10 +154,6 @@ export function applyDynamicFavicon(logoUrl?: string): void {
 export function applyBrandingTheme(branding: BrandingSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const headingFont = sanitizeFontName(branding.headingFont, 'Plus Jakarta Sans');
-  const bodyFont = sanitizeFontName(branding.bodyFont, 'DM Sans');
-
-  loadGoogleFontsStylesheet([headingFont, bodyFont]);
   applyDynamicFavicon(branding.logoUrl);
 
   root.style.setProperty('--brand-primary', '#0F172A');

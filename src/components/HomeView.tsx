@@ -7,6 +7,13 @@ import type {
   ProductCategory,
   SeasonalCampaign,
 } from '../types/store';
+import {
+  EDITORIAL_TAXONOMY,
+  countProductsByEditorialCategory,
+  getEditorialCategoryLabel,
+  resolveProductEditorialCategory,
+  type CatalogCategorySelection,
+} from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { resolveActiveSeasonalCampaign } from '../utils/seasonalCampaigns';
 import { ProductVisual } from './ProductVisual';
@@ -27,7 +34,7 @@ interface HomeViewProps {
   campaigns: SeasonalCampaign[];
   appliedPromoCode: string;
   onApplyPromoCode: (code: string, discountPercent: number) => void;
-  onExploreCatalog: (category?: ProductCategory | 'all') => void;
+  onExploreCatalog: (category?: CatalogCategorySelection) => void;
   onOpenCompliance: () => void;
   onOpenGarage: () => void;
   onOpenCompare: () => void;
@@ -54,18 +61,13 @@ export function formatHomologationBadge(raw: string): string {
 }
 
 function getLocalizedCategoryLabel(
-  cat: ProductCategory,
+  product: Product,
   language: Language
 ): string {
-  const map: Record<ProductCategory, { fr: string; de: string; en: string }> = {
-    ebikes: { fr: 'Vélos électriques', de: 'E-Bikes', en: 'E-Bikes' },
-    quadricycles: { fr: 'Quadricycles L6e/L7e', de: 'Leichtmobile L6e/L7e', en: 'Quadricycles L6e/L7e' },
-    electric_scooters: { fr: 'Scooters & Motos', de: 'E-Roller & Motorräder', en: 'E-Scooters & E-Motos' },
-    scooters: { fr: 'Trottinettes', de: 'E-Tretroller', en: 'Kick Scooters' },
-    evolutive: { fr: 'Mobilité évolutive', de: 'Mitwachsende Mobilität', en: 'Adaptive Mobility' },
-    accessories: { fr: 'Batteries & Accessoires', de: 'Akkus & Zubehör', en: 'Batteries & Accessories' },
-  };
-  return map[cat]?.[language] ?? cat;
+  return getEditorialCategoryLabel(
+    resolveProductEditorialCategory(product),
+    language
+  );
 }
 
 export function HomeView({
@@ -124,51 +126,49 @@ export function HomeView({
   }, [products]);
 
   const editorialUniverses: Array<{
-    id: ProductCategory;
+    id: CatalogCategorySelection;
     title: string;
     spec: string;
     image: string;
     count: number;
   }> = useMemo(() => {
-    const countFor = (cat: ProductCategory) =>
-      products.filter(
-        (p) => p.category === cat || (p.extraCategories || []).includes(cat)
-      ).length;
+    const counts = countProductsByEditorialCategory(products);
+    const byId = (id: string) => EDITORIAL_TAXONOMY.find((c) => c.id === id)!;
     return [
       {
-        id: 'ebikes',
-        title: getLocalizedCategoryLabel('ebikes', language),
-        spec: 'EN 15194 · 25 km/h',
+        id: 'ebike_urban',
+        title: byId('ebike_urban').label[language],
+        spec: byId('ebike_urban').homologationHint,
         image: ebikeEditorialImg,
-        count: countFor('ebikes'),
+        count: counts.ebike_urban,
       },
       {
-        id: 'electric_scooters',
-        title: getLocalizedCategoryLabel('electric_scooters', language),
-        spec: 'AM / L1e · A1 / L3e',
+        id: 'escooter_125',
+        title: byId('escooter_125').label[language],
+        spec: byId('escooter_125').homologationHint,
         image: escooterEditorialImg,
-        count: countFor('electric_scooters'),
+        count: counts.escooter_125,
       },
       {
-        id: 'quadricycles',
-        title: getLocalizedCategoryLabel('quadricycles', language),
-        spec: 'L6e / L7e · 45–80 km/h',
-        image: quadricycleEditorialImg,
-        count: countFor('quadricycles'),
-      },
-      {
-        id: 'scooters',
-        title: getLocalizedCategoryLabel('scooters', language),
-        spec: 'CE · Urbain & GT',
+        id: 'emoto',
+        title: byId('emoto').label[language],
+        spec: byId('emoto').homologationHint,
         image: emotoEditorialImg,
-        count: countFor('scooters'),
+        count: counts.emoto,
       },
       {
-        id: 'accessories',
-        title: getLocalizedCategoryLabel('accessories', language),
-        spec: 'UE 2023/1542 · Batteries',
+        id: 'quad_l6e',
+        title: byId('quad_l6e').label[language],
+        spec: byId('quad_l6e').homologationHint,
+        image: quadricycleEditorialImg,
+        count: counts.quad_l6e,
+      },
+      {
+        id: 'battery_pack',
+        title: byId('battery_pack').label[language],
+        spec: byId('battery_pack').homologationHint,
         image: batteryEditorialImg,
-        count: countFor('accessories'),
+        count: counts.battery_pack,
       },
     ];
   }, [products, language]);
@@ -348,6 +348,8 @@ export function HomeView({
             src={heroBannerSrc}
             alt={liveCampaign?.title || copy.title}
             referrerPolicy="no-referrer"
+            fetchPriority="high"
+            decoding="async"
             className={`absolute inset-0 w-full h-full object-cover object-center editorial-ken-burns ${
               motionPaused ? 'editorial-ken-burns-paused' : ''
             }`}
@@ -491,7 +493,7 @@ export function HomeView({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span className="truncate">
-                        {getLocalizedCategoryLabel(item.category, language)}
+                        {getLocalizedCategoryLabel(item, language)}
                       </span>
                       <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-slate-200 shrink-0">
                         {homBadge}
@@ -582,6 +584,7 @@ export function HomeView({
                 src={u.image}
                 alt={u.title}
                 loading="lazy"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
               />
               <div

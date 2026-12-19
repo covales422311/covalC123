@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type {
@@ -15,6 +15,13 @@ import type {
 } from './types/store';
 import { PRODUCTS } from './data/products';
 import { DEFAULT_STORE_SETTINGS } from './data/defaultSettings';
+import {
+  getParentCategoryForEditorial,
+  isEditorialCategoryId,
+  isLegacyProductCategory,
+  productMatchesCatalogSelection,
+  type CatalogCategorySelection,
+} from './data/taxonomy';
 import { supabase } from './lib/supabase';
 import {
   clearLegacyStoreLocalCache,
@@ -25,24 +32,49 @@ import {
 import { verifyOrderPaymentStatus } from './services/paymentHubService';
 import { TRANSLATIONS } from './i18n/translations';
 import { Header } from './components/Header';
-import { AuthModal, type InstantCustomer } from './components/AuthModal';
+import type { InstantCustomer } from './components/AuthModal';
 import { HomeView } from './components/HomeView';
 import {
   CatalogView,
   type CatalogAvailabilityFilter,
   type CatalogHomologationFilter,
 } from './components/CatalogView';
-import { ProductModal } from './components/ProductModal';
 import { AddToCartConfirmModal } from './components/AddToCartConfirmModal';
-import { CartDrawer } from './components/CartDrawer';
-import { CheckoutModal } from './components/CheckoutModal';
-import { AdminPage } from './components/AdminPage';
-import { LegalDocId, LegalPagesModal } from './components/LegalPagesModal';
+import type { LegalDocId } from './components/LegalPagesModal';
 import { Footer, InfoModal, InfoModalType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
-import { CompareView } from './components/CompareView';
-import { ComplianceView } from './components/ComplianceView';
-import { GarageView } from './components/GarageView';
+
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const ProductModal = lazy(() =>
+  import('./components/ProductModal').then((m) => ({ default: m.ProductModal }))
+);
+const CartDrawer = lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
+const CheckoutModal = lazy(() =>
+  import('./components/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
+);
+const AdminPage = lazy(() =>
+  import('./components/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
+const LegalPagesModal = lazy(() =>
+  import('./components/LegalPagesModal').then((m) => ({
+    default: m.LegalPagesModal,
+  }))
+);
+const CompareView = lazy(() =>
+  import('./components/CompareView').then((m) => ({ default: m.CompareView }))
+);
+const ComplianceView = lazy(() =>
+  import('./components/ComplianceView').then((m) => ({
+    default: m.ComplianceView,
+  }))
+);
+const GarageView = lazy(() =>
+  import('./components/GarageView').then((m) => ({ default: m.GarageView }))
+);
 import { applyBrandingTheme } from './utils/theme';
 import { syncHreflangLinks } from './utils/seoJsonLd';
 import {
@@ -109,9 +141,8 @@ export default function App() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchScope, setSearchScope] = useState<ProductCategory | 'all'>('all');
-  const [selectedCategory, setSelectedCategory] = useState<
-    ProductCategory | 'all'
-  >('all');
+  const [selectedCategory, setSelectedCategory] =
+    useState<CatalogCategorySelection>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [availabilityFilter, setAvailabilityFilter] =
     useState<CatalogAvailabilityFilter>('all');
@@ -480,15 +511,11 @@ export default function App() {
       saveManualLanguageChoice(urlLang);
     }
     const cat = params.get('cat');
-    if (
-      cat === 'ebikes' ||
-      cat === 'quadricycles' ||
-      cat === 'scooters' ||
-      cat === 'electric_scooters' ||
-      cat === 'evolutive' ||
-      cat === 'accessories'
-    ) {
+    if (cat && (isEditorialCategoryId(cat) || isLegacyProductCategory(cat))) {
       setSelectedCategory(cat);
+      setSearchScope(
+        isEditorialCategoryId(cat) ? getParentCategoryForEditorial(cat) : cat
+      );
     }
     const q = params.get('q');
     if (q) setSearchQuery(q);
@@ -630,11 +657,7 @@ export default function App() {
     const q = searchQuery.trim().toLowerCase();
     const garageLower = selectedGarageModel.trim().toLowerCase();
     const list = products.filter((product) => {
-      if (
-        selectedCategory !== 'all' &&
-        product.category !== selectedCategory &&
-        !(product.extraCategories || []).includes(selectedCategory)
-      ) {
+      if (!productMatchesCatalogSelection(product, selectedCategory)) {
         return false;
       }
       if (garageLower) {
@@ -779,7 +802,7 @@ export default function App() {
   };
 
   const handleSelectCategory = (
-    cat: ProductCategory | 'all' | 'bestsellers'
+    cat: CatalogCategorySelection | 'bestsellers'
   ) => {
     if (cat === 'bestsellers') {
       setSelectedCategory('all');
@@ -787,7 +810,13 @@ export default function App() {
       setSortBy('rating-desc');
     } else {
       setSelectedCategory(cat);
-      setSearchScope(cat);
+      setSearchScope(
+        cat === 'all'
+          ? 'all'
+          : isEditorialCategoryId(cat)
+          ? getParentCategoryForEditorial(cat)
+          : cat
+      );
     }
     scrollToCatalog();
   };
@@ -963,17 +992,34 @@ export default function App() {
 
   if (route === 'admin') {
     return (
-      <AdminPage
-        products={products}
-        settings={settings}
-        initialToken={adminToken}
-        initialSession={adminSession}
-        onTokenChange={setAdminToken}
-        onSessionChange={setAdminSession}
-        onBackToStore={() => navigateTo('store')}
-        onProductsUpdated={(updated) => setProducts(updated)}
-        onSettingsUpdated={(updated) => setSettings(updated)}
-      />
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-[#FAFAF9] text-sm font-medium text-slate-600">
+            Chargement de l’administration…
+          </div>
+        }
+      >
+        <AdminPage
+          products={products}
+          settings={settings}
+          initialToken={adminToken}
+          initialSession={adminSession}
+          onTokenChange={setAdminToken}
+          onSessionChange={setAdminSession}
+          onBackToStore={() => navigateTo('store')}
+          onProductsUpdated={(updated) => {
+            setProducts(updated);
+            const byId = new Map(updated.map((p) => [p.id, p]));
+            setCart((prev) =>
+              prev.map((item) => {
+                const latest = byId.get(item.product.id);
+                return latest ? { ...item, product: latest } : item;
+              })
+            );
+          }}
+          onSettingsUpdated={(updated) => setSettings(updated)}
+        />
+      </Suspense>
     );
   }
 
@@ -1149,23 +1195,27 @@ export default function App() {
         t={t}
       />
 
-      <ProductModal
-        product={activeProduct}
-        initialColorId={activeSelection?.colorId}
-        initialBatteryId={activeSelection?.batteryId}
-        language={language}
-        currency={currency}
-        settings={settings}
-        allProducts={products}
-        onSelectProduct={(p) => setActiveSelection({ productId: p.id })}
-        onClose={() => setActiveSelection(null)}
-        onAddToCart={(product, colorId, batteryId, qty) => {
-          setActiveSelection(null);
-          handleAddToCartWithConfirm(product, colorId, batteryId, qty);
-        }}
-        onBuyNow={handleBuyNow}
-        onAddReview={handleAddReview}
-      />
+      {activeProduct && (
+        <Suspense fallback={null}>
+          <ProductModal
+            product={activeProduct}
+            initialColorId={activeSelection?.colorId}
+            initialBatteryId={activeSelection?.batteryId}
+            language={language}
+            currency={currency}
+            settings={settings}
+            allProducts={products}
+            onSelectProduct={(p) => setActiveSelection({ productId: p.id })}
+            onClose={() => setActiveSelection(null)}
+            onAddToCart={(product, colorId, batteryId, qty) => {
+              setActiveSelection(null);
+              handleAddToCartWithConfirm(product, colorId, batteryId, qty);
+            }}
+            onBuyNow={handleBuyNow}
+            onAddReview={handleAddReview}
+          />
+        </Suspense>
+      )}
 
       <AddToCartConfirmModal
         isOpen={Boolean(lastAddedConfirm)}
@@ -1182,107 +1232,123 @@ export default function App() {
         }}
       />
 
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        items={cart}
-        allProducts={products}
-        campaigns={campaigns}
-        language={language}
-        currency={currency}
-        freeShippingThresholdEur={settings.logistics.freeShippingThresholdEur}
-        bulkySurchargeEur={settings.logistics.bulkySurchargeEur}
-        appliedPromoCode={appliedPromoCode}
-        onApplyPromoCode={handleApplyPromoCode}
-        t={t}
-        onUpdateQuantity={handleUpdateQuantity}
-        onRemoveItem={handleRemoveItem}
-        onQuickAddProduct={(product) =>
-          handleAddToCartWithConfirm(
-            product,
-            product.colorOptions[0]?.id ?? '',
-            product.batteryOptions[0]?.id ?? '',
-            1
-          )
-        }
-        onProceedToCheckout={(selectedItems) => {
-          setPendingCheckoutItems(selectedItems ?? null);
-          setIsCartOpen(false);
-          setIsCheckoutOpen(true);
-        }}
-      />
+      {isCartOpen && (
+        <Suspense fallback={null}>
+          <CartDrawer
+            isOpen={isCartOpen}
+            onClose={() => setIsCartOpen(false)}
+            items={cart}
+            allProducts={products}
+            campaigns={campaigns}
+            language={language}
+            currency={currency}
+            freeShippingThresholdEur={settings.logistics.freeShippingThresholdEur}
+            bulkySurchargeEur={settings.logistics.bulkySurchargeEur}
+            appliedPromoCode={appliedPromoCode}
+            onApplyPromoCode={handleApplyPromoCode}
+            t={t}
+            onUpdateQuantity={handleUpdateQuantity}
+            onRemoveItem={handleRemoveItem}
+            onQuickAddProduct={(product) =>
+              handleAddToCartWithConfirm(
+                product,
+                product.colorOptions[0]?.id ?? '',
+                product.batteryOptions[0]?.id ?? '',
+                1
+              )
+            }
+            onProceedToCheckout={(selectedItems) => {
+              setPendingCheckoutItems(selectedItems ?? null);
+              setIsCartOpen(false);
+              setIsCheckoutOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <CheckoutModal
-        isOpen={isCheckoutOpen}
-        onClose={() => {
-          setIsCheckoutOpen(false);
-          setPendingCheckoutItems(null);
-        }}
-        items={
-          pendingCheckoutItems && pendingCheckoutItems.length > 0
-            ? pendingCheckoutItems
-            : cart
-        }
-        allProducts={products}
-        language={language}
-        currency={currency}
-        settings={settings}
-        campaigns={campaigns}
-        appliedPromoCode={appliedPromoCode}
-        promoDiscountPercent={promoDiscountPercent}
-        onApplyPromoCode={handleApplyPromoCode}
-        onEditCart={() => {
-          setIsCheckoutOpen(false);
-          setIsCartOpen(true);
-        }}
-        authUserEmail={activeCustomerEmail ?? ''}
-        authUserName={activeCustomerName ?? ''}
-        onOrderSuccess={() => {
-          setCart([]);
-          setPendingCheckoutItems(null);
-          setAppliedPromoCode('');
-          setPromoDiscountPercent(0);
-          void refreshStoreData();
-        }}
-      />
+      {isCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => {
+              setIsCheckoutOpen(false);
+              setPendingCheckoutItems(null);
+            }}
+            items={
+              pendingCheckoutItems && pendingCheckoutItems.length > 0
+                ? pendingCheckoutItems
+                : cart
+            }
+            allProducts={products}
+            language={language}
+            currency={currency}
+            settings={settings}
+            campaigns={campaigns}
+            appliedPromoCode={appliedPromoCode}
+            promoDiscountPercent={promoDiscountPercent}
+            onApplyPromoCode={handleApplyPromoCode}
+            onEditCart={() => {
+              setIsCheckoutOpen(false);
+              setIsCartOpen(true);
+            }}
+            authUserEmail={activeCustomerEmail ?? ''}
+            authUserName={activeCustomerName ?? ''}
+            onOrderSuccess={() => {
+              setCart([]);
+              setPendingCheckoutItems(null);
+              setAppliedPromoCode('');
+              setPromoDiscountPercent(0);
+              void refreshStoreData();
+            }}
+          />
+        </Suspense>
+      )}
 
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        user={authUser}
-        instantCustomer={instantCustomer}
-        onInstantLogin={handleInstantLogin}
-        onInstantLogout={handleInstantLogout}
-        onAdminLogin={(token, session) => {
-          setAdminToken(token);
-          if (session) setAdminSession(session);
-          navigateTo('admin');
-        }}
-        onOpenAdminPortal={() => {
-          setIsAuthModalOpen(false);
-          navigateTo('admin');
-        }}
-        language={language}
-        currency={currency}
-        companyName={settings.legal.companyName}
-        products={products}
-        settings={settings}
-        onGarageUpdated={setGarageModels}
-        onFilterCatalogByGarage={(model) => {
-          setSelectedCategory('accessories');
-          setSelectedGarageModel(model);
-          scrollToCatalog();
-        }}
-      />
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => setIsAuthModalOpen(false)}
+            user={authUser}
+            instantCustomer={instantCustomer}
+            onInstantLogin={handleInstantLogin}
+            onInstantLogout={handleInstantLogout}
+            onAdminLogin={(token, session) => {
+              setAdminToken(token);
+              if (session) setAdminSession(session);
+              navigateTo('admin');
+            }}
+            onOpenAdminPortal={() => {
+              setIsAuthModalOpen(false);
+              navigateTo('admin');
+            }}
+            language={language}
+            currency={currency}
+            companyName={settings.legal.companyName}
+            products={products}
+            settings={settings}
+            onGarageUpdated={setGarageModels}
+            onFilterCatalogByGarage={(model) => {
+              setSelectedCategory('accessories');
+              setSelectedGarageModel(model);
+              scrollToCatalog();
+            }}
+          />
+        </Suspense>
+      )}
 
-      <LegalPagesModal
-        activeDoc={activeLegalDoc}
-        onSelectDoc={setActiveLegalDoc}
-        onClose={() => setActiveLegalDoc(null)}
-        onOpenCookieSettings={() => setIsCookieBannerOpen(true)}
-        language={language}
-        settings={settings}
-      />
+      {activeLegalDoc && (
+        <Suspense fallback={null}>
+          <LegalPagesModal
+            activeDoc={activeLegalDoc}
+            onSelectDoc={setActiveLegalDoc}
+            onClose={() => setActiveLegalDoc(null)}
+            onOpenCookieSettings={() => setIsCookieBannerOpen(true)}
+            language={language}
+            settings={settings}
+          />
+        </Suspense>
+      )}
 
       <InfoModal
         activeInfo={activeInfo}
@@ -1300,45 +1366,57 @@ export default function App() {
         onOpenPrivacy={() => setActiveLegalDoc('privacy')}
       />
 
-      <CompareView
-        isOpen={isCompareOpen}
-        onClose={() => setIsCompareOpen(false)}
-        language={language}
-        currency={currency}
-        items={compareIds
-          .map((id) => products.find((p) => p.id === id))
-          .filter((p): p is Product => Boolean(p))}
-        onRemove={(productId) =>
-          setCompareIds((prev) => prev.filter((id) => id !== productId))
-        }
-        onAddToCart={(product) => {
-          setIsCompareOpen(false);
-          handleAddToCartWithConfirm(
-            product,
-            product.colorOptions[0]?.id ?? '',
-            product.batteryOptions[0]?.id ?? '',
-            1
-          );
-        }}
-      />
+      {isCompareOpen && (
+        <Suspense fallback={null}>
+          <CompareView
+            isOpen={isCompareOpen}
+            onClose={() => setIsCompareOpen(false)}
+            language={language}
+            currency={currency}
+            items={compareIds
+              .map((id) => products.find((p) => p.id === id))
+              .filter((p): p is Product => Boolean(p))}
+            onRemove={(productId) =>
+              setCompareIds((prev) => prev.filter((id) => id !== productId))
+            }
+            onAddToCart={(product) => {
+              setIsCompareOpen(false);
+              handleAddToCartWithConfirm(
+                product,
+                product.colorOptions[0]?.id ?? '',
+                product.batteryOptions[0]?.id ?? '',
+                1
+              );
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ComplianceView
-        isOpen={isComplianceOpen}
-        onClose={() => setIsComplianceOpen(false)}
-        language={language}
-        settings={settings}
-        onOpenLegal={(doc) => {
-          setIsComplianceOpen(false);
-          setActiveLegalDoc(doc);
-        }}
-      />
+      {isComplianceOpen && (
+        <Suspense fallback={null}>
+          <ComplianceView
+            isOpen={isComplianceOpen}
+            onClose={() => setIsComplianceOpen(false)}
+            language={language}
+            settings={settings}
+            onOpenLegal={(doc) => {
+              setIsComplianceOpen(false);
+              setActiveLegalDoc(doc);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <GarageView
-        isOpen={isGarageOpen}
-        onClose={() => setIsGarageOpen(false)}
-        language={language}
-        customerEmail={activeCustomerEmail}
-      />
+      {isGarageOpen && (
+        <Suspense fallback={null}>
+          <GarageView
+            isOpen={isGarageOpen}
+            onClose={() => setIsGarageOpen(false)}
+            language={language}
+            customerEmail={activeCustomerEmail}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

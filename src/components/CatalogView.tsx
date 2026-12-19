@@ -10,9 +10,15 @@ import type {
   Currency,
   Language,
   Product,
-  ProductCategory,
   SortOption,
 } from '../types/store';
+import {
+  EDITORIAL_TAXONOMY,
+  countProductsByEditorialCategory,
+  getEditorialCategoryLabel,
+  resolveProductEditorialCategory,
+  type CatalogCategorySelection,
+} from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
 import { formatHomologationBadge } from './HomeView';
@@ -35,8 +41,8 @@ interface CatalogViewProps {
   currency: Currency;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  selectedCategory: ProductCategory | 'all';
-  onSelectCategory: (cat: ProductCategory | 'all') => void;
+  selectedCategory: CatalogCategorySelection;
+  onSelectCategory: (cat: CatalogCategorySelection) => void;
   homologationFilter: CatalogHomologationFilter;
   onHomologationChange: (v: CatalogHomologationFilter) => void;
   availabilityFilter: CatalogAvailabilityFilter;
@@ -62,22 +68,16 @@ interface CatalogViewProps {
   ) => void;
 }
 
-const CATEGORY_OPTIONS: Array<{
-  id: ProductCategory | 'all';
-  label: { fr: string; de: string; en: string };
-}> = [
-  { id: 'all', label: { fr: 'Toutes catégories', de: 'Alle Kategorien', en: 'All categories' } },
-  { id: 'quadricycles', label: { fr: 'Quadricycles L6e/L7e', de: 'Leichtmobile L6e/L7e', en: 'Quadricycles L6e/L7e' } },
-  { id: 'ebikes', label: { fr: 'Vélos électriques', de: 'E-Bikes', en: 'E-Bikes' } },
-  { id: 'electric_scooters', label: { fr: 'Scooters & Motos', de: 'E-Roller & Motorräder', en: 'E-Scooters & E-Motos' } },
-  { id: 'scooters', label: { fr: 'Trottinettes', de: 'E-Tretroller', en: 'Kick Scooters' } },
-  { id: 'evolutive', label: { fr: 'Mobilité évolutive', de: 'Mitwachsende Mobilität', en: 'Adaptive Mobility' } },
-  { id: 'accessories', label: { fr: 'Batteries & Accessoires', de: 'Akkus & Zubehör', en: 'Batteries & Accessories' } },
-];
+const ALL_CATEGORIES_LABEL: Record<Language, string> = {
+  fr: 'Toutes catégories',
+  de: 'Alle Kategorien',
+  en: 'All categories',
+};
 
-function getCatLabel(cat: ProductCategory, language: Language): string {
-  return (
-    CATEGORY_OPTIONS.find((c) => c.id === cat)?.label[language] ?? cat
+function getProductTaxonomyLabel(product: Product, language: Language): string {
+  return getEditorialCategoryLabel(
+    resolveProductEditorialCategory(product),
+    language
   );
 }
 
@@ -125,6 +125,11 @@ export function CatalogView({
     sortBy,
     selectedGarageModel,
   ]);
+
+  const editorialCounts = useMemo(
+    () => countProductsByEditorialCategory(allProducts),
+    [allProducts]
+  );
 
   const vehicleModels = useMemo(
     () =>
@@ -267,14 +272,17 @@ export function CatalogView({
             <select
               value={selectedCategory}
               onChange={(e) =>
-                onSelectCategory(e.target.value as ProductCategory | 'all')
+                onSelectCategory(e.target.value as CatalogCategorySelection)
               }
               aria-label="Category"
               className="w-full px-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-[#0F172A] dark:text-white"
             >
-              {CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label[language]}
+              <option value="all">
+                {ALL_CATEGORIES_LABEL[language]} ({allProducts.length})
+              </option>
+              {EDITORIAL_TAXONOMY.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label[language]} ({editorialCounts[cat.id] ?? 0})
                 </option>
               ))}
             </select>
@@ -392,6 +400,51 @@ export function CatalogView({
         </div>
       </div>
 
+      {/* Ordered 13-category taxonomy navigation (keeps 0-count categories visible) */}
+      <nav
+        aria-label={ALL_CATEGORIES_LABEL[language]}
+        className="flex flex-wrap gap-2"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectCategory('all')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+            selectedCategory === 'all'
+              ? 'bg-[#0F172A] dark:bg-[#2563EB] text-white border-[#0F172A] dark:border-[#2563EB]'
+              : 'bg-white dark:bg-[#0F172A] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+          }`}
+        >
+          <span>{ALL_CATEGORIES_LABEL[language]}</span>
+          <span className="font-mono tabular-nums text-[11px] opacity-80">
+            ({allProducts.length})
+          </span>
+        </button>
+        {EDITORIAL_TAXONOMY.map((cat) => {
+          const count = editorialCounts[cat.id] ?? 0;
+          const isActive = selectedCategory === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => onSelectCategory(cat.id)}
+              aria-pressed={isActive}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                isActive
+                  ? 'bg-[#0F172A] dark:bg-[#2563EB] text-white border-[#0F172A] dark:border-[#2563EB]'
+                  : count === 0
+                  ? 'bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-400'
+                  : 'bg-white dark:bg-[#0F172A] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+              }`}
+            >
+              <span>{cat.label[language]}</span>
+              <span className="font-mono tabular-nums text-[11px] opacity-80">
+                ({count})
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Results count */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
         <span className="font-mono tabular-nums">
@@ -449,7 +502,7 @@ export function CatalogView({
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="truncate">
-                          {getCatLabel(item.category, language)}
+                          {getProductTaxonomyLabel(item, language)}
                         </span>
                         <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-slate-200 shrink-0">
                           {homBadge}

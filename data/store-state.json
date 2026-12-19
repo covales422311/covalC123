@@ -28,7 +28,7 @@
       }
     },
     "branding": {
-      "logoUrl": "/uploads/image_31126c4-1796052239233-896925.png",
+      "logoUrl": "/uploads/brand-logo-freiheitssport.jpg",
       "logoAlt": "FREIHEITSSPORT /LIBERTY SPORT",
       "logoHeightPx": 40,
       "logoPosition": "left",
@@ -3913,6 +3913,388 @@
       ],
       "reviews": [],
       "reserveStockCount": 10
+    },
+    {
+      "id": "coval-escoot-volt-50",
+      "sku": "CEC-EM-50L1",
+      "category": "electric_scooters",
+      "subCategory": "Scooters Urbains 50cc équiv.",
+      "name": {
+        "fr": "Volt Urban 50e — Scooter Électrique 50cc Équivalent",
+        "de": "Volt Urban 50e — Elektroroller 45 km/h (L1e)",
+        "en": "Volt Urban 50e — 50cc Equivalent Electric Scooter"
+      },
+      "subtitle": {
+        "fr": "Équivalent 50cc · 45 km/h · Batterie amovible 60V · Sans permis avec BSR / AM",
+        "de": "45 km/h Klasse L1e-B · Herausnehmbarer 60V-Akku · Ideal für die Stadt",
+        "en": "50cc equivalent · 45 km/h · Removable 60V battery · CE L1e-B street-legal"
+      },
+      "description": {
+        "fr": "Conçu pour remplacer efficacement le scooter thermique 50cc en ville, le Volt Urban 50e combine un moteur brushless roue arrière 3 000 W Bosch à une batterie lithium amovible 60V rechargeable sur prise domestique 220V. Homologation européenne CE L1e-B avec carte grise et certificat de conformité COC fournis.",
+        "de": "Entwickelt als leiser, emissionsfreier Ersatz für 50ccm-Verbrenner: Der Volt Urban 50e bietet einen 3.000W Bosch Radnabenmotor, einen herausnehmbaren 60V-Lithium-Akku und vollständige L1e-B Straßenzulassung inkl. COC.",
+        "en": "Engineered to replace petrol 50cc mopeds in urban traffic, the Volt Urban 50e pairs a 3,000W brushless hub motor with a removable 60V lithium pack charged from any 220V wall outlet. Full CE L1e-B homologation with COC included."
+      },
+      "priceEur": 2490,
+      "weightKg": 78,
+      "isBulky": true,
+      "image": "/src/assets/images/electric_scooter_moto_1796742295299.jpg",
+      "gallery": [
+        "/src/assets/images/electric_scooter_moto_1796742295299.jpg",
+        "/src/assets/images/acc_smart_helmet_1795076866238.jpg",
+        "/src/assets/images/acc_universal_lock_kit_1795950023459.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 8,
+      "rating": 4.9,
+      "reviewCount": 41,
+      "homologation": {
+        "fr": "CE L1e-B · Équiv. 50cc (45 km/h · BSR/AM ou Permis B)",
+        "de": "CE L1e-B · Klasse 50ccm (45 km/h)",
+        "en": "CE L1e-B · 50cc Eq. (45 km/h)"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison sur palette sécurisée en 4–6 jours ouvrés",
+        "de": "Versicherter Speditionsversand in 4–6 Werktagen",
+        "en": "Insured pallet delivery in 4–6 business days"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans véhicule & batterie (SAV France)",
+        "de": "2 Jahre Garantie auf Fahrzeug & Akku",
+        "en": "2-year vehicle & battery warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "90 km",
+          "de": "90 km",
+          "en": "90 km"
+        },
+        "maxSpeed": {
+          "fr": "45 km/h",
+          "de": "45 km/h",
+          "en": "45 km/h"
+        },
+        "power": {
+          "fr": "3 000 W (60V)",
+          "de": "3.000 W (60V)",
+          "en": "3,000 W (60V)"
+        },
+        "weight": {
+          "fr": "78 kg",
+          "de": "78 kg",
+          "en": "78 kg"
+        },
+        "chargingTime": {
+          "fr": "4h30 (220V)",
+          "de": "4,5 Std. (220V)",
+          "en": "4.5h (220V)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "slate-emerald",
+          "label": {
+            "fr": "Gris Titanium & Vert Émeraude",
+            "de": "Titangrau & Smaragd",
+            "en": "Titanium Grey & Emerald"
+          },
+          "colorHex": "#1E293B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "pearl-white",
+          "label": {
+            "fr": "Blanc Nacré Satin",
+            "de": "Perlweiß Satin",
+            "en": "Satin Pearl White"
+          },
+          "colorHex": "#F8FAFC",
+          "priceDeltaEur": 60,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "60v30ah",
+          "label": {
+            "fr": "60V 30Ah Amovible (90 km)",
+            "de": "60V 30Ah (90 km)",
+            "en": "60V 30Ah (90 km)"
+          },
+          "rangeOverride": {
+            "fr": "90 km",
+            "de": "90 km",
+            "en": "90 km"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "dual-60v60ah",
+          "label": {
+            "fr": "Double Batterie 60V 60Ah (175 km)",
+            "de": "Doppelakku 60V 60Ah (175 km)",
+            "en": "Dual Battery 60V 60Ah (175 km)"
+          },
+          "rangeOverride": {
+            "fr": "175 km",
+            "de": "175 km",
+            "en": "175 km"
+          },
+          "priceDeltaEur": 590,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Homologation & Permis",
+            "de": "Zulassung & Führerschein",
+            "en": "Homologation & License"
+          },
+          "value": {
+            "fr": "CE L1e-B (50cc) · Permis AM / BSR ou Permis B",
+            "de": "CE L1e-B (45 km/h) · AM / B",
+            "en": "CE L1e-B (50cc) · AM / B license"
+          }
+        },
+        {
+          "label": {
+            "fr": "Motorisation & Couple",
+            "de": "Motor & Drehmoment",
+            "en": "Motor & Torque"
+          },
+          "value": {
+            "fr": "Brushless 3 000 W · Freinage combiné CBS disque av./ar.",
+            "de": "3.000 W Brushless · CBS Scheibenbremsen",
+            "en": "3,000 W Brushless · Dual CBS disc brakes"
+          }
+        },
+        {
+          "label": {
+            "fr": "Batterie & Recharge",
+            "de": "Akku & Laden",
+            "en": "Battery & Charging"
+          },
+          "value": {
+            "fr": "Lithium amovible 60V 30Ah · Charge 220V en 4h30",
+            "de": "Herausnehmbar 60V 30Ah · 4,5 Std.",
+            "en": "Removable 60V 30Ah · 4.5h on 220V"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-escoot-50-1",
+          "author": "Nicolas Bernard",
+          "location": "Lyon, FR",
+          "rating": 5,
+          "date": "2026-11-18",
+          "verified": true,
+          "title": {
+            "fr": "Silencieux, nerveux au démarrage et batterie facile à monter chez soi",
+            "de": "Leise, spritzig und praktischer Wechselakku",
+            "en": "Quiet, punchy off the line and easy removable battery"
+          },
+          "comment": {
+            "fr": "Carte grise reçue rapidement avec le COC. Aucun bruit ni odeur d’essence pour mes 25 km quotidiens.",
+            "de": "Schnelle Zulassung mit COC. Perfekt für den täglichen Arbeitsweg.",
+            "en": "Smooth registration with the included COC. Ideal for daily urban commuting."
+          }
+        }
+      ],
+      "reserveStockCount": 10
+    },
+    {
+      "id": "coval-escoot-apex-125",
+      "sku": "CEC-EM-125L3",
+      "category": "electric_scooters",
+      "subCategory": "Scooters 125cc équiv.",
+      "name": {
+        "fr": "Apex GT 125e — Scooter Électrique 125cc Équivalent",
+        "de": "Apex GT 125e — Elektroroller 95 km/h (L3e)",
+        "en": "Apex GT 125e — 125cc Equivalent Electric Scooter"
+      },
+      "subtitle": {
+        "fr": "Équivalent 125cc · 95 km/h · Moteur 6 000 W · Double batterie 72V · ABS",
+        "de": "125ccm Klasse L3e · 95 km/h · 6.000W Motor · Doppelakku 72V · ABS",
+        "en": "125cc equivalent · 95 km/h · 6,000W motor · Dual 72V battery · ABS"
+      },
+      "description": {
+        "fr": "Taillé pour le périphérique et les trajets périurbains à deux, l’Apex GT 125e délivre 6 000 W en crête (8 500 W) pour atteindre 95 km/h en silence avec freinage ABS double canal et écran TFT connecté. Homologué CE L3e-A1 (Permis A1 ou Permis B + formation 7h).",
+        "de": "Perfekt für Stadtautobahn und Überlandfahrten zu zweit: Der Apex GT 125e erreicht 95 km/h mit 6.000W Nennleistung, Zweikanal-ABS und TFT-Cockpit (Klasse L3e-A1).",
+        "en": "Built for ring roads and two-up peri-urban commuting, the Apex GT 125e delivers 6,000W continuous power up to 95 km/h with dual-channel ABS and a connected TFT dash. CE L3e-A1 certified."
+      },
+      "priceEur": 3890,
+      "weightKg": 108,
+      "isBulky": true,
+      "image": "/src/assets/images/electric_scooter_moto_1796742295299.jpg",
+      "gallery": [
+        "/src/assets/images/electric_scooter_moto_1796742295299.jpg",
+        "/src/assets/images/acc_wallbox_charger_1795079604343.jpg",
+        "/src/assets/images/acc_smart_helmet_1795076866238.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 5,
+      "rating": 4.9,
+      "reviewCount": 27,
+      "homologation": {
+        "fr": "CE L3e-A1 · Équiv. 125cc (95 km/h · Permis A1 / B+7h)",
+        "de": "CE L3e-A1 · Klasse 125ccm (95 km/h)",
+        "en": "CE L3e-A1 · 125cc Eq. (95 km/h)"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison sur palette sécurisée en 4–6 jours ouvrés",
+        "de": "Versicherter Speditionsversand in 4–6 Werktagen",
+        "en": "Insured pallet delivery in 4–6 business days"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans véhicule & double batterie (SAV France)",
+        "de": "2 Jahre Garantie auf Fahrzeug & Akkus",
+        "en": "2-year vehicle & dual-battery warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "140 km",
+          "de": "140 km",
+          "en": "140 km"
+        },
+        "maxSpeed": {
+          "fr": "95 km/h",
+          "de": "95 km/h",
+          "en": "95 km/h"
+        },
+        "power": {
+          "fr": "6 000 W (72V)",
+          "de": "6.000 W (72V)",
+          "en": "6,000 W (72V)"
+        },
+        "weight": {
+          "fr": "108 kg",
+          "de": "108 kg",
+          "en": "108 kg"
+        },
+        "chargingTime": {
+          "fr": "4h00 (Chargeur rapide)",
+          "de": "4,0 Std. (Schnelllader)",
+          "en": "4.0h (Fast charger)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "obsidian-black",
+          "label": {
+            "fr": "Noir Obsidienne Mat",
+            "de": "Obsidianschwarz Matt",
+            "en": "Matte Obsidian"
+          },
+          "colorHex": "#0F172A",
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "forest-british",
+          "label": {
+            "fr": "Vert Racing Métallisé",
+            "de": "Racing-Grün Metallic",
+            "en": "Metallic Racing Green"
+          },
+          "colorHex": "#064E3B",
+          "priceDeltaEur": 90,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "dual-72v60ah",
+          "label": {
+            "fr": "Double Lithium 72V 60Ah (140 km)",
+            "de": "Dual-Akku 72V 60Ah (140 km)",
+            "en": "Dual 72V 60Ah (140 km)"
+          },
+          "rangeOverride": {
+            "fr": "140 km",
+            "de": "140 km",
+            "en": "140 km"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "dual-72v80ah",
+          "label": {
+            "fr": "Pack Endurance 72V 80Ah (185 km)",
+            "de": "Endurance-Pack 72V 80Ah (185 km)",
+            "en": "Endurance 72V 80Ah (185 km)"
+          },
+          "rangeOverride": {
+            "fr": "185 km",
+            "de": "185 km",
+            "en": "185 km"
+          },
+          "priceDeltaEur": 490,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Homologation & Permis",
+            "de": "Zulassung & Führerschein",
+            "en": "Homologation & License"
+          },
+          "value": {
+            "fr": "CE L3e-A1 (125cc) · Permis A1 ou Permis B + formation 7h",
+            "de": "CE L3e-A1 (95 km/h) · A1 / B196",
+            "en": "CE L3e-A1 (125cc) · A1 / B+7h"
+          }
+        },
+        {
+          "label": {
+            "fr": "Performances & Sécurité",
+            "de": "Leistung & Sicherheit",
+            "en": "Performance & Safety"
+          },
+          "value": {
+            "fr": "95 km/h · 6 000 W nominaux · ABS Bosch double canal",
+            "de": "95 km/h · 6.000 W · Zweikanal-ABS",
+            "en": "95 km/h · 6,000 W · Dual-channel ABS"
+          }
+        },
+        {
+          "label": {
+            "fr": "Autonomie & Biplace",
+            "de": "Reichweite & Zweisitzer",
+            "en": "Range & Two-Up"
+          },
+          "value": {
+            "fr": "Jusqu’à 140 km (185 km Endurance) · Homologué 2 places",
+            "de": "Bis zu 140 km · Zugelassen für 2 Personen",
+            "en": "Up to 140 km · Two-seat homologated"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "id": "rev-escoot-125-1",
+          "author": "Sophie Laurent",
+          "location": "Bordeaux, FR",
+          "rating": 5,
+          "date": "2026-11-22",
+          "verified": true,
+          "title": {
+            "fr": "Vraie tenue de route à 90 km/h et coût d’usage dérisoire",
+            "de": "Stabil bei 90 km/h und extrem niedrige Betriebskosten",
+            "en": "Planted at 90 km/h with negligible running cost"
+          },
+          "comment": {
+            "fr": "Utilisé chaque jour sur rocade en duo. Les reprises sont instantanées et l’ABS inspire confiance.",
+            "de": "Jeden Tag zu zweit auf der Schnellstraße unterwegs – top Beschleunigung und sicheres ABS.",
+            "en": "Used daily two-up on the ring road. Instant torque and reassuring ABS."
+          }
+        }
+      ],
+      "reserveStockCount": 10
     }
   ],
   "orders": [
@@ -4133,5 +4515,5 @@
     }
   ],
   "deletedProductIds": [],
-  "updatedAt": "2026-12-08T08:37:12.492Z"
+  "updatedAt": "2026-12-19T22:30:08.323Z"
 }
