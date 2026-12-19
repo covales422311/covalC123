@@ -1,0 +1,22 @@
+{
+  "customers": {
+    "visiteur@example.com": {
+      "email": "visiteur@example.com",
+      "fullName": "visiteur",
+      "twoFactorEnabled": false,
+      "garageModels": [],
+      "addresses": [],
+      "paymentMethods": [
+        {
+          "id": "pm-demo-visa",
+          "brand": "Visa",
+          "last4": "4242",
+          "expiry": "08/29",
+          "holderName": "Client Liberty Sport",
+          "isDefault": true
+        }
+      ],
+      "promoCodes": []
+    }
+  }
+}

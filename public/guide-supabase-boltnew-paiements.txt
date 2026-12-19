@@ -1,0 +1,289 @@
+================================================================================
+FEUILLE DE ROUTE COMPLÈTE (BLOC-NOTE .TXT)
+RELIER SUPABASE À VOS APPLICATIONS BOLT.NEW + PAIEMENTS (STRIPE, MOLLIE, PAYPAL)
+================================================================================
+Version : 2026 | Guide pratique pas à pas (Français)
+
+--------------------------------------------------------------------------------
+PARTIE 1 : CORRIGER L'ERREUR "AUTO CONFIRM" DANS SUPABASE AUTH
+--------------------------------------------------------------------------------
+Message rencontré lors de la connexion :
+  "Cet utilisateur Supabase n'est pas encore confirmé. Activez 'Auto Confirm'
+   ou confirmez l'e-mail dans Supabase Auth."
+
+Voici les 3 endroits exacts dans le tableau de bord Supabase (app.supabase.com) :
+
+MÉTHODE A — CONFIRMER UN UTILISATEUR DÉJÀ CRÉÉ (le plus rapide) :
+1. Connectez-vous sur https://supabase.com/dashboard et ouvrez votre projet.
+2. Dans le menu de gauche, cliquez sur "Authentication" (icône utilisateurs).
+3. Cliquez sur "Users".
+4. Repérez la ligne de votre utilisateur (regardez la colonne "Last Sign In" /
+   statut "Waiting for verification").
+5. Cliquez sur les trois points "..." tout à droite de la ligne (ou cliquez
+   sur l'utilisateur).
+6. Sélectionnez "Confirm email" / "Send confirmation" puis validez.
+
+MÉTHODE B — LORS DE LA CRÉATION D'UN NOUVEL UTILISATEUR :
+1. Allez dans Authentication > Users.
+2. Cliquez sur le bouton vert "Add user" > "Create new user".
+3. Saisissez l'Email et le Mot de passe.
+4. TRÈS IMPORTANT : Cochez la case "Auto Confirm User?" AVANT de cliquer sur
+   "Create user".
+
+MÉTHODE C — ACTIVER L'AUTO-CONFIRMATION GLOBALE (POUR TOUTES LES INSCRIPTIONS) :
+1. Dans le menu de gauche, allez dans Authentication.
+2. Sous "Configuration", cliquez sur "Sign In / Providers" (ou "Providers").
+3. Cliquez sur "Email" pour déplier les réglages Email.
+4. Repérez l'interrupteur "Confirm email" :
+   - Désactivez-le (OFF) si vous souhaitez que les nouveaux utilisateurs
+     soient confirmés automatiquement sans devoir cliquer sur un lien mail.
+   - Laissez-le activé (ON) en production publique si vous avez configuré un
+     vrai serveur SMTP (Resend, Brevo, SendGrid...) pour envoyer les mails.
+5. Cliquez sur "Save" tout en bas de la section Email.
+
+
+--------------------------------------------------------------------------------
+PARTIE 2 : FEUILLE DE ROUTE PAS À PAS — BOLT.NEW + SUPABASE
+--------------------------------------------------------------------------------
+
+ÉTAPE 1 : CRÉER VOTRE PROJET SUPABASE
+1. Allez sur https://supabase.com/dashboard et cliquez sur "New Project".
+2. Choisissez votre Organisation, donnez un Nom au projet, générez un mot de
+   passe de base de données robuste (conservez-le en lieu sûr).
+3. Sélectionnez la région la plus proche de vos clients (ex : Europe West - Paris
+   ou Frankfurt eu-central-1 pour l'UE / RGPD).
+4. Attendez 1 à 2 minutes que le projet soit provisionné.
+
+ÉTAPE 2 : RÉCUPÉRER VOS CLÉS API SUPABASE
+1. Dans Supabase : allez dans Project Settings (icône engrenage en bas à gauche)
+   puis "API" (ou "Data API" / "API Keys").
+2. Copiez deux valeurs publiques :
+   - Project URL : https://xxxxxxxxxxxx.supabase.co
+   - Publishable / anon public key : sb_publishable_... (ou eyJhbGciOi...)
+3. Ne partagez JAMAIS la clé "service_role" / "secret" dans le code navigateur
+   (elle contourne toute la sécurité RLS !). Elle ne s'utilise que côté serveur.
+
+ÉTAPE 3 : CONFIGURER LE PROJET DANS BOLT.NEW
+1. Dans Bolt.new, ouvrez ou créez le fichier `.env` à la racine du projet :
+     VITE_SUPABASE_URL=https://votre-projet.supabase.co
+     VITE_SUPABASE_PUBLISHABLE_KEY=votre_cle_publique_anon_ou_publishable
+2. Installez le SDK officiel :
+     npm install @supabase/supabase-js
+3. Créez le client unique `src/lib/supabase.ts` :
+     import { createClient } from '@supabase/supabase-js';
+     const url = import.meta.env.VITE_SUPABASE_URL;
+     const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+     export const supabase = url && key ? createClient(url, key) : null;
+4. Vérifiez que votre `.gitignore` contient bien `.env` et `.env.local` pour
+   ne jamais publier vos variables sur GitHub.
+
+ÉTAPE 4 : CONFIGURER SUPABASE AUTH POUR BOLT.NEW & PRODUCTION
+1. Allez dans Authentication > URL Configuration :
+   - Site URL : mettez l'URL publique de votre app déployée
+     (ex : https://votre-domaine.com ou http://localhost:3000 en dev).
+   - Redirect URLs : ajoutez :
+     * http://localhost:3000/**
+     * http://localhost:5173/**
+     * https://*.bolt.new/** (pour les aperçus Bolt.new)
+     * https://votre-domaine-production.com/**
+2. (Optionnel) Connexion Google / GitHub (OAuth) :
+   - Authentication > Sign In / Providers > Google : activez-le et collez
+     le Client ID et Client Secret créés sur Google Cloud Console avec la
+     Callback URL fournie par Supabase (https://xxx.supabase.co/auth/v1/callback).
+
+ÉTAPE 5 : CRÉER LES TABLES SQL & ACTIVER LA SÉCURITÉ RLS (OBLIGATOIRE)
+Dans Supabase > SQL Editor > New Query, créez vos tables et activez TOUJOURS
+Row Level Security (RLS). Exemple propre pour un e-commerce ou SaaS :
+
+  -- 1) Activer RLS sur chaque table
+  alter table public.products enable row level security;
+  alter table public.orders enable row level security;
+  alter table public.store_settings enable row level security;
+
+  -- 2) Lecture publique autorisée uniquement pour le catalogue et réglages publics
+  create policy "Public read products"
+    on public.products for select using (true);
+
+  create policy "Public read settings"
+    on public.store_settings for select using (true);
+
+  -- 3) IMPORTANT SÉCURITÉ :
+  -- Ne stockez JAMAIS vos clés secrètes Stripe/Mollie/PayPal ni vos listes
+  -- d'e-mails admin dans une table lisible publiquement (`SELECT using (true)`).
+  -- Gardez les secrets uniquement sur votre serveur Node/Express ou Supabase Edge Functions.
+
+ÉTAPE 6 : HÉBERGEMENT D'IMAGES & VIDÉOS (SUPABASE STORAGE OU SERVEUR)
+Option 1 — Supabase Storage (recommandé si app 100% statique sans serveur Node) :
+1. Supabase > Storage > "New bucket" -> Nommez-le `media` (cochez "Public bucket"
+   si ce sont des photos de boutique publiques).
+2. Ajoutez une Policy Storage :
+   - SELECT : autorisé pour tout le monde (`public`).
+   - INSERT / UPDATE / DELETE : réservé aux utilisateurs authentifiés (`auth.role() = 'authenticated'`).
+3. Dans votre code JS :
+     await supabase.storage.from('media').upload(`uploads/${file.name}`, file);
+     const { data } = supabase.storage.from('media').getPublicUrl(`uploads/${file.name}`);
+
+Option 2 — Dossier `/uploads` sur serveur Node/Express (déjà intégré ici) :
+- Les images/vidéos envoyées depuis `/admin` sont stockées automatiquement sur
+  le serveur dans `/data/uploads` et servies gratuitement sous `/uploads/...`.
+
+ÉTAPE 7 : PROMPT PRÊT À COPIER-COLLER DANS BOLT.NEW
+Lorsque vous démarrez une nouvelle app dans Bolt.new, donnez-lui ces consignes :
+  "Connecte cette application à Supabase avec @supabase/supabase-js en utilisant
+   les variables VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY.
+   Crée les migrations SQL dans supabase/migrations avec RLS activé sur chaque
+   table. Gère les cas hors-ligne/erreurs proprement, ne stocke jamais de clé
+   secrète côté client (VITE_*), et prévois la gestion des redirections Auth."
+
+
+--------------------------------------------------------------------------------
+PARTIE 3 : CONFIGURER LES PASSERELLES DE PAIEMENT & E-MAILS PAS À PAS
+--------------------------------------------------------------------------------
+RÈGLE D'OR DE SÉCURITÉ :
+  - Les CLÉS PUBLIQUES (ex: Stripe `pk_...`, PayPal `Client ID`, EmailJS `Public Key`)
+    peuvent aller côté navigateur ou dans l'espace admin public.
+  - Les CLÉS SECRÈTES (ex: Stripe `sk_...`, Mollie `live_...`/`test_...`,
+    PayPal `Client Secret`, Supabase `service_role`) doivent TOUJOURS rester
+    côté serveur (backend Express, Edge Functions ou base sécurisée serveur).
+
+================================================================================
+1. STRIPE (Cartes bancaires, Apple Pay, Google Pay, Klarna)
+================================================================================
+A. Création & Activation du compte :
+1. Créez un compte sur https://dashboard.stripe.com/register.
+2. Validez les informations légales de votre entreprise (KBIS/SIRET, RIB/IBAN,
+   pièce d'identité du dirigeant) pour débloquer le mode Production ("Live").
+
+B. Récupérer vos clés API :
+1. Mode Test (pour vos essais gratuits sans carte réelle) :
+   - Activez le bouton "Test mode" (en haut à droite du Dashboard Stripe).
+   - Allez dans Developers > API keys.
+   - Copiez :
+     * Publishable key : commence par `pk_test_...`
+     * Secret key      : commence par `sk_test_...`
+2. Mode Production (pour encaisser de vrais paiements) :
+   - Désactivez "Test mode".
+   - Récupérez `pk_live_...` et `sk_live_...`.
+
+C. Configuration dans votre application :
+- Collez `pk_...` et `sk_...` dans /admin > Passerelles (ou dans vos variables
+  d'environnement serveur `STRIPE_PUBLISHABLE_KEY` et `STRIPE_SECRET_KEY`).
+- URLs de retour : votre backend redirige Stripe vers :
+  * Succès  : https://votre-site.com/?order=NUM_COMMANDE&status=paid
+  * Annul.  : https://votre-site.com/?order=NUM_COMMANDE&status=cancelled
+
+D. Webhooks Stripe (indispensable en production) :
+1. Dans Stripe Dashboard > Developers > Webhooks > "Add endpoint".
+2. URL du webhook : https://votre-site.com/api/webhooks/stripe (ou Edge Function).
+3. Événements à écouter : `checkout.session.completed`, `payment_intent.succeeded`.
+4. Copiez le "Signing secret" (`whsec_...`) dans `STRIPE_WEBHOOK_SECRET` côté serveur
+   pour vérifier cryptographiquement que la notification vient bien de Stripe.
+
+================================================================================
+2. MOLLIE EUROPE (Cartes, Apple Pay, Klarna, SOFORT, Giropay, Bancontact, iDEAL)
+================================================================================
+Idéal pour la France, l'Allemagne, la Belgique, la Suisse et les Pays-Bas.
+
+A. Création & Activation :
+1. Inscrivez-vous sur https://my.mollie.com/dashboard/signup.
+2. Complétez la vérification de votre entreprise (statuts, IBAN, dirigeant).
+3. Dans Developers > Website profiles, créez votre profil de boutique (nom, URL,
+   catégorie) et activez les moyens de paiement voulus (Carte, Klarna, Apple Pay...).
+
+B. Récupérer la clé API Mollie :
+1. Allez dans Developers > API keys.
+2. Copiez :
+   - Test API key : commence par `test_...`
+   - Live API key : commence par `live_...` (disponible après validation du profil).
+
+C. Configuration dans votre application :
+- Renseignez la clé dans /admin > Passerelles > Mollie Europe (ou variable
+  serveur `MOLLIE_API_KEY`).
+- Choisissez le mode `Test` ou `Production (Live)` correspondant à votre clé.
+- En production sur un vrai domaine HTTPS, renseignez `APP_URL=https://votre-site.com`
+  afin que Mollie accepte le `webhookUrl` et `redirectUrl`.
+
+================================================================================
+3. PAYPAL BUSINESS (PayPal Express & Paiement en 4× sans frais)
+================================================================================
+A. Compte PayPal Business :
+1. Créez ou convertissez votre compte en compte Business sur https://www.paypal.com/bizsignup.
+
+B. Créer une App REST API (Client ID & Client Secret) :
+1. Connectez-vous sur https://developer.paypal.com/dashboard/applications.
+2. En haut, choisissez l'onglet :
+   - **Sandbox** pour tester avec de faux comptes acheteur/vendeur PayPal.
+   - **Live** pour encaisser de vrais paiements.
+3. Cliquez sur "Create App".
+4. Nommez l'application (ex : "Boutique Liberty Sport") puis validez.
+5. Copiez :
+   - Client ID (commence souvent par `A...`)
+   - Secret Key 1 (cliquez sur "Show", commence souvent par `E...`)
+
+C. Configuration dans votre application :
+- Dans /admin > Passerelles > PayPal Business :
+  * Sélectionnez Sandbox ou Production (Live).
+  * Collez le Client ID et le Client Secret.
+  * Sauvegardez.
+
+================================================================================
+4. EMAILJS (Confirmation client & Notification automatique fournisseur)
+================================================================================
+Permet d'envoyer des e-mails HTML sans installer de serveur SMTP complexe.
+
+1. Créez un compte gratuit sur https://www.emailjs.com.
+2. Dans "Email Services" > "Add New Service", reliez votre boîte mail
+   (Gmail, Orange, OVH, Brevo, Outlook...) et notez le **Service ID**
+   (ex : `service_xxxxxx`).
+3. Dans "Email Templates", créez 2 templates :
+   a) Template Client (ex : `template_order_confirmation`) :
+      - To Email : `{{to_email}}`
+      - Subject  : `{{company_name}} - Confirmation {{order_number}}`
+      - Body HTML : `{{{message_html}}}` (triple accolade pour HTML !)
+   b) Template Fournisseur (ex : `template_supplier_dispatch`) :
+      - To Email : `{{to_email}}`
+      - Subject  : `Bon de preparation {{order_number}}`
+      - Body HTML : `{{{message_html}}}`
+4. Dans "Account" (en haut à droite) > "API Keys", copiez votre **Public Key**.
+5. Collez ces 4 informations dans /admin > Passerelles > EmailJS.
+
+================================================================================
+5. AUTRES INTÉGRATIONS UTILES (RECOMMANDÉES)
+================================================================================
+- **Google Analytics 4 (`G-XXXXXXXXXX`) & Meta Pixel** :
+  Renseignez vos IDs dans /admin > Passerelles (section Traceurs CMP). Les
+  scripts restent bloqués tant que le visiteur n'accepte pas les cookies (CNIL).
+- **Facturation & Paiement fractionné** :
+  PayPal 4x et Klarna (via Stripe ou Mollie) s'activent directement dans vos
+  tableaux de bord Stripe / Mollie / PayPal sans code supplémentaire.
+- **Domaine & Hébergement Production (Vercel / Render / Railway / VPS)** :
+  Définissez toutes vos variables d'environnement dans les réglages du
+  hébergeur :
+    PORT=3000
+    NODE_ENV=production
+    APP_URL=https://votre-domaine.com
+    ADMIN_PASSWORD=un_mot_de_passe_long_et_unique
+    ADMIN_EMAILS=votre.email@domaine.com
+    VITE_SUPABASE_URL=https://xxxx.supabase.co
+    VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+    STRIPE_SECRET_KEY=sk_live_...
+    MOLLIE_API_KEY=live_...
+    PAYPAL_CLIENT_ID=...
+    PAYPAL_CLIENT_SECRET=...
+    PAYPAL_MODE=live
+    GEMINI_API_KEY=... (si module IA XP AKONTCHE utilisé)
+
+
+--------------------------------------------------------------------------------
+PARTIE 4 : CHECK-LIST AVANT MISE EN LIGNE DÉFINITIVE
+--------------------------------------------------------------------------------
+[ ] Changer le mot de passe admin par défaut (`coval2026`) via ADMIN_PASSWORD.
+[ ] Vérifier dans Supabase Auth que votre compte admin est confirmé ("Auto Confirm").
+[ ] Vérifier les Redirect URLs dans Supabase Auth (votre domaine HTTPS final).
+[ ] Vérifier que toutes les tables Supabase ont RLS activé sans fuite de secrets.
+[ ] Tester un paiement complet en mode Sandbox (Stripe test / Mollie test / PayPal
+    Sandbox), vérifier le téléchargement de la facture PDF et le stock décrémenté.
+[ ] Basculer Stripe / Mollie / PayPal en mode Live avec les vraies clés.
+[ ] Vérifier SIRET, numéro de TVA, adresse, CGV, Mentions Légales et Politique RGPD.
+[ ] Tester l'affichage complet sur smartphone (375px), tablette et ordinateur.
+================================================================================
