@@ -154,22 +154,18 @@ export function applyDynamicFavicon(logoUrl?: string): void {
 export function applyBrandingTheme(branding: BrandingSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const primary = sanitizeHexColor(branding.primaryColor, '#003314');
-  const accent = sanitizeHexColor(branding.accentColor, '#C2410C');
-  const highlight = sanitizeHexColor(branding.highlightColor, '#EA580C');
-  const surface = sanitizeHexColor(branding.surfaceColor, '#FAFAF9');
-  const headingFont = sanitizeFontName(branding.headingFont, 'Archivo');
-  const bodyFont = sanitizeFontName(branding.bodyFont, 'Plus Jakarta Sans');
+  const headingFont = sanitizeFontName(branding.headingFont, 'Plus Jakarta Sans');
+  const bodyFont = sanitizeFontName(branding.bodyFont, 'DM Sans');
 
   loadGoogleFontsStylesheet([headingFont, bodyFont]);
   applyDynamicFavicon(branding.logoUrl);
 
-  root.style.setProperty('--brand-primary', primary);
-  root.style.setProperty('--brand-primary-dark', darkenHexColor(primary, 16));
-  root.style.setProperty('--brand-accent', accent);
-  root.style.setProperty('--brand-accent-hover', darkenHexColor(accent, 18));
-  root.style.setProperty('--brand-highlight', highlight);
-  root.style.setProperty('--brand-surface', surface);
-  root.style.setProperty('--brand-heading-font', `"${headingFont}", ui-sans-serif, system-ui, sans-serif`);
-  root.style.setProperty('--brand-body-font', `"${bodyFont}", ui-sans-serif, system-ui, sans-serif`);
+  root.style.setProperty('--brand-primary', '#0F172A');
+  root.style.setProperty('--brand-primary-dark', '#0B1120');
+  root.style.setProperty('--brand-accent', '#10B981');
+  root.style.setProperty('--brand-accent-hover', '#059669');
+  root.style.setProperty('--brand-highlight', '#2563EB');
+  root.style.setProperty('--brand-surface', '#FAFAF9');
+  root.style.setProperty('--brand-heading-font', `"Plus Jakarta Sans", system-ui, -apple-system, sans-serif`);
+  root.style.setProperty('--brand-body-font', `"DM Sans", system-ui, -apple-system, sans-serif`);
 }

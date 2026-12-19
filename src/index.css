@@ -1,31 +1,84 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Archivo", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
-  --brand-primary: #003314;
-  --brand-primary-dark: #002304;
-  --brand-accent: #C2410C;
-  --brand-accent-hover: #b02f00;
-  --brand-highlight: #EA580C;
+  --brand-primary: #0F172A;
+  --brand-primary-dark: #0B1120;
+  --brand-accent: #10B981;
+  --brand-accent-hover: #059669;
+  --brand-highlight: #2563EB;
   --brand-surface: #FAFAF9;
+}
+
+.dark {
+  --brand-surface: #0B1120;
 }
 
 @layer base {
   html,
   body {
     scroll-behavior: smooth;
-    font-family: var(--brand-body-font, var(--font-sans));
+    font-family: var(--font-sans);
     overflow-x: clip;
     max-width: 100%;
   }
 
-  h1, h2, h3, .font-display {
-    font-family: var(--brand-heading-font, var(--font-display));
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+@keyframes kenBurnsSlow {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1.5%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes marqueeScroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.editorial-ken-burns {
+  animation: kenBurnsSlow 20s ease-in-out infinite;
+  will-change: transform;
+}
+
+.editorial-ken-burns-paused {
+  animation-play-state: paused;
+}
+
+.editorial-marquee-track {
+  animation: marqueeScroll 36s linear infinite;
+  will-change: transform;
+}
+
+.editorial-marquee-paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editorial-ken-burns,
+  .editorial-marquee-track {
+    animation: none !important;
+    transform: none !important;
   }
 }
 

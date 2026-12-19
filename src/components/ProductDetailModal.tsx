@@ -34,6 +34,9 @@ import { parseSafeVideoSource } from '../utils/videoUrl';
 import { parseSpecsJsonSafe } from '../utils/csvCatalogImport';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
+import { injectProductJsonLd } from '../utils/seoJsonLd';
+import { trackEcommerceEvent } from '../services/consentService';
+import { V2_TRANSLATIONS } from '../i18n/v2Translations';
 
 function resolveLocalizedValue(
   raw: unknown,
@@ -57,6 +60,8 @@ interface ProductDetailModalProps {
   currency: Currency;
   companyName?: string;
   settings?: StoreSettings;
+  allProducts?: Product[];
+  onSelectProduct?: (product: Product) => void;
   t: TranslationDictionary;
   onClose: () => void;
   onAddToCart: (
@@ -82,6 +87,8 @@ export function ProductDetailModal({
   currency,
   companyName = 'FREIHEITSSPORT /LIBERTY SPORT',
   settings = DEFAULT_STORE_SETTINGS,
+  allProducts = [],
+  onSelectProduct,
   t,
   onClose,
   onAddToCart,
@@ -136,6 +143,42 @@ export function ProductDetailModal({
       document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = '';
     };
+  }, [productId]);
+
+  useEffect(() => {
+    injectProductJsonLd({
+      product,
+      colorId: selectedColorId,
+      batteryId: selectedBatteryId,
+      language,
+      settings,
+    });
+    return () => {
+      injectProductJsonLd({
+        product: null,
+        language,
+        settings,
+      });
+    };
+  }, [product, selectedColorId, selectedBatteryId, language, settings]);
+
+  useEffect(() => {
+    if (!product) return;
+    trackEcommerceEvent({
+      event: 'view_item',
+      currency: 'EUR',
+      value: product.priceEur,
+      items: [
+        {
+          item_id: product.sku,
+          item_name: product.name[language] || product.name.fr,
+          item_category: product.category,
+          price: product.priceEur,
+          quantity: 1,
+        },
+      ],
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId]);
 
   if (!product) return null;
@@ -910,10 +953,95 @@ export function ProductDetailModal({
                     <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                     <span>{t.pdp.secureTransaction}</span>
                   </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
+                    <div>{V2_TRANSLATIONS[language].product.bomLabel}</div>
+                    <div>{V2_TRANSLATIONS[language].product.reservationCardNote}</div>
+                    <div>{V2_TRANSLATIONS[language].product.reservationSepaNote}</div>
+                  </div>
                 </div>
               </div>
             </aside>
           </div>
+
+          {product.category !== 'accessories' && allProducts.length > 0 && (() => {
+            const tags = (product.compatibiliteTags || []).map((tag) =>
+              tag.toLowerCase()
+            );
+            const compatible = allProducts
+              .filter(
+                (p) =>
+                  p.id !== product.id &&
+                  p.category === 'accessories' &&
+                  p.inStock &&
+                  p.stockCount > 0
+              )
+              .filter((acc) => {
+                if (tags.length === 0) return true;
+                const accTags = (acc.compatibiliteTags || []).map((x) =>
+                  x.toLowerCase()
+                );
+                if (accTags.length === 0) return true;
+                return (
+                  accTags.some((tItem) =>
+                    tags.some((vt) => vt.includes(tItem) || tItem.includes(vt))
+                  ) ||
+                  acc.name.fr.toLowerCase().includes('universel') ||
+                  acc.name.fr.toLowerCase().includes('casque') ||
+                  acc.name.fr.toLowerCase().includes('antivol')
+                );
+              })
+              .slice(0, 4);
+            if (compatible.length === 0) return null;
+            return (
+              <div className="pt-6 border-t border-slate-200 space-y-3">
+                <h3 className="text-lg font-bold text-[#1E293B]">
+                  {V2_TRANSLATIONS[language].product.compatibleAccessories}
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {compatible.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="border border-slate-200 rounded-xl p-3 bg-slate-50 flex flex-col justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct?.(acc)}
+                        className="text-left space-y-2 cursor-pointer"
+                      >
+                        <ProductImage
+                          src={acc.image}
+                          alt={acc.name[language]}
+                          className="w-full aspect-[4/3] object-cover rounded-lg border border-slate-200 bg-white"
+                        />
+                        <div className="text-xs font-bold text-[#1E293B] line-clamp-2">
+                          {acc.name[language]}
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-xs font-mono font-bold text-[#059669] tabular-nums">
+                          {formatPrice(acc.priceEur, currency, language)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAddToCart(
+                              acc,
+                              acc.colorOptions[0]?.id ?? '',
+                              acc.batteryOptions[0]?.id ?? '',
+                              1
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Detailed Technical Datasheet Table */}
           <div className="pt-6 border-t border-slate-200">

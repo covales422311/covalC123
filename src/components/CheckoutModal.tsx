@@ -70,6 +70,10 @@ import {
   type PublicBankTransferDetails,
 } from '../services/paymentHubService';
 import { safeParseJson } from '../services/localAdminFallback';
+import {
+  applyEnhancedConversionUserData,
+  trackEcommerceEvent,
+} from '../services/consentService';
 import type {
   PaymentTransactionRecord,
   PublicPaymentMethodItem,
@@ -331,6 +335,27 @@ export function CheckoutModal({
       }
     }
   }, [isOpen, authUserEmail, authUserName]);
+
+  useEffect(() => {
+    if (!isOpen || items.length === 0) return;
+    const estValue = items.reduce(
+      (sum, item) => sum + item.product.priceEur * item.quantity,
+      0
+    );
+    trackEcommerceEvent({
+      event: 'begin_checkout',
+      currency: 'EUR',
+      value: estValue,
+      items: items.map((item) => ({
+        item_id: item.product.sku,
+        item_name: item.product.name[language] || item.product.name.fr,
+        item_category: item.product.category,
+        price: item.product.priceEur,
+        quantity: item.quantity,
+      })),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   useEffect(() => {
     setPromoInput(appliedPromoCode);
@@ -672,6 +697,43 @@ export function CheckoutModal({
     const shippingSnapshot = buildShippingSnapshot();
     const orderLines = buildOrderLineItems();
 
+    const recordOrderConversion = (
+      finalOrder: OrderRecord,
+      paymentKind: 'card' | 'paypal' | 'mobile_money' | 'bank_transfer'
+    ) => {
+      void fetch('/api/erp/reservations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderNumber: finalOrder.orderNumber,
+          paymentMethod: paymentKind,
+          market: finalOrder.shippingAddress?.countryCode || countryCode,
+          customerEmail: finalOrder.customer.email,
+          items: finalOrder.items.map((l) => ({
+            sku: l.sku,
+            quantity: l.quantity,
+          })),
+        }),
+      }).catch(() => {});
+
+      void applyEnhancedConversionUserData({
+        email: finalOrder.customer.email,
+        phone: finalOrder.customer.phone,
+      });
+      trackEcommerceEvent({
+        event: 'purchase',
+        currency: 'EUR',
+        value: finalOrder.grandTotalEur,
+        transactionId: finalOrder.orderNumber,
+        items: finalOrder.items.map((l) => ({
+          item_id: l.sku,
+          item_name: l.name,
+          price: l.unitPriceTtcEur,
+          quantity: l.quantity,
+        })),
+      });
+    };
+
     try {
       if (effectiveChoice.choice.kind === 'hub') {
         const method = effectiveChoice.choice.method;
@@ -786,6 +848,18 @@ export function CheckoutModal({
         setIdempotencySeed(
           `idem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         );
+        recordOrderConversion(
+          orderRecord,
+          isBankMethod
+            ? 'bank_transfer'
+            : /momo|mobile|flooz|tmoney|orange|mtn|wave/i.test(
+                `${method.code} ${method.label}`
+              )
+            ? 'mobile_money'
+            : method.category === 'wallet'
+            ? 'paypal'
+            : 'card'
+        );
         onOrderSuccess();
         return;
       }
@@ -861,6 +935,7 @@ export function CheckoutModal({
           emailLogs: [],
           pendingTx: null,
         });
+        recordOrderConversion(orderRecord, 'bank_transfer');
         onOrderSuccess();
         return;
       }
@@ -1036,6 +1111,10 @@ export function CheckoutModal({
         emailLogs: [],
         pendingTx: null,
       });
+      recordOrderConversion(
+        orderRecord,
+        provider === 'paypal' ? 'paypal' : 'card'
+      );
       onOrderSuccess();
     } catch (err) {
       setErrorMsg(

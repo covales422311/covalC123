@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Home,
+  ArrowLeftRight,
 } from 'lucide-react';
 import {
   ELECTRIC_SCOOTER_SUBCATEGORIES,
@@ -19,6 +20,7 @@ import {
   type SortOption,
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
+import { V2_TRANSLATIONS } from '../i18n/v2Translations';
 import { formatPrice } from '../utils/currency';
 import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { ProductImage } from './ProductImage';
@@ -77,6 +79,8 @@ interface CatalogSectionProps {
     quantity?: number
   ) => void;
   t: TranslationDictionary;
+  compareIds?: string[];
+  onToggleCompare?: (product: Product) => void;
 }
 
 interface ProductCardProps {
@@ -85,6 +89,8 @@ interface ProductCardProps {
   currency: Currency;
   categoryLabel: string;
   t: TranslationDictionary;
+  isCompared?: boolean;
+  onToggleCompare?: (product: Product) => void;
   onSelectProduct: (
     product: Product,
     colorId: string,
@@ -104,6 +110,8 @@ function ProductCard({
   currency,
   categoryLabel,
   t,
+  isCompared = false,
+  onToggleCompare,
   onSelectProduct,
   onAddToCart,
 }: ProductCardProps) {
@@ -315,6 +323,26 @@ function ProductCard({
               </>
             )}
           </button>
+
+          {onToggleCompare && (
+            <button
+              type="button"
+              onClick={() => onToggleCompare(product)}
+              aria-pressed={isCompared}
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer ${
+                isCompared
+                  ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+              }`}
+            >
+              <ArrowLeftRight className="w-3 h-3 shrink-0" />
+              <span>
+                {isCompared
+                  ? V2_TRANSLATIONS[language].compare.addedBtn
+                  : V2_TRANSLATIONS[language].compare.addBtn}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </article>
@@ -358,6 +386,8 @@ export function CatalogSection({
   onSelectProduct,
   onAddToCart,
   t,
+  compareIds = [],
+  onToggleCompare,
 }: CatalogSectionProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
@@ -1066,6 +1096,8 @@ export function CatalogSection({
                       currency={currency}
                       categoryLabel={categoryLabels[product.category]}
                       t={t}
+                      isCompared={compareIds.includes(product.id)}
+                      onToggleCompare={onToggleCompare}
                       onSelectProduct={onSelectProduct}
                       onAddToCart={onAddToCart}
                     />

@@ -1,12 +1,13 @@
 import type { TrackingSettings } from '../types/store';
 
 export const CONSENT_STORAGE_KEY = 'coval_cmp_consent_v1';
+const TRACKED_PURCHASES_KEY = 'liberty_ads_tracked_purchases_v1';
 const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
 
 export interface ConsentPreferences {
   essential: true;
   analytics: boolean; // Google Analytics (GA4)
-  marketing: boolean; // Meta / Facebook Pixel
+  marketing: boolean; // Google Ads & Meta / Facebook Pixel
   decidedAt: string;
   status: 'accepted_all' | 'refused_all' | 'custom';
 }
@@ -15,8 +16,18 @@ export interface TrackerRuntimeState {
   analyticsLoaded: boolean;
   marketingLoaded: boolean;
   gaMeasurementId: string | null;
+  googleAdsId: string | null;
   fbPixelId: string | null;
   blockedByConsent: boolean;
+}
+
+export interface EcommerceItemPayload {
+  item_id: string;
+  item_name: string;
+  item_category?: string;
+  item_variant?: string;
+  price: number;
+  quantity: number;
 }
 
 declare global {
@@ -26,6 +37,24 @@ declare global {
     fbq?: (...args: unknown[]) => void;
     __COVAL_TRACKERS_STATE__?: TrackerRuntimeState;
   }
+}
+
+function getEnvGoogleAdsId(): string {
+  return String(import.meta.env.VITE_GOOGLE_ADS_ID || '').trim();
+}
+
+function getEnvGoogleAdsPurchaseLabel(): string {
+  return String(import.meta.env.VITE_GOOGLE_ADS_PURCHASE_LABEL || '').trim();
+}
+
+function ensureGtagFn(): (...args: unknown[]) => void {
+  window.dataLayer = window.dataLayer || [];
+  if (typeof window.gtag !== 'function') {
+    window.gtag = function gtag(...args: unknown[]) {
+      window.dataLayer?.push(args);
+    };
+  }
+  return window.gtag;
 }
 
 export function getStoredConsent(): ConsentPreferences | null {
@@ -96,6 +125,7 @@ export function applyTrackerBlockingAndActivation(
   const allowAnalytics = Boolean(consent?.analytics);
   const allowMarketing = Boolean(consent?.marketing);
   const gaId = tracking?.gaMeasurementId?.trim() || '';
+  const googleAdsId = getEnvGoogleAdsId();
   const fbId = tracking?.fbPixelId?.trim() || '';
 
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -103,12 +133,23 @@ export function applyTrackerBlockingAndActivation(
       analyticsLoaded: false,
       marketingLoaded: false,
       gaMeasurementId: gaId || null,
+      googleAdsId: googleAdsId || null,
       fbPixelId: fbId || null,
       blockedByConsent: !allowAnalytics && !allowMarketing,
     };
   }
 
-  // 1. Strict block for Google Analytics until explicit acceptance
+  const gtag = ensureGtagFn();
+
+  // Google Consent Mode v2 update (all 4 mandatory EEA signals)
+  gtag('consent', consent ? 'update' : 'default', {
+    ad_storage: allowMarketing ? 'granted' : 'denied',
+    analytics_storage: allowAnalytics ? 'granted' : 'denied',
+    ad_user_data: allowMarketing ? 'granted' : 'denied',
+    ad_personalization: allowMarketing ? 'granted' : 'denied',
+  });
+
+  // 1. Strict block for Google Analytics (GA4) until explicit acceptance
   if (!allowAnalytics) {
     removeInjectedScript('coval-ga-script');
     if (gaId) {
@@ -119,12 +160,8 @@ export function applyTrackerBlockingAndActivation(
   } else if (gaId && !document.getElementById('coval-ga-script')) {
     (window as unknown as Record<string, unknown>)[`ga-disable-${gaId}`] =
       false;
-    window.dataLayer = window.dataLayer || [];
-    window.gtag = function gtag(...args: unknown[]) {
-      window.dataLayer?.push(args);
-    };
-    window.gtag('js', new Date());
-    window.gtag('config', gaId, { anonymize_ip: true });
+    gtag('js', new Date());
+    gtag('config', gaId, { anonymize_ip: true });
 
     const script = document.createElement('script');
     script.id = 'coval-ga-script';
@@ -135,7 +172,24 @@ export function applyTrackerBlockingAndActivation(
     document.head.appendChild(script);
   }
 
-  // 2. Strict block for Facebook / Meta Pixel until explicit acceptance
+  // 2. Google Ads tag (loaded strictly from VITE_GOOGLE_ADS_ID after explicit marketing consent)
+  if (!allowMarketing) {
+    removeInjectedScript('coval-gads-script');
+    expireCookieByPrefix(['_gcl_']);
+  } else if (googleAdsId && !document.getElementById('coval-gads-script')) {
+    gtag('js', new Date());
+    gtag('config', googleAdsId, { allow_enhanced_conversions: true });
+
+    const adsScript = document.createElement('script');
+    adsScript.id = 'coval-gads-script';
+    adsScript.async = true;
+    adsScript.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(
+      googleAdsId
+    )}`;
+    document.head.appendChild(adsScript);
+  }
+
+  // 3. Strict block for Facebook / Meta Pixel until explicit acceptance
   if (!allowMarketing) {
     removeInjectedScript('coval-fb-pixel-script');
     if (typeof window.fbq === 'function') {
@@ -165,9 +219,122 @@ export function applyTrackerBlockingAndActivation(
     analyticsLoaded: allowAnalytics,
     marketingLoaded: allowMarketing,
     gaMeasurementId: gaId || null,
+    googleAdsId: googleAdsId || null,
     fbPixelId: fbId || null,
     blockedByConsent: !allowAnalytics && !allowMarketing,
   };
   window.__COVAL_TRACKERS_STATE__ = runtimeState;
   return runtimeState;
+}
+
+async function sha256HexNormalized(raw: string): Promise<string | null> {
+  const normalized = raw.trim().toLowerCase().replace(/\s+/g, '');
+  if (!normalized || typeof window === 'undefined' || !window.crypto?.subtle) {
+    return null;
+  }
+  const encoded = new TextEncoder().encode(normalized);
+  const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hasTrackedPurchase(transactionId: string): boolean {
+  try {
+    const raw = window.localStorage.getItem(TRACKED_PURCHASES_KEY);
+    if (!raw) return false;
+    const list = JSON.parse(raw) as string[];
+    return Array.isArray(list) && list.includes(transactionId);
+  } catch {
+    return false;
+  }
+}
+
+function markPurchaseTracked(transactionId: string): void {
+  try {
+    const raw = window.localStorage.getItem(TRACKED_PURCHASES_KEY);
+    const list = raw ? (JSON.parse(raw) as string[]) : [];
+    const next = Array.from(
+      new Set([transactionId, ...(Array.isArray(list) ? list : [])])
+    ).slice(0, 100);
+    window.localStorage.setItem(TRACKED_PURCHASES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function trackEcommerceEvent(params: {
+  event: 'view_item' | 'add_to_cart' | 'begin_checkout' | 'purchase';
+  value: number;
+  currency?: string;
+  transactionId?: string;
+  items: EcommerceItemPayload[];
+}): void {
+  if (typeof window === 'undefined') return;
+  const consent = getStoredConsent();
+  if (!consent?.analytics && !consent?.marketing) return;
+
+  if (params.event === 'purchase') {
+    if (!params.transactionId || hasTrackedPurchase(params.transactionId)) {
+      return;
+    }
+    markPurchaseTracked(params.transactionId);
+  }
+
+  const gtag = ensureGtagFn();
+  const currency = params.currency || 'EUR';
+  const payload: Record<string, unknown> = {
+    currency,
+    value: Number(params.value.toFixed(2)),
+    items: params.items,
+  };
+  if (params.transactionId) {
+    payload.transaction_id = params.transactionId;
+  }
+
+  gtag('event', params.event, payload);
+
+  const adsId = getEnvGoogleAdsId();
+  const purchaseLabel = getEnvGoogleAdsPurchaseLabel();
+  if (
+    params.event === 'purchase' &&
+    consent.marketing &&
+    adsId &&
+    purchaseLabel &&
+    params.transactionId
+  ) {
+    gtag('event', 'conversion', {
+      send_to: `${adsId}/${purchaseLabel}`,
+      value: Number(params.value.toFixed(2)),
+      currency,
+      transaction_id: params.transactionId,
+    });
+  }
+}
+
+export async function applyEnhancedConversionUserData(params: {
+  email?: string;
+  phone?: string;
+}): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const consent = getStoredConsent();
+  // Enhanced Conversions strictly require explicit marketing / advertising consent
+  if (!consent?.marketing) return;
+
+  const userData: Record<string, string> = {};
+  if (params.email) {
+    const hash = await sha256HexNormalized(params.email);
+    if (hash) userData.sha256_email_address = hash;
+  }
+  if (params.phone) {
+    const digitsOnly = params.phone.replace(/[^\d+]/g, '');
+    if (digitsOnly) {
+      const hash = await sha256HexNormalized(digitsOnly);
+      if (hash) userData.sha256_phone_number = hash;
+    }
+  }
+  if (Object.keys(userData).length === 0) return;
+
+  const gtag = ensureGtagFn();
+  gtag('set', 'user_data', userData);
 }

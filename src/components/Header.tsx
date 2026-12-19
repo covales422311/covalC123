@@ -10,6 +10,11 @@ import {
   Trash2,
   ChevronDown,
   ArrowRight,
+  ArrowLeftRight,
+  CarFront,
+  ShieldCheck,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import type {
   BrandingSettings,
@@ -20,6 +25,7 @@ import type {
   ProductCategory,
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
+import { V2_TRANSLATIONS } from '../i18n/v2Translations';
 import { formatPrice } from '../utils/currency';
 import { ProductImage } from './ProductImage';
 
@@ -52,6 +58,12 @@ interface HeaderProps {
   branding?: BrandingSettings;
   products: Product[];
   t: TranslationDictionary;
+  compareCount?: number;
+  onOpenCompare?: () => void;
+  onOpenGarage?: () => void;
+  onOpenCompliance?: () => void;
+  isDarkMode?: boolean;
+  onToggleDarkMode?: () => void;
 }
 
 export function Header({
@@ -78,7 +90,14 @@ export function Header({
   branding,
   products,
   t,
+  compareCount = 0,
+  onOpenCompare,
+  onOpenGarage,
+  onOpenCompliance,
+  isDarkMode = false,
+  onToggleDarkMode,
 }: HeaderProps) {
+  const v2Nav = V2_TRANSLATIONS[language].nav;
   const logoHeightPx = Math.min(96, Math.max(24, branding?.logoHeightPx || 40));
   const [showDropdown, setShowDropdown] = useState(false);
   const [showCartPreview, setShowCartPreview] = useState(false);
@@ -168,7 +187,7 @@ export function Header({
   const transparentLogo = Boolean(branding?.logoTransparentBg);
 
   return (
-    <header className="bg-[var(--brand-primary,#0F172A)] text-white border-b border-white/15 sticky top-0 z-40 shadow-sm">
+    <header className="bg-[#0F172A]/95 backdrop-blur-md text-white border-b border-white/10 sticky top-0 z-40">
       <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 sm:py-3">
         <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-2 sm:gap-3 md:gap-5 min-w-0">
           {/* Brand Logo / Wordmark */}
@@ -659,6 +678,71 @@ export function Header({
           </div>
         </div>
       </div>
+
+      {(onOpenCompare || onOpenGarage || onOpenCompliance || onToggleDarkMode) && (
+        <nav
+          aria-label="Outils catalogue et conformité"
+          className="border-t border-white/10 bg-[#0B1120]/90"
+        >
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between gap-2 overflow-x-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {onOpenCompare && (
+                <button
+                  type="button"
+                  onClick={onOpenCompare}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 text-[#10B981]" />
+                  <span>{v2Nav.compare}</span>
+                  {compareCount > 0 && (
+                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#2563EB] text-white tabular-nums">
+                      {compareCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              {onOpenGarage && (
+                <button
+                  type="button"
+                  onClick={onOpenGarage}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <CarFront className="w-3.5 h-3.5 text-[#10B981]" />
+                  <span>{v2Nav.garage}</span>
+                </button>
+              )}
+              {onOpenCompliance && (
+                <button
+                  type="button"
+                  onClick={onOpenCompliance}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" />
+                  <span>{v2Nav.compliance}</span>
+                </button>
+              )}
+            </div>
+            {onToggleDarkMode && (
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                aria-label={isDarkMode ? v2Nav.lightMode : v2Nav.darkMode}
+                title={isDarkMode ? v2Nav.lightMode : v2Nav.darkMode}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 border border-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isDarkMode ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-300" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-slate-300" />
+                )}
+                <span className="hidden sm:inline">
+                  {isDarkMode ? v2Nav.lightMode : v2Nav.darkMode}
+                </span>
+              </button>
+            )}
+          </div>
+        </nav>
+      )}
     </header>
   );
 }

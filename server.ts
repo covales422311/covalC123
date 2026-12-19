@@ -126,6 +126,12 @@ import {
   recordVideoProjectAttachment,
   upsertVideoFlowProject,
 } from './server/videoFlowService.ts';
+import {
+  expireStaleReservations,
+  loadErpState,
+  processIdempotentErpEvent,
+} from './server/erp.ts';
+import { mountErpAndComplianceRoutes } from './server/erpRoutes.ts';
 
 const __filename =
   typeof import.meta !== 'undefined' && import.meta.url
@@ -174,8 +180,6 @@ function isConfiguredSecret(
   return !placeholderPrefixes.some((prefix) => val.startsWith(prefix));
 }
 
-const DEFAULT_ADMIN_PASSWORD_FALLBACK = 'CovalAdmin2026!';
-
 function timingSafeCompareStrings(a: string, b: string): boolean {
   const hashA = crypto.createHash('sha256').update(a).digest();
   const hashB = crypto.createHash('sha256').update(b).digest();
@@ -191,16 +195,14 @@ function getEnvAdminPassword(): string | null {
 }
 
 function isAdminPasswordConfigured(): boolean {
-  return true;
+  return Boolean(getEnvAdminPassword());
 }
 
 function verifyRootAdminPassword(candidate: string): boolean {
   if (!candidate) return false;
   const envPass = getEnvAdminPassword();
-  if (envPass) {
-    return timingSafeCompareStrings(candidate, envPass);
-  }
-  return timingSafeCompareStrings(candidate, DEFAULT_ADMIN_PASSWORD_FALLBACK);
+  if (!envPass) return false;
+  return timingSafeCompareStrings(candidate, envPass);
 }
 
 function formatAmountString(amount: number): string {
@@ -1028,10 +1030,18 @@ export async function createApp(): Promise<express.Express> {
   } catch {
     // Non-blocking
   }
+  try {
+    await loadErpState(liveProducts, liveSettings);
+  } catch {
+    // Non-blocking ERP initialization
+  }
   if (!IS_VERCEL_RUNTIME) {
     setInterval(() => {
       void processDueCommunicationJobs();
     }, 60 * 60 * 1000);
+    setInterval(() => {
+      void expireStaleReservations();
+    }, 60 * 1000);
   }
   const app = express();
   app.use(
@@ -1442,8 +1452,11 @@ export async function createApp(): Promise<express.Express> {
         apiKey: apiKey!.trim(),
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
+      const aiModel = (
+        process.env.GEMINI_DEFAULT_MODEL || 'gemini-2.5-flash'
+      ).trim();
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: aiModel,
         contents: `Génère une campagne promotionnelle saisonnière e-commerce en français pour ${liveSettings.legal.companyName} (vélos électriques, trottinettes, quadricycles). Période demandée : ${seasonType || preset.label}. Consigne admin : ${promptHint || 'Offre saisonnière harmonisée vert forêt & dynamisme'}.`,
         config: {
           responseMimeType: 'application/json',
@@ -4293,8 +4306,34 @@ export async function createApp(): Promise<express.Express> {
         liveSettings,
         onExternalNotification: addExternalPaymentNotification,
       });
+      await processIdempotentErpEvent({
+        idempotencyKey: `order-paid:${orderNumber}`,
+        eventType: 'payment_confirmed',
+        provider: 'payment-hub',
+        orderNumber,
+        items,
+        liveProducts,
+        liveSettings,
+        onThresholdAlert: async (alert) => {
+          await addExternalPaymentNotification({
+            level: alert.severity === 'critical' ? 'error' : 'warning',
+            title: `Seuil Stock ERP · ${alert.sku}`,
+            message: alert.message,
+            orderNumber,
+          });
+        },
+      }).catch(() => undefined);
       await persistStoreState();
     },
+    port: PORT,
+  });
+
+  // ERP, EU VAT/OSS, Battery Passport (EU 2023/1542), Garage & Google Merchant Center XML Feed
+  mountErpAndComplianceRoutes({
+    app,
+    requireAdmin,
+    getLiveProducts: () => liveProducts,
+    getLiveSettings: () => liveSettings,
     port: PORT,
   });
 

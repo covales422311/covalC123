@@ -82,6 +82,18 @@ export function CustomerAccountPortal({
   // Garage state
   const [selectedVehicleModel, setSelectedVehicleModel] = useState('');
   const [savingGarage, setSavingGarage] = useState(false);
+  const [serializedDossiers, setSerializedDossiers] = useState<
+    Array<{
+      id: string;
+      orderNumber: string;
+      name: string;
+      vin: string;
+      batterySerial: string;
+      chargerSerial: string;
+      cocNumber: string;
+      passportId: string;
+    }>
+  >([]);
 
   // Address form state
   const [addrLabel, setAddrLabel] = useState('Domicile');
@@ -130,6 +142,14 @@ export function CustomerAccountPortal({
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    fetch(`/api/garage?email=${encodeURIComponent(email)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.vehicles)) {
+          setSerializedDossiers(data.vehicles);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -805,6 +825,27 @@ export function CustomerAccountPortal({
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {serializedDossiers.length > 0 && (
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Dossiers sérialisés (VIN / COC / Passeport Batterie UE)
+              </h4>
+              {serializedDossiers.map((d) => (
+                <div
+                  key={d.id}
+                  className="border border-emerald-200 bg-emerald-50/50 rounded-xl p-3 text-[11px] space-y-1 font-mono"
+                >
+                  <div className="font-sans font-bold text-xs text-[#1E293B]">
+                    {d.name} · {d.orderNumber}
+                  </div>
+                  <div>VIN : {d.vin}</div>
+                  <div>Batterie : {d.batterySerial} · Chargeur : {d.chargerSerial}</div>
+                  <div>COC : {d.cocNumber} · Passeport : {d.passportId}</div>
                 </div>
               ))}
             </div>

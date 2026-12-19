@@ -37,9 +37,9 @@ const CMP_COPY: Record<
   }
 > = {
   fr: {
-    title: 'Gestion de votre consentement aux cookies (RGPD / CNIL)',
-    desc: 'Par défaut, tous les traceurs non essentiels (Google Analytics, Pixel Facebook) sont bloqués. Vous pouvez refuser tout aussi facilement qu’accepter ou personnaliser vos choix.',
-    blockedBadge: 'Traceurs bloqués tant que vous n’acceptez pas',
+    title: 'Gestion de votre consentement aux cookies (RGPD / Consent Mode v2)',
+    desc: 'Par défaut, tous les signaux Google Consent Mode v2 (ad_storage, analytics_storage, ad_user_data, ad_personalization) et traceurs tiers sont réglés sur « denied ». Vous pouvez refuser tout aussi facilement qu’accepter.',
+    blockedBadge: 'Traceurs bloqués par défaut (denied)',
     refuseAll: 'Tout refuser',
     customize: 'Personnaliser',
     acceptAll: 'Tout accepter',
@@ -51,15 +51,15 @@ const CMP_COPY: Record<
     analyticsTitle: 'Mesure d’audience (Google Analytics 4)',
     analyticsDesc:
       'Statistiques anonymisées de fréquentation pour améliorer nos fiches techniques.',
-    marketingTitle: 'Publicité & Retargeting (Pixel Meta / Facebook)',
+    marketingTitle: 'Publicité & Conversions avancées (Google Ads / Meta)',
     marketingDesc:
-      'Mesure des campagnes et offres mobilité électrique sur les réseaux sociaux.',
+      'Mesure des campagnes et envoi haché SHA-256 uniquement après consentement explicite.',
     privacyLink: 'Consulter la Politique de confidentialité',
   },
   de: {
-    title: 'Verwaltung Ihrer Cookie-Einwilligung (DSGVO / ePrivacy)',
-    desc: 'Standardmäßig sind alle nicht erforderlichen Tracker (Google Analytics, Facebook Pixel) blockiert. Sie können ebenso einfach ablehnen wie zustimmen oder Ihre Auswahl anpassen.',
-    blockedBadge: 'Tracker bis zur Zustimmung blockiert',
+    title: 'Cookie-Einwilligung verwalten (DSGVO / Consent Mode v2)',
+    desc: 'Standardmäßig sind alle Google Consent Mode v2 Signale (ad_storage, analytics_storage, ad_user_data, ad_personalization) und Drittanbieter-Tracker auf „denied“ gesetzt.',
+    blockedBadge: 'Tracker standardmäßig blockiert (denied)',
     refuseAll: 'Alle ablehnen',
     customize: 'Anpassen',
     acceptAll: 'Alle akzeptieren',
@@ -71,15 +71,15 @@ const CMP_COPY: Record<
     analyticsTitle: 'Reichweitenmessung (Google Analytics 4)',
     analyticsDesc:
       'Anonymisierte Nutzungsstatistiken zur Optimierung unserer Produktseiten.',
-    marketingTitle: 'Marketing & Retargeting (Meta / Facebook Pixel)',
+    marketingTitle: 'Werbung & Enhanced Conversions (Google Ads / Meta)',
     marketingDesc:
-      'Erfolgsmessung unserer Elektromobilitäts-Kampagnen in sozialen Netzwerken.',
+      'Kampagnenmessung und SHA-256 gehashte Daten erst nach ausdrücklicher Zustimmung.',
     privacyLink: 'Datenschutzerklärung lesen',
   },
   en: {
-    title: 'Manage Your Cookie Consent (GDPR / ePrivacy)',
-    desc: 'By default, all non-essential trackers (Google Analytics, Facebook Pixel) are strictly blocked. Refusing is just as easy as accepting, or you can customize your preferences.',
-    blockedBadge: 'Trackers blocked until you accept',
+    title: 'Manage Cookie Consent (GDPR / Google Consent Mode v2)',
+    desc: 'By default, all Google Consent Mode v2 signals (ad_storage, analytics_storage, ad_user_data, ad_personalization) and third-party trackers are set to denied until you choose.',
+    blockedBadge: 'Trackers denied by default',
     refuseAll: 'Refuse all',
     customize: 'Customize',
     acceptAll: 'Accept all',
@@ -91,9 +91,9 @@ const CMP_COPY: Record<
     analyticsTitle: 'Audience Measurement (Google Analytics 4)',
     analyticsDesc:
       'Anonymized traffic analytics used to improve technical product sheets.',
-    marketingTitle: 'Advertising & Measurement (Meta / Facebook Pixel)',
+    marketingTitle: 'Advertising & Enhanced Conversions (Google Ads / Meta)',
     marketingDesc:
-      'Campaign attribution and electric mobility offers across social platforms.',
+      'Campaign measurement and SHA-256 hashed data strictly after explicit consent.',
     privacyLink: 'Read Privacy Policy',
   },
 };

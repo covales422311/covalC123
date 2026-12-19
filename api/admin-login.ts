@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const ROOT_EMAIL = 'topisaid0@gmail.com';
 const DEFAULT_STORE_EMAIL = 'mondovelo.selestat@orange.fr';
-const DEFAULT_ADMIN_PASSWORD_FALLBACK = 'CovalAdmin2026!';
 
 const ROOT_PERMISSIONS = {
   viewOrders: true,
@@ -118,13 +117,16 @@ function timingSafeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+function isEnvAdminPasswordConfigured(): boolean {
+  return isConfiguredSecret(process.env.ADMIN_PASSWORD, ['your_admin_', 'MY_']);
+}
+
 function verifyRootAdminPassword(candidate: string): boolean {
   if (!candidate) return false;
-  const envPass = process.env.ADMIN_PASSWORD;
-  if (isConfiguredSecret(envPass, ['your_admin_', 'MY_'])) {
-    return timingSafeCompareStrings(candidate, envPass!.trim());
+  if (!isEnvAdminPasswordConfigured()) {
+    return false;
   }
-  return timingSafeCompareStrings(candidate, DEFAULT_ADMIN_PASSWORD_FALLBACK);
+  return timingSafeCompareStrings(candidate, process.env.ADMIN_PASSWORD!.trim());
 }
 
 async function issueAdminToken(payload: {
@@ -368,6 +370,14 @@ export default async function handler(
             mustChangePassword: false,
             permissions: ROOT_PERMISSIONS,
           },
+        });
+        return;
+      }
+
+      if (!isEnvAdminPasswordConfigured()) {
+        sendJson(res, 503, {
+          error:
+            "ADMIN_PASSWORD n'est pas configuré dans l'environnement serveur.",
         });
         return;
       }

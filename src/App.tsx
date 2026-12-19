@@ -26,29 +26,25 @@ import { verifyOrderPaymentStatus } from './services/paymentHubService';
 import { TRANSLATIONS } from './i18n/translations';
 import { Header } from './components/Header';
 import { AuthModal, type InstantCustomer } from './components/AuthModal';
-import { HeroSection } from './components/HeroSection';
-import { CategoriesSection } from './components/CategoriesSection';
+import { HomeView } from './components/HomeView';
 import {
-  AvailabilityFilter,
-  BudgetFilter,
-  CatalogSection,
-  HomologationFilter,
-  PowerFilter,
-  RangeFilter,
-  SpeedFilter,
-} from './components/CatalogSection';
-import { WhyChooseSection } from './components/WhyChooseSection';
-import { SeasonalCampaignBanner } from './components/SeasonalCampaignBanner';
+  CatalogView,
+  type CatalogAvailabilityFilter,
+  type CatalogHomologationFilter,
+} from './components/CatalogView';
+import { ProductModal } from './components/ProductModal';
 import { AddToCartConfirmModal } from './components/AddToCartConfirmModal';
-import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { AdminPage } from './components/AdminPage';
 import { LegalDocId, LegalPagesModal } from './components/LegalPagesModal';
 import { Footer, InfoModal, InfoModalType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { CompareView } from './components/CompareView';
+import { ComplianceView } from './components/ComplianceView';
+import { GarageView } from './components/GarageView';
 import { applyBrandingTheme } from './utils/theme';
-import { normalizeHomeLayoutSettings } from './utils/homeLayout';
+import { syncHreflangLinks } from './utils/seoJsonLd';
 import {
   getLocalCustomerPortal,
   safeParseJson,
@@ -66,10 +62,12 @@ import {
   ConsentPreferences,
   applyTrackerBlockingAndActivation,
   getStoredConsent,
+  trackEcommerceEvent,
 } from './services/consentService';
 
 const CART_STORAGE_KEY = 'coval_elec_center_cart_v2';
 const CUSTOMER_SESSION_KEY = 'liberty_customer_session_v1';
+const THEME_STORAGE_KEY = 'liberty_theme_v1';
 const SECRET_ADMIN_PATH = '/backoffice-directeur';
 const STANDARD_ADMIN_PATH = '/admin';
 
@@ -116,16 +114,11 @@ export default function App() {
   >('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [availabilityFilter, setAvailabilityFilter] =
-    useState<AvailabilityFilter>('all');
-  const [budgetFilter, setBudgetFilter] = useState<BudgetFilter>('all');
+    useState<CatalogAvailabilityFilter>('all');
+  const [minRangeKm, setMinRangeKm] = useState<number>(0);
   const [maxPriceEur, setMaxPriceEur] = useState<number>(12000);
-  const [rangeFilter, setRangeFilter] = useState<RangeFilter>('all');
-  const [powerFilter, setPowerFilter] = useState<PowerFilter>('all');
   const [homologationFilter, setHomologationFilter] =
-    useState<HomologationFilter>('all');
-  const [subCategoryFilter, setSubCategoryFilter] = useState<string>('all');
-  const [brandFilter, setBrandFilter] = useState<string>('all');
-  const [speedFilter, setSpeedFilter] = useState<SpeedFilter>('all');
+    useState<CatalogHomologationFilter>('all');
 
   const [activeSelection, setActiveSelection] = useState<{
     productId: string;
@@ -177,6 +170,18 @@ export default function App() {
     orderNumber: string;
     message?: string;
   } | null>(null);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const [isComplianceOpen, setIsComplianceOpen] = useState(false);
+  const [isGarageOpen, setIsGarageOpen] = useState(false);
+  const urlInitializedRef = useRef(false);
   const prevCatalogCeilingRef = useRef<number>(12000);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -452,8 +457,116 @@ export default function App() {
   );
 
   useEffect(() => {
-    document.documentElement.lang = language;
+    syncHreflangLinks(language);
   }, [language]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, isDarkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage failures
+    }
+  }, [isDarkMode]);
+
+  // Read initial URL-synced catalog filters and views (?cat, ?q, ?hom, ?stock, ?max, ?compat, ?sku, ?view, ?lang)
+  useEffect(() => {
+    if (urlInitializedRef.current || route !== 'store') return;
+    urlInitializedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const urlLang = params.get('lang');
+    if (urlLang === 'fr' || urlLang === 'de' || urlLang === 'en') {
+      setLanguage(urlLang);
+      saveManualLanguageChoice(urlLang);
+    }
+    const cat = params.get('cat');
+    if (
+      cat === 'ebikes' ||
+      cat === 'quadricycles' ||
+      cat === 'scooters' ||
+      cat === 'electric_scooters' ||
+      cat === 'evolutive' ||
+      cat === 'accessories'
+    ) {
+      setSelectedCategory(cat);
+    }
+    const q = params.get('q');
+    if (q) setSearchQuery(q);
+    const hom = params.get('hom');
+    if (
+      hom === 'en15194' ||
+      hom === 'l1e' ||
+      hom === 'l3e' ||
+      hom === 'l1e_l3e' ||
+      hom === 'l6e' ||
+      hom === 'l7e'
+    ) {
+      setHomologationFilter(hom);
+    }
+    const stock = params.get('stock');
+    if (stock === 'in_stock' || stock === 'preorder') {
+      setAvailabilityFilter(stock);
+    }
+    const rangeParam = Number(params.get('range'));
+    if (Number.isFinite(rangeParam) && rangeParam > 0) {
+      setMinRangeKm(rangeParam);
+    }
+    const maxParam = Number(params.get('max'));
+    if (Number.isFinite(maxParam) && maxParam > 0) {
+      setMaxPriceEur(maxParam);
+    }
+    const compat = params.get('compat');
+    if (compat) setSelectedGarageModel(compat);
+    const view = params.get('view');
+    if (view === 'compare') setIsCompareOpen(true);
+    if (view === 'compliance') setIsComplianceOpen(true);
+    if (view === 'garage') setIsGarageOpen(true);
+  }, [route]);
+
+  // Deep-link ?sku=... once live products are loaded
+  useEffect(() => {
+    if (route !== 'store' || products.length === 0) return;
+    const sku = new URLSearchParams(window.location.search).get('sku');
+    if (!sku) return;
+    const match = products.find(
+      (p) => p.sku.toLowerCase() === sku.trim().toLowerCase()
+    );
+    if (match) {
+      setActiveSelection({ productId: match.id });
+    }
+  }, [route, products]);
+
+  // Push active faceted filters to URL search params (without polluting admin route)
+  useEffect(() => {
+    if (route !== 'store' || !urlInitializedRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const syncParam = (key: string, value: string | null) => {
+      if (value && value !== 'all') params.set(key, value);
+      else params.delete(key);
+    };
+    syncParam('cat', selectedCategory);
+    syncParam('q', searchQuery.trim() || null);
+    syncParam('hom', homologationFilter);
+    syncParam('stock', availabilityFilter);
+    syncParam('compat', selectedGarageModel || null);
+    if (minRangeKm > 0) params.set('range', String(minRangeKm));
+    else params.delete('range');
+    if (maxPriceEur < catalogMaxPriceEur) params.set('max', String(maxPriceEur));
+    else params.delete('max');
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, [
+    route,
+    selectedCategory,
+    searchQuery,
+    homologationFilter,
+    availabilityFilter,
+    selectedGarageModel,
+    minRangeKm,
+    maxPriceEur,
+    catalogMaxPriceEur,
+  ]);
 
   useEffect(() => {
     document.title = `${settings.legal.companyName} — Vélos Électriques & Quadricycles Légers | ${cityLabel}`;
@@ -515,7 +628,7 @@ export default function App() {
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const garageModelLower = selectedGarageModel.trim().toLowerCase();
+    const garageLower = selectedGarageModel.trim().toLowerCase();
     const list = products.filter((product) => {
       if (
         selectedCategory !== 'all' &&
@@ -524,125 +637,82 @@ export default function App() {
       ) {
         return false;
       }
-      if (subCategoryFilter !== 'all') {
-        const corpus = `${product.subCategory || ''} ${product.name.fr} ${product.subtitle.fr} ${product.homologation.fr}`.toLowerCase();
-        const subLower = subCategoryFilter.toLowerCase();
-        if (subLower === 'vsp') {
-          if (product.category !== 'quadricycles' && !corpus.includes('l6e') && !corpus.includes('vsp')) {
-            return false;
-          }
-        } else if (subLower.includes('50cc')) {
-          if (
-            product.subCategory?.toLowerCase() !== subLower &&
-            !corpus.includes('50cc') &&
-            !corpus.includes('50 cc') &&
-            !corpus.includes('l1e')
-          ) {
-            return false;
-          }
-        } else if (subLower.includes('125cc')) {
-          if (
-            product.subCategory?.toLowerCase() !== subLower &&
-            !corpus.includes('125cc') &&
-            !corpus.includes('125 cc') &&
-            !corpus.includes('l3e') &&
-            !corpus.includes('maxi')
-          ) {
-            return false;
-          }
-        } else if (subLower.includes('accessoires & batteries scooters')) {
-          if (
-            product.subCategory?.toLowerCase() !== subLower &&
-            !(
-              (product.category === 'electric_scooters' || product.category === 'accessories') &&
-              (corpus.includes('batterie') || corpus.includes('accessoire') || corpus.includes('chargeur'))
-            )
-          ) {
-            return false;
-          }
-        } else if (!corpus.includes(subLower)) {
-          return false;
-        }
-      }
-      if (brandFilter !== 'all' && (product.brand || '').trim() !== brandFilter) {
-        return false;
-      }
-      if (speedFilter !== 'all') {
-        const spd = parseRangeKm(product.highlights.maxSpeed.fr);
-        if (speedFilter === '25' && spd > 25) return false;
-        if (speedFilter === '45' && spd < 45) return false;
-      }
-      if (garageModelLower) {
+      if (garageLower) {
+        const refVehicle = products.find(
+          (v) =>
+            v.sku.toLowerCase() === garageLower ||
+            v.name.fr.toLowerCase() === garageLower
+        );
+        if (product.sku.toLowerCase() === garageLower) return true;
         if (product.category !== 'accessories') {
-          if (!product.name.fr.toLowerCase().includes(garageModelLower)) {
+          if (!product.name.fr.toLowerCase().includes(garageLower)) {
             return false;
           }
         } else {
-          const tags = (product.compatibiliteTags || []).map((t) => t.toLowerCase());
+          const tags = (product.compatibiliteTags || []).map((t) =>
+            t.toLowerCase()
+          );
+          const refName = refVehicle?.name.fr.toLowerCase() || garageLower;
           const matchesGarage = tags.some(
             (tag) =>
               tag.includes('universel') ||
-              tag.includes(garageModelLower) ||
-              garageModelLower.includes(tag)
+              tag.includes(garageLower) ||
+              refName.includes(tag) ||
+              garageLower.includes(tag)
           );
-          if (!matchesGarage) {
+          if (!matchesGarage && tags.length > 0) {
             return false;
           }
         }
       }
-      if (availabilityFilter === 'in_stock' && !product.inStock) {
+      if (availabilityFilter === 'in_stock' && !(product.inStock && product.stockCount > 0)) {
         return false;
       }
-      if (availabilityFilter === 'preorder' && product.inStock) {
-        return false;
-      }
-      if (budgetFilter === 'under_600' && product.priceEur > 600) {
-        return false;
-      }
-      if (budgetFilter === 'under_3000' && product.priceEur > 3000) {
-        return false;
-      }
-      if (budgetFilter === 'under_11000' && product.priceEur > 11000) {
+      if (availabilityFilter === 'preorder' && product.inStock && product.stockCount > 0) {
         return false;
       }
       if (product.priceEur > maxPriceEur) {
         return false;
       }
-      if (rangeFilter !== 'all') {
-        const minKm = Number(rangeFilter);
+      if (minRangeKm > 0) {
         const productKm = parseRangeKm(product.highlights.range.fr);
-        if (productKm < minKm) {
+        if (productKm < minRangeKm) {
           return false;
         }
       }
-      if (powerFilter !== 'all') {
-        const watts = parsePowerWatts(product.highlights.power.fr);
-        if (powerFilter === '250w' && (watts <= 0 || watts > 250)) {
-          return false;
-        }
-        if (powerFilter === '4000w_plus' && watts < 4000) {
-          return false;
-        }
+      const homLower = product.homologation.fr.toLowerCase();
+      if (homologationFilter === 'en15194' && !homLower.includes('15194')) {
+        return false;
       }
-      if (homologationFilter === 'en15194') {
-        if (!product.homologation.fr.toLowerCase().includes('15194')) {
-          return false;
-        }
+      if (
+        homologationFilter === 'l1e' &&
+        !homLower.includes('l1e') &&
+        !homLower.includes('50cc') &&
+        !homLower.includes('am')
+      ) {
+        return false;
       }
-      if (homologationFilter === 'l1e_l3e') {
-        const homLower = product.homologation.fr.toLowerCase();
-        if (
-          !homLower.includes('l1e') &&
-          !homLower.includes('l3e') &&
-          product.category !== 'electric_scooters'
-        ) {
-          return false;
-        }
+      if (
+        homologationFilter === 'l3e' &&
+        !homLower.includes('l3e') &&
+        !homLower.includes('125') &&
+        !homLower.includes('a1')
+      ) {
+        return false;
       }
-      if (homologationFilter === 'l6e') {
-        if (!product.homologation.fr.toLowerCase().includes('l6e')) {
-          return false;
-        }
+      if (
+        homologationFilter === 'l1e_l3e' &&
+        !homLower.includes('l1e') &&
+        !homLower.includes('l3e') &&
+        product.category !== 'electric_scooters'
+      ) {
+        return false;
+      }
+      if (homologationFilter === 'l6e' && !homLower.includes('l6e')) {
+        return false;
+      }
+      if (homologationFilter === 'l7e' && !homLower.includes('l7e')) {
+        return false;
       }
       if (q) {
         const searchable = [
@@ -678,15 +748,10 @@ export default function App() {
   }, [
     products,
     selectedCategory,
-    subCategoryFilter,
-    brandFilter,
-    speedFilter,
     selectedGarageModel,
     availabilityFilter,
-    budgetFilter,
     maxPriceEur,
-    rangeFilter,
-    powerFilter,
+    minRangeKm,
     homologationFilter,
     searchQuery,
     sortBy,
@@ -716,7 +781,6 @@ export default function App() {
   const handleSelectCategory = (
     cat: ProductCategory | 'all' | 'bestsellers'
   ) => {
-    setSubCategoryFilter('all');
     if (cat === 'bestsellers') {
       setSelectedCategory('all');
       setSearchScope('all');
@@ -778,6 +842,20 @@ export default function App() {
     const resolvedColor = colorId || product.colorOptions[0]?.id || '';
     const resolvedBattery = batteryId || product.batteryOptions[0]?.id || '';
     handleAddToCart(product, resolvedColor, resolvedBattery, quantity);
+    trackEcommerceEvent({
+      event: 'add_to_cart',
+      currency: 'EUR',
+      value: product.priceEur * quantity,
+      items: [
+        {
+          item_id: product.sku,
+          item_name: product.name[language] || product.name.fr,
+          item_category: product.category,
+          price: product.priceEur,
+          quantity,
+        },
+      ],
+    });
     setLastAddedConfirm({
       product,
       colorId: resolvedColor,
@@ -875,15 +953,10 @@ export default function App() {
     setSearchQuery('');
     setSearchScope('all');
     setSelectedCategory('all');
-    setSubCategoryFilter('all');
-    setBrandFilter('all');
-    setSpeedFilter('all');
     setSelectedGarageModel('');
     setAvailabilityFilter('all');
-    setBudgetFilter('all');
+    setMinRangeKm(0);
     setMaxPriceEur(catalogMaxPriceEur);
-    setRangeFilter('all');
-    setPowerFilter('all');
     setHomologationFilter('all');
     setSortBy('featured');
   };
@@ -905,10 +978,7 @@ export default function App() {
   }
 
   return (
-    <div
-      className="min-h-screen flex flex-col overflow-x-clip text-[var(--brand-primary,#1E293B)]"
-      style={{ backgroundColor: 'var(--brand-surface, #FFFFFF)' }}
-    >
+    <div className="min-h-screen flex flex-col overflow-x-clip bg-[#FAFAF9] dark:bg-[#0B1120] text-[#0F172A] dark:text-slate-100">
       <Header
         language={language}
         onLanguageChange={handleLanguageChange}
@@ -938,6 +1008,12 @@ export default function App() {
         branding={settings.branding}
         products={products}
         t={t}
+        compareCount={compareIds.length}
+        onOpenCompare={() => setIsCompareOpen(true)}
+        onOpenGarage={() => setIsGarageOpen(true)}
+        onOpenCompliance={() => setIsComplianceOpen(true)}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={() => setIsDarkMode((d) => !d)}
       />
 
       <main className="flex-1 min-w-0">
@@ -999,125 +1075,65 @@ export default function App() {
           </div>
         )}
 
-        {normalizeHomeLayoutSettings(settings.homeLayout).sections.map((sec) => {
-          if (!sec.visible) return null;
-          if (sec.id === 'hero') {
-            return (
-              <HeroSection
-                key="hero"
-                t={t}
-                companyName={settings.legal.companyName}
-                cityLabel={cityLabel}
-                heroMedia={settings.branding.heroMedia}
-                layoutConfig={sec}
-                onExploreCatalog={scrollToCatalog}
-                onExploreQuadricycles={() => handleSelectCategory('quadricycles')}
-                onQuickCategory={(cat) => handleSelectCategory(cat)}
-              />
-            );
+        <HomeView
+          language={language}
+          currency={currency}
+          companyName={settings.legal.companyName}
+          cityLabel={cityLabel}
+          products={products}
+          campaigns={campaigns}
+          appliedPromoCode={appliedPromoCode}
+          onApplyPromoCode={handleApplyPromoCode}
+          onExploreCatalog={(cat) => handleSelectCategory(cat ?? 'all')}
+          onOpenCompliance={() => setIsComplianceOpen(true)}
+          onOpenGarage={() => setIsGarageOpen(true)}
+          onOpenCompare={() => setIsCompareOpen(true)}
+          onSelectProduct={(product) =>
+            setActiveSelection({ productId: product.id })
           }
-          if (sec.id === 'campaign_banner') {
-            return (
-              <SeasonalCampaignBanner
-                key="campaign_banner"
-                displayMode="banner_only"
-                layoutConfig={sec}
-                campaigns={campaigns}
-                products={products}
-                language={language}
-                currency={currency}
-                appliedPromoCode={appliedPromoCode}
-                onApplyPromoCode={handleApplyPromoCode}
-                onSelectProduct={(product) =>
-                  setActiveSelection({ productId: product.id })
-                }
-                onAddToCart={handleAddToCartWithConfirm}
-              />
-            );
-          }
-          if (sec.id === 'promo_carousel') {
-            return (
-              <SeasonalCampaignBanner
-                key="promo_carousel"
-                displayMode="carousel_only"
-                layoutConfig={sec}
-                campaigns={campaigns}
-                products={products}
-                language={language}
-                currency={currency}
-                appliedPromoCode={appliedPromoCode}
-                onApplyPromoCode={handleApplyPromoCode}
-                onSelectProduct={(product) =>
-                  setActiveSelection({ productId: product.id })
-                }
-                onAddToCart={handleAddToCartWithConfirm}
-              />
-            );
-          }
-          return (
-            <CategoriesSection
-              key="universes_spotlight"
-              t={t}
-              language={language}
-              currency={currency}
-              products={products}
-              counts={categoryCounts}
-              layoutConfig={sec}
-              onSelectCategory={handleSelectCategory}
-              onSelectProduct={(product) =>
-                setActiveSelection({ productId: product.id })
-              }
-              onAddToCart={handleAddToCartWithConfirm}
-            />
-          );
-        })}
+          onAddToCart={handleAddToCartWithConfirm}
+        />
 
-        <CatalogSection
+        <CatalogView
           products={filteredProducts}
           allProducts={products}
           language={language}
           currency={currency}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
           selectedCategory={selectedCategory}
           onSelectCategory={handleSelectCategory}
-          sortBy={sortBy}
-          onSortChange={setSortBy}
+          homologationFilter={homologationFilter}
+          onHomologationChange={setHomologationFilter}
           availabilityFilter={availabilityFilter}
           onAvailabilityChange={setAvailabilityFilter}
-          budgetFilter={budgetFilter}
-          onBudgetChange={setBudgetFilter}
+          minRangeKm={minRangeKm}
+          onMinRangeChange={setMinRangeKm}
           maxPriceEur={maxPriceEur}
           catalogMaxPriceEur={catalogMaxPriceEur}
           onMaxPriceChange={setMaxPriceEur}
-          rangeFilter={rangeFilter}
-          onRangeChange={setRangeFilter}
-          powerFilter={powerFilter}
-          onPowerChange={setPowerFilter}
-          homologationFilter={homologationFilter}
-          onHomologationChange={setHomologationFilter}
-          subCategoryFilter={subCategoryFilter}
-          onSubCategoryChange={setSubCategoryFilter}
-          brandFilter={brandFilter}
-          onBrandChange={setBrandFilter}
-          availableBrands={availableBrands}
-          speedFilter={speedFilter}
-          onSpeedChange={setSpeedFilter}
-          searchQuery={searchQuery}
-          garageModels={garageModels}
+          sortBy={sortBy}
+          onSortChange={setSortBy}
           selectedGarageModel={selectedGarageModel}
           onSelectGarageModel={setSelectedGarageModel}
+          compareIds={compareIds}
+          onToggleCompare={(product) => {
+            setCompareIds((prev) => {
+              if (prev.includes(product.id)) {
+                return prev.filter((id) => id !== product.id);
+              }
+              if (prev.length >= 3) {
+                return [...prev.slice(1), product.id];
+              }
+              return [...prev, product.id];
+            });
+          }}
           onResetFilters={handleResetFilters}
-          onSelectProduct={(product, colorId, batteryId) =>
-            setActiveSelection({
-              productId: product.id,
-              colorId,
-              batteryId,
-            })
+          onSelectProduct={(product) =>
+            setActiveSelection({ productId: product.id })
           }
           onAddToCart={handleAddToCartWithConfirm}
-          t={t}
         />
-
-        <WhyChooseSection t={t} />
       </main>
 
       <Footer
@@ -1133,15 +1149,15 @@ export default function App() {
         t={t}
       />
 
-      <ProductDetailModal
+      <ProductModal
         product={activeProduct}
         initialColorId={activeSelection?.colorId}
         initialBatteryId={activeSelection?.batteryId}
         language={language}
         currency={currency}
-        companyName={settings.legal.companyName}
         settings={settings}
-        t={t}
+        allProducts={products}
+        onSelectProduct={(p) => setActiveSelection({ productId: p.id })}
         onClose={() => setActiveSelection(null)}
         onAddToCart={(product, colorId, batteryId, qty) => {
           setActiveSelection(null);
@@ -1282,6 +1298,46 @@ export default function App() {
         onConsentUpdated={(prefs) => setCookieConsent(prefs)}
         onClose={() => setIsCookieBannerOpen(false)}
         onOpenPrivacy={() => setActiveLegalDoc('privacy')}
+      />
+
+      <CompareView
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
+        language={language}
+        currency={currency}
+        items={compareIds
+          .map((id) => products.find((p) => p.id === id))
+          .filter((p): p is Product => Boolean(p))}
+        onRemove={(productId) =>
+          setCompareIds((prev) => prev.filter((id) => id !== productId))
+        }
+        onAddToCart={(product) => {
+          setIsCompareOpen(false);
+          handleAddToCartWithConfirm(
+            product,
+            product.colorOptions[0]?.id ?? '',
+            product.batteryOptions[0]?.id ?? '',
+            1
+          );
+        }}
+      />
+
+      <ComplianceView
+        isOpen={isComplianceOpen}
+        onClose={() => setIsComplianceOpen(false)}
+        language={language}
+        settings={settings}
+        onOpenLegal={(doc) => {
+          setIsComplianceOpen(false);
+          setActiveLegalDoc(doc);
+        }}
+      />
+
+      <GarageView
+        isOpen={isGarageOpen}
+        onClose={() => setIsGarageOpen(false)}
+        language={language}
+        customerEmail={activeCustomerEmail}
       />
     </div>
   );

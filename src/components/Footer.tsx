@@ -213,7 +213,7 @@ export function Footer({
   };
 
   return (
-    <footer className="bg-[var(--brand-primary,#0F172A)] text-slate-300">
+    <footer className="bg-[#0B1120] border-t border-white/10 text-slate-300 mt-16">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-14">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10 pb-10 border-b border-white/15">
           {/* Brand & Dynamic French HQ Info */}
@@ -280,7 +280,7 @@ export function Footer({
                 <a
                   href={`https://wa.me/${whatsappClean}`}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] text-white font-semibold transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -291,7 +291,7 @@ export function Footer({
                 <a
                   href={legal.socialLinks.instagram}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-slate-300 hover:text-white underline-offset-2 hover:underline"
                 >
                   Instagram
@@ -301,7 +301,7 @@ export function Footer({
                 <a
                   href={legal.socialLinks.linkedin}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-slate-300 hover:text-white underline-offset-2 hover:underline"
                 >
                   LinkedIn
@@ -311,7 +311,7 @@ export function Footer({
                 <a
                   href={legal.socialLinks.youtube}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-slate-300 hover:text-white underline-offset-2 hover:underline"
                 >
                   YouTube
