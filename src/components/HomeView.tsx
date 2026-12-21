@@ -23,6 +23,8 @@ import {
   HelpCircle,
   CheckCircle2,
   Star,
+  Phone,
+  MessageCircle,
 } from 'lucide-react';
 import type {
   Currency,
@@ -44,6 +46,7 @@ import { formatPrice } from '../utils/currency';
 import { resolveActiveSeasonalCampaign } from '../utils/seasonalCampaigns';
 import { ProductVisual } from './ProductVisual';
 import { SeasonalCampaignBanner } from './SeasonalCampaignBanner';
+import { trackContact } from '../services/consentService';
 import heroEditorialImg from '../assets/images/hero_emobility_europe_1797680979507.jpg';
 import heroCovalImg from '../assets/images/hero_coval_mobility_1795076865885.jpg';
 import ebikeEditorialImg from '../assets/images/product_ebike_urban_1797680979948.jpg';
@@ -153,6 +156,24 @@ export function HomeView({
 
   const visibleCatalog = catalogPartition.visibleProducts;
   const flagshipProducts = catalogPartition.flagshipProducts;
+
+  // Real catalog price range for transparent above-the-fold display
+  const priceRange = useMemo(() => {
+    const prices = visibleCatalog
+      .map((p) => Number(p.priceEur))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (prices.length === 0) return null;
+    return { min: Math.min(...prices), max: Math.max(...prices) };
+  }, [visibleCatalog]);
+
+  const directPhone = settings?.legal?.phone?.trim() || '';
+  const directPhoneHref = directPhone
+    ? `tel:${directPhone.replace(/[^\d+]/g, '')}`
+    : '';
+  const directWhatsappClean = (settings?.legal?.whatsappNumber || '').replace(
+    /[^\d]/g,
+    ''
+  );
 
   // Real discounted items only (originalPriceEur > priceEur)
   const promoProducts = useMemo(
@@ -778,19 +799,50 @@ export function HomeView({
             <p className="text-xs sm:text-sm md:text-base text-slate-200 max-w-lg line-clamp-2">
               {currentSlide.subtitle}
             </p>
+            {priceRange && (
+              <p className="text-xs sm:text-sm font-semibold text-emerald-200 tabular-nums">
+                {language === 'de'
+                  ? `Modelle von ${formatPrice(priceRange.min, currency, language)} bis ${formatPrice(priceRange.max, currency, language)}`
+                  : language === 'en'
+                  ? `Models from ${formatPrice(priceRange.min, currency, language)} to ${formatPrice(priceRange.max, currency, language)}`
+                  : `Tarifs de ${formatPrice(priceRange.min, currency, language)} à ${formatPrice(priceRange.max, currency, language)} TTC`}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={currentSlide.action}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] bg-white hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold text-[#0F172A] bg-[#10B981] hover:bg-[#34D399] rounded-md shadow-sm transition-colors cursor-pointer"
               >
                 <span>{currentSlide.ctaLabel}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              {directPhoneHref && (
+                <a
+                  href={directPhoneHref}
+                  onClick={() => trackContact('phone')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-white/15 hover:bg-white/25 border border-white/30 rounded-md transition-colors tabular-nums"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>{directPhone}</span>
+                </a>
+              )}
+              {directWhatsappClean && (
+                <a
+                  href={`https://wa.me/${directWhatsappClean}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackContact('whatsapp')}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-white border border-white/30 hover:bg-white/15 rounded-md transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>WhatsApp</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={onOpenCompliance}
-                className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-medium text-white border border-white/30 hover:bg-white/10 rounded-md transition-colors cursor-pointer"
+                className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-white border border-white/25 hover:bg-white/10 rounded-md transition-colors cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4 text-[#10B981]" />
                 <span>

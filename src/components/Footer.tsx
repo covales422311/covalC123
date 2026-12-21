@@ -9,6 +9,7 @@ import type { TranslationDictionary } from '../i18n/translations';
 import type { LegalDocId } from './LegalPagesModal';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
 import { sendContactEmail, subscribeToNewsletter } from '../services/emailService';
+import { trackContact, trackLead } from '../services/consentService';
 import {
   X,
   MessageCircle,
@@ -170,6 +171,7 @@ export function Footer({
         type: 'success',
         text: res.sentLive ? contactCopy.sentLive : contactCopy.sentPreview,
       });
+      trackLead('contact_form');
       setContactName('');
       setContactEmail('');
       setContactPhone('');
@@ -199,6 +201,7 @@ export function Footer({
         type: 'success',
         text: res.message,
       });
+      trackLead('newsletter');
       setNewsletterEmail('');
     } catch (err) {
       setNewsletterFeedback({
@@ -299,7 +302,21 @@ export function Footer({
               <p className="font-semibold text-white">{t.footer.hqLabel}</p>
               <p>{legal.hqAddress}</p>
               <p className="font-mono tabular-nums break-all sm:break-words">
-                {legal.phone} · {legal.email}
+                <a
+                  href={`tel:${legal.phone.replace(/[^\d+]/g, '')}`}
+                  onClick={() => trackContact('phone')}
+                  className="hover:text-white transition-colors"
+                >
+                  {legal.phone}
+                </a>
+                {' · '}
+                <a
+                  href={`mailto:${legal.email}`}
+                  onClick={() => trackContact('email')}
+                  className="hover:text-white transition-colors"
+                >
+                  {legal.email}
+                </a>
               </p>
               <p className="font-mono text-[11px] text-slate-400 break-words">
                 SIRET {legal.siret} · TVA {legal.vatNumber}
@@ -311,6 +328,7 @@ export function Footer({
               <button
                 type="button"
                 onClick={() => {
+                  trackContact('form');
                   setContactFeedback(null);
                   setIsContactOpen(true);
                 }}
@@ -324,6 +342,7 @@ export function Footer({
                   href={`https://wa.me/${whatsappClean}`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackContact('whatsapp')}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] text-white font-semibold transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />

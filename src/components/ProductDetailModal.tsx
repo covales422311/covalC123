@@ -41,7 +41,7 @@ import { parseSpecsJsonSafe } from '../utils/csvCatalogImport';
 import { ProductImage } from './ProductImage';
 import { StarRating } from './StarRating';
 import { injectProductJsonLd } from '../utils/seoJsonLd';
-import { trackEcommerceEvent } from '../services/consentService';
+import { trackContact, trackEcommerceEvent } from '../services/consentService';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
 
 function resolveLocalizedValue(
@@ -91,7 +91,7 @@ export function ProductDetailModal({
   initialBatteryId,
   language,
   currency,
-  companyName = 'FREIHEITSSPORT /LIBERTY SPORT',
+  companyName = 'FREIHEITSSPORT / LIBERTY SPORT',
   settings = DEFAULT_STORE_SETTINGS,
   allProducts = [],
   onSelectProduct,
@@ -998,6 +998,7 @@ export function ProductDetailModal({
                       href={whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => trackContact('whatsapp')}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#065F46] text-xs font-semibold rounded-lg transition-colors"
                     >
                       <MessageCircle className="w-4 h-4 text-[#059669] shrink-0" />

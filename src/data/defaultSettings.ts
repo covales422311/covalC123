@@ -6,7 +6,7 @@ export const DEFAULT_BRAND_LOGO_URL = '/uploads/brand-logo-freiheitssport.jpg';
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   legal: {
-    companyName: 'FREIHEITSSPORT /LIBERTY SPORT',
+    companyName: 'FREIHEITSSPORT / LIBERTY SPORT',
     legalForm: 'SAS',
     capital: '200000€ EUR',
     siret: '43012950200018',
@@ -25,18 +25,18 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     adminEmails: [],
     legalTexts: {
       mentions:
-        "Le site FREIHEITSSPORT /LIBERTY SPORT est édité par la société FREIHEITSSPORT /LIBERTY SPORT SAS (capital 200000€ EUR), immatriculée au RCS de Colmar 430129502 (SIRET 43012950200018 · TVA FR40430129502), siège social : 10 RUE DE L'INDUSTRIE, Z.I. NORD, 67600 SELESTAT. Directeur de publication : Direction Générale FREIHEITSSPORT /LIBERTY SPORT. Hébergement cloud européen conforme au RGPD avec connexion sécurisée (HTTPS). Médiation de la consommation conformément à l’article L.612-1 du Code de la consommation (CM2C, 14 rue Saint-Jean, 75017 Paris, et plateforme européenne de Règlement en Ligne des Litiges RLL).",
+        "Le site FREIHEITSSPORT / LIBERTY SPORT est édité par la société FREIHEITSSPORT / LIBERTY SPORT SAS (capital 200 000 € EUR), immatriculée au RCS de Colmar 430129502 (SIRET 43012950200018 · TVA FR40430129502), siège social : 10 RUE DE L'INDUSTRIE, Z.I. NORD, 67600 SELESTAT. Directrice de publication : Virginie MUNCH. Hébergeur : Vercel Inc., 340 S Lemon Ave #4133, Walnut, CA 91789, USA (siège : San Francisco, CA) — Tél. : +1 (559) 288-7060 (https://vercel.com/contact) — connexion sécurisée HTTPS. Médiateur de la consommation (art. L.612-1 du Code de la consommation) : CM2C (Centre de la Médiation de la Consommation de Conciliateurs de Justice), 49 Rue de Ponthieu, 75008 Paris — Tél. : 01 89 47 00 14 (lun–ven 10h–12h) — E-mail : cm2c@cm2c.net — Site : https://www.cm2c.net (plateforme européenne de Règlement en Ligne des Litiges : https://ec.europa.eu/consumers/odr).",
       cgv:
-        'Les présentes Conditions Générales de Vente (CGV) régissent les ventes conclues auprès de FREIHEITSSPORT /LIBERTY SPORT pour la France, l’Union européenne (TVA 20 % par défaut) et l’international hors UE (TVA 0 % hors droits de douane locaux). Le client peut choisir entre le paiement intégral (100 %) et la réservation par acompte (30 % en ligne, solde de 70 % à la livraison). Droit de rétractation légal : 14 jours calendaires à compter de la réception (art. L.221-18 C. conso & Directive 2011/83/UE), avec remboursement intégral (acompte et livraison standard inclus) sous 14 jours via le moyen de paiement initial. Garanties légales : garantie légale de conformité de 2 ans (art. L.217-3 et s. C. conso — réparation/remplacement sans frais ou résolution) et garantie des vices cachés de 2 ans à compter de la découverte du défaut (art. 1641 et s. Code civil), complétées par la garantie commerciale constructeur de 2 ans et le certificat européen CoC.',
+        'Les présentes Conditions Générales de Vente (CGV) régissent les ventes conclues auprès de FREIHEITSSPORT / LIBERTY SPORT pour la France, l’Union européenne (TVA France 20 %, TVA Allemagne 19 %) et l’international hors UE (TVA 0 % hors droits de douane locaux). Le client peut choisir entre le paiement intégral (100 %) et la réservation par acompte (30 % en ligne, solde de 70 % à la livraison). Droit de rétractation légal : 14 jours calendaires à compter de la réception (art. L.221-18 C. conso & Directive 2011/83/UE), étendu commercialement à 30 jours pour essai, avec remboursement intégral (acompte et livraison standard inclus) sous 14 jours maximum via le moyen de paiement initial. Garanties légales : garantie légale de conformité de 2 ans (art. L.217-3 et s. C. conso) et garantie des vices cachés de 2 ans à compter de la découverte du défaut (art. 1641 et s. Code civil), complétées par la garantie commerciale constructeur de 2 ans et le certificat européen CoC.',
       returns:
-        'Conformément à l’article L.221-18 du Code de la consommation et à la directive 2011/83/UE, tout client consommateur (France, UE et ventes à distance internationales applicables) dispose d’un délai légal de rétractation de 14 jours calendaires sans justification à compter de la réception du dernier bien commandé (étendu commercialement à 30 jours pour essai). Modalités de remboursement : dès réception du bien retourné ou preuve d’expédition, FREIHEITSSPORT /LIBERTY SPORT rembourse l’intégralité des sommes versées (y compris l’acompte de 30 % et les frais de livraison standard initiaux) sous 14 jours maximum par recrédit sur le moyen de paiement utilisé lors de la commande.',
+        'Conformément à l’article L.221-18 du Code de la consommation et à la directive 2011/83/UE, tout client consommateur dispose d’un délai légal de rétractation de 14 jours calendaires sans justification à compter de la réception du dernier bien commandé (étendu commercialement à 30 jours pour essai). Modalités de remboursement : dès réception du bien retourné ou preuve d’expédition, FREIHEITSSPORT / LIBERTY SPORT rembourse l’intégralité des sommes versées (y compris l’acompte de 30 % et les frais de livraison standard initiaux) sous 14 jours maximum par recrédit sur le moyen de paiement utilisé lors de la commande.',
       privacy:
-        'FREIHEITSSPORT /LIBERTY SPORT traite vos données personnelles conformément au Règlement (UE) 2016/679 (RGPD), à la loi Informatique et Libertés et aux réglementations internationales applicables. Finalités : exécution des commandes, facturation légale (conservation 10 ans), immatriculation CoC L6e et SAV. Traceurs & Cookies : les outils de mesure d’audience et publicitaires sont strictement bloqués par défaut tant que vous n’avez pas donné votre consentement explicite dans la bannière de préférences cookies. Vos droits d’accès, rectification, effacement, portabilité et opposition s’exercent à tout moment auprès de notre DPO (mondovelo.selestat@orange.fr).',
+        'FREIHEITSSPORT / LIBERTY SPORT traite vos données personnelles conformément au Règlement (UE) 2016/679 (RGPD) et à la loi Informatique et Libertés. Finalités : exécution des commandes, facturation légale (conservation 10 ans), immatriculation CoC L6e et SAV. Traceurs & Cookies : les outils de mesure d’audience et publicitaires sont strictement bloqués par défaut tant que vous n’avez pas donné votre consentement explicite dans la bannière de préférences cookies. Vos droits d’accès, rectification, effacement, portabilité et opposition s’exercent à tout moment auprès de notre responsable protection des données : contact@libertysport-veloce.com (courrier : 10 RUE DE L’INDUSTRIE, Z.I. NORD, 67600 SELESTAT).',
     },
   },
   branding: {
     logoUrl: DEFAULT_BRAND_LOGO_URL,
-    logoAlt: 'FREIHEITSSPORT /LIBERTY SPORT',
+    logoAlt: 'FREIHEITSSPORT / LIBERTY SPORT',
     logoHeightPx: 40,
     logoPosition: 'left',
     logoTransparentBg: false,
@@ -127,7 +127,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     {
       id: 'sup-lyon-vae',
       name: 'Atelier Assemblage Sélestat',
-      email: 'mondovelo.selestat@orange.fr',
+      email: 'contact@libertysport-veloce.com',
       phone: '+33 (0)7 58 68 59 63',
       city: 'Sélestat (67)',
       specialty: 'Vélos électriques & Cargo',
@@ -137,7 +137,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     {
       id: 'sup-rhone-l6e',
       name: 'Mobilité L6e Alsace-Grand Est',
-      email: 'mondovelo.selestat@orange.fr',
+      email: 'contact@libertysport-veloce.com',
       phone: '+33 (0)7 58 68 59 63',
       city: 'Sélestat / Colmar (67/68)',
       specialty: 'Quadricycles légers sans permis L6e',
@@ -146,11 +146,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     },
     {
       id: 'sup-powercell-eu',
-      name: 'PowerCell Europe Batteries & Bornes',
-      email: 'logistique@powercell-eu.org',
-      phone: '+33 3 88 41 19 80',
-      city: 'Strasbourg (67)',
-      specialty: 'Batteries Lithium, Wallbox & Équipements',
+      name: 'IONITY GmbH (Partenaire Recharge Europe)',
+      email: 'info@ionity.eu',
+      phone: '',
+      city: 'WERK13, Bahnbogen 21, 81671 Munich (DE)',
+      specialty: 'Infrastructure de recharge haute puissance Europe',
       leadTimeDays: 2,
       active: true,
     },

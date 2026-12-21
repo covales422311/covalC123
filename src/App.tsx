@@ -99,6 +99,7 @@ import {
   applyTrackerBlockingAndActivation,
   getStoredConsent,
   trackEcommerceEvent,
+  trackPageView,
 } from './services/consentService';
 
 const CART_STORAGE_KEY = 'coval_elec_center_cart_v2';
@@ -524,7 +525,10 @@ export default function App() {
   // Strictly block GA4 & Facebook Pixel until explicit user consent
   useEffect(() => {
     applyTrackerBlockingAndActivation(cookieConsent, settings.tracking);
-  }, [cookieConsent, settings.tracking]);
+    if (cookieConsent?.analytics || cookieConsent?.marketing) {
+      trackPageView(`${window.location.pathname}${window.location.search}`);
+    }
+  }, [cookieConsent, settings.tracking, route]);
 
   const cityLabel = useMemo(
     () => extractCityFromAddress(settings.legal.hqAddress),

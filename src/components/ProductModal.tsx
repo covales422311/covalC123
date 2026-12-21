@@ -26,7 +26,7 @@ import { getHomologationLegalNotice } from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { downloadProductSpecSheetPdf } from '../utils/invoicePdf';
 import { injectProductJsonLd } from '../utils/seoJsonLd';
-import { trackEcommerceEvent } from '../services/consentService';
+import { trackContact, trackEcommerceEvent } from '../services/consentService';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
 import { formatHomologationBadge } from './HomeView';
 import { ProductVisual } from './ProductVisual';
@@ -562,6 +562,7 @@ export function ProductModal({
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackContact('whatsapp')}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-xs font-semibold text-[#065F46] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors"
               >
                 <MessageCircle className="w-4 h-4 text-[#059669] shrink-0" />

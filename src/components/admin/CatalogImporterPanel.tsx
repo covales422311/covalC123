@@ -1,15 +1,13 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
-  Archive,
   Check,
   CheckCircle2,
-  Code2,
-  DownloadCloud,
+  Database,
   ExternalLink,
   Eye,
   EyeOff,
-  Film,
   Globe,
   Image as ImageIcon,
   KeyRound,
@@ -20,14 +18,13 @@ import {
   Save,
   Server,
   Sparkles,
-  Terminal,
+  Trash2,
   Video,
 } from 'lucide-react';
 import type {
   ExpeditionMode,
   Product,
   ProductCategory,
-  ProductSpec,
 } from '../../types/store';
 import { parseSafeJsonResponse } from '../../services/sourcingProvider';
 import { migrateProductMediaToCloud } from '../../services/mediaUploadService';
@@ -39,10 +36,10 @@ import {
   getEditorialCategoryLabel,
   getParentCategoryForEditorial,
   getParentCategoryLabel,
-  isEditorialCategoryId,
   resolveEditorialCategoryFromAlias,
 } from '../../data/taxonomy';
 import { emitStoreRefresh } from '../../services/storeRepository';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 
 interface CatalogImporterPanelProps {
   adminToken: string;
@@ -53,57 +50,36 @@ interface CatalogImporterPanelProps {
   onError: (msg: string) => void;
 }
 
-type ScraperProfile = 'auto' | 'shopify' | 'woocommerce' | 'custom';
-
-interface ScraperConfig {
-  apiUrl: string;
-  apiKey: string;
+interface RenderExtractorConfig {
+  renderUrl: string;
+  apiSecretKey: string;
 }
 
-interface CustomSelectorsDraft {
-  product_link: string;
-  title: string;
-  price: string;
-  description: string;
-  images: string;
-  video: string;
-}
-
-interface ScrapedProductItem {
+interface ExtractedProductRow {
   id: string;
   source_url: string;
   title: string;
-  price_eur: number;
-  currency?: string;
-  sku: string;
-  description: string;
-  images: string[];
-  video_url?: string | null;
-  specs?: Record<string, string>;
-  category?: ProductCategory;
-  editorial_category?: string;
-  brand?: string;
-  ean?: string;
-  homologation?: string;
-  compatibility_tags?: string[];
-  private_property_only?: boolean;
-  is_flagship_candidate?: boolean;
-  reserve_stock?: boolean;
+  price: number | null;
+  currency: string | null;
+  description: string | null;
+  images: string[] | null;
+  videos: string[] | null;
+  created_at?: string | null;
 }
 
-interface ScrapeStatusResponse {
+interface RenderJobStatus {
   job_id: string;
   status: 'queued' | 'running' | 'completed' | 'failed';
-  progress: number;
-  stage: string;
-  logs: string[];
-  products_count: number;
-  products: ScrapedProductItem[];
-  download_ready: boolean;
+  url?: string;
+  max_items?: number;
+  extracted_count?: number;
+  saved_count?: number;
   error?: string | null;
+  started_at?: string;
+  finished_at?: string | null;
 }
 
-const SCRAPER_CONFIG_LS_KEY = 'liberty_scraper_api_config_v1';
+const RENDER_CONFIG_LS_KEY = 'liberty_render_extractor_config_v1';
 
 const CATEGORY_OPTIONS: Array<{ value: ProductCategory; label: string }> =
   PARENT_CATEGORY_ORDER.map((cat) => ({
@@ -111,25 +87,18 @@ const CATEGORY_OPTIONS: Array<{ value: ProductCategory; label: string }> =
     label: getParentCategoryLabel(cat, 'fr'),
   }));
 
-function loadSavedScraperConfig(): ScraperConfig {
+function loadSavedRenderConfig(): RenderExtractorConfig {
   try {
-    const raw = window.localStorage.getItem(SCRAPER_CONFIG_LS_KEY);
-    if (!raw) return { apiUrl: '', apiKey: '' };
-    const parsed = JSON.parse(raw) as Partial<ScraperConfig>;
-    const cleanUrl = typeof parsed.apiUrl === 'string' ? parsed.apiUrl : '';
-    // Scrub any legacy apiKey previously stored in browser storage
-    if ('apiKey' in parsed && parsed.apiKey) {
-      window.localStorage.setItem(
-        SCRAPER_CONFIG_LS_KEY,
-        JSON.stringify({ apiUrl: cleanUrl })
-      );
-    }
+    const raw = window.localStorage.getItem(RENDER_CONFIG_LS_KEY);
+    if (!raw) return { renderUrl: '', apiSecretKey: '' };
+    const parsed = JSON.parse(raw) as Partial<RenderExtractorConfig>;
     return {
-      apiUrl: cleanUrl,
-      apiKey: '',
+      renderUrl: typeof parsed.renderUrl === 'string' ? parsed.renderUrl : '',
+      apiSecretKey:
+        typeof parsed.apiSecretKey === 'string' ? parsed.apiSecretKey : '',
     };
   } catch {
-    return { apiUrl: '', apiKey: '' };
+    return { renderUrl: '', apiSecretKey: '' };
   }
 }
 
@@ -145,40 +114,35 @@ function normalizeBaseUrl(rawUrl: string): string {
   }
 }
 
-function isCloudinaryUrl(url: string): boolean {
-  return /^https:\/\/res\.cloudinary\.com\//i.test((url || '').trim());
-}
-
-function resolveScrapedMediaUrl(rawMediaUrl: string, baseApiUrl: string): string {
-  const cleaned = (rawMediaUrl || '').trim();
-  if (!cleaned) return '';
-  if (isCloudinaryUrl(cleaned)) {
-    return cleaned;
-  }
-  if (cleaned.startsWith('/media/') && baseApiUrl) {
-    return `${baseApiUrl}${cleaned}`;
-  }
+function toSafeHttpHref(rawUrl: string): string | null {
   try {
-    const parsed = new URL(cleaned);
+    const parsed = new URL((rawUrl || '').trim());
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
       return parsed.toString();
     }
   } catch {
     // ignore invalid URL
   }
-  return '';
+  return null;
 }
 
-function toSafeHttpHref(rawUrl: string): string | null {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.toString();
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+function safeStringArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .map((entry) => (typeof entry === 'string' ? toSafeHttpHref(entry) : null))
+    .filter((u): u is string => Boolean(u));
+}
+
+function formatDateShort(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function CatalogImporterPanel({
@@ -189,449 +153,344 @@ export function CatalogImporterPanel({
   onNotify,
   onError,
 }: CatalogImporterPanelProps) {
-  const initialCfg = useMemo(() => loadSavedScraperConfig(), []);
-  const [apiUrlInput, setApiUrlInput] = useState(initialCfg.apiUrl);
-  const [apiKeyInput, setApiKeyInput] = useState(initialCfg.apiKey);
+  const initialCfg = useMemo(() => loadSavedRenderConfig(), []);
+  const [renderUrlInput, setRenderUrlInput] = useState(initialCfg.renderUrl);
+  const [apiKeyInput, setApiKeyInput] = useState(initialCfg.apiSecretKey);
   const [showApiKey, setShowApiKey] = useState(false);
-  const [testingConnection, setTestingConnection] = useState(false);
-  const [connectionBadge, setConnectionBadge] = useState<{
+  const [testingHealth, setTestingHealth] = useState(false);
+  const [healthBadge, setHealthBadge] = useState<{
     ok: boolean;
     text: string;
   } | null>(null);
 
-  // Extraction form states
-  const [targetStoreUrl, setTargetStoreUrl] = useState('');
-  const [profile, setProfile] = useState<ScraperProfile>('auto');
-  const [maxProducts, setMaxProducts] = useState(5);
-  const [downloadMedia, setDownloadMedia] = useState(true);
-  const [defaultCategories, setDefaultCategories] = useState<
-    ProductCategory[]
-  >(['ebikes']);
+  // Extraction trigger form
+  const [targetUrl, setTargetUrl] = useState('');
+  const [maxItems, setMaxItems] = useState(50);
+  const [defaultCategory, setDefaultCategory] =
+    useState<ProductCategory>('ebikes');
   const [modeExpedition, setModeExpedition] =
     useState<ExpeditionMode>('stock_propre');
   const [emailFabricant, setEmailFabricant] = useState('');
-  const [customSelectors, setCustomSelectors] = useState<CustomSelectorsDraft>({
-    product_link: 'a[href*="/product"]',
-    title: 'h1',
-    price: '.price',
-    description: '.product-description',
-    images: '.product-gallery img',
-    video: 'video source, iframe[src*="youtube"]',
-  });
-
-  // Active job & polling state
-  const [isStartingScrape, setIsStartingScrape] = useState(false);
+  const [isTriggering, setIsTriggering] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [jobState, setJobState] = useState<ScrapeStatusResponse | null>(null);
-  const [isDownloadingZip, setIsDownloadingZip] = useState(false);
+  const [jobStatus, setJobStatus] = useState<RenderJobStatus | null>(null);
 
-  // Import state & per-product overrides
+  // Live Supabase extracted_products table
+  const [rows, setRows] = useState<ExtractedProductRow[]>([]);
+  const [isLoadingRows, setIsLoadingRows] = useState(false);
+  const [tableError, setTableError] = useState<string | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+
+  // Import state
   const [categoryOverrides, setCategoryOverrides] = useState<
-    Record<string, ProductCategory[]>
-  >({});
-  const [modeOverrides, setModeOverrides] = useState<
-    Record<string, ExpeditionMode>
-  >({});
-  const [fabricantEmailOverrides, setFabricantEmailOverrides] = useState<
-    Record<string, string>
+    Record<string, ProductCategory>
   >({});
   const [importingIds, setImportingIds] = useState<Record<string, boolean>>({});
   const [importedIds, setImportedIds] = useState<Record<string, boolean>>({});
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const [isBulkImporting, setIsBulkImporting] = useState(false);
   const [cloudImportProgress, setCloudImportProgress] = useState<{
     percent: number | null;
     label: string;
   }>({ percent: null, label: '' });
 
-  const toggleDefaultCategory = (cat: ProductCategory) => {
-    setDefaultCategories((prev) => {
-      if (prev.includes(cat)) {
-        return prev.length > 1 ? prev.filter((c) => c !== cat) : prev;
-      }
-      return [...prev, cat];
-    });
-  };
-
-  const toggleProductCategory = (itemId: string, cat: ProductCategory) => {
-    setCategoryOverrides((prev) => {
-      const current = prev[itemId] || defaultCategories;
-      if (current.includes(cat)) {
-        const next = current.length > 1 ? current.filter((c) => c !== cat) : current;
-        return { ...prev, [itemId]: next };
-      }
-      return { ...prev, [itemId]: [...current, cat] };
-    });
-  };
-
   const onNotifyRef = useRef(onNotify);
   const onErrorRef = useRef(onError);
   onNotifyRef.current = onNotify;
   onErrorRef.current = onError;
 
-  const normalizedApiUrl = useMemo(
-    () => normalizeBaseUrl(apiUrlInput),
-    [apiUrlInput]
+  const normalizedRenderUrl = useMemo(
+    () => normalizeBaseUrl(renderUrlInput),
+    [renderUrlInput]
   );
 
-  const saveConfigToStorage = () => {
-    const cleanUrl = normalizeBaseUrl(apiUrlInput);
-    if (apiUrlInput.trim() && !cleanUrl) {
-      onError(
-        "L'URL du serveur Python doit commencer par http:// ou https://."
-      );
-      return;
+  const saveConfig = useCallback(() => {
+    const cleanUrl = normalizeBaseUrl(renderUrlInput);
+    if (renderUrlInput.trim() && !cleanUrl) {
+      onError("L'URL du service Render doit commencer par https:// ou http://.");
+      return false;
     }
     try {
-      // Only persist the server URL; the API key stays strictly in memory for the current session
       window.localStorage.setItem(
-        SCRAPER_CONFIG_LS_KEY,
+        RENDER_CONFIG_LS_KEY,
         JSON.stringify({
-          apiUrl: cleanUrl || apiUrlInput.trim(),
+          renderUrl: cleanUrl || renderUrlInput.trim(),
+          apiSecretKey: apiKeyInput.trim(),
         })
       );
-      setApiUrlInput(cleanUrl || apiUrlInput.trim());
-      onNotify("URL du serveur enregistrée (la clé API reste en mémoire uniquement pour cette session).");
+      setRenderUrlInput(cleanUrl || renderUrlInput.trim());
+      onNotify('Configuration Render & API_SECRET_KEY sauvegardée dans ce navigateur.');
+      return true;
     } catch {
-      onError('Impossible de sauvegarder la configuration dans le navigateur.');
+      onError('Impossible de sauvegarder la configuration dans localStorage.');
+      return false;
+    }
+  }, [renderUrlInput, apiKeyInput, onError, onNotify]);
+
+  const clearSavedApiKey = () => {
+    setApiKeyInput('');
+    try {
+      window.localStorage.setItem(
+        RENDER_CONFIG_LS_KEY,
+        JSON.stringify({
+          renderUrl: normalizedRenderUrl || renderUrlInput.trim(),
+          apiSecretKey: '',
+        })
+      );
+      onNotify('Clé API_SECRET_KEY effacée du navigateur.');
+    } catch {
+      // ignore storage failures
     }
   };
 
-  const handleTestConnection = async () => {
-    if (!normalizedApiUrl) {
-      onError('Renseignez une URL de serveur API Python valide (https://...).');
+  const handleTestHealth = async () => {
+    if (!normalizedRenderUrl) {
+      onError("Saisissez une URL Render valide (ex. https://mon-extracteur.onrender.com).");
       return;
     }
-    if (!apiKeyInput.trim()) {
-      onError('Renseignez la clé API (X-API-Key) du serveur Python.');
-      return;
-    }
-
-    setTestingConnection(true);
-    setConnectionBadge(null);
+    setTestingHealth(true);
+    setHealthBadge(null);
     try {
-      const res = await fetch(`${normalizedApiUrl}/api/health`, {
-        method: 'GET',
-        headers: {
-          'X-API-Key': apiKeyInput.trim(),
-        },
-      });
-      const parsed = await parseSafeJsonResponse<{
-        ok?: boolean;
-        authenticated?: boolean;
-        detail?: string;
-      }>(res);
-
-      if (res.ok && parsed.data?.authenticated) {
-        saveConfigToStorage();
-        setConnectionBadge({
+      const res = await fetch(`${normalizedRenderUrl}/health`, { method: 'GET' });
+      const parsed = await parseSafeJsonResponse<{ status?: string }>(res);
+      if (res.ok && parsed.data?.status === 'online') {
+        setHealthBadge({
           ok: true,
-          text: 'Connexion FastAPI & X-API-Key vérifiée !',
-        });
-      } else if (res.status === 401) {
-        setConnectionBadge({
-          ok: false,
-          text: 'Clé API (X-API-Key) refusée par le serveur Python.',
+          text: 'Service Render en ligne (status: online)',
         });
       } else {
-        setConnectionBadge({
+        setHealthBadge({
           ok: false,
-          text:
-            parsed.data?.detail ||
-            parsed.rawError ||
-            `Réponse inattendue (${res.status}).`,
+          text: `Réponse inattendue (${res.status}). Vérifiez que main.py est déployé.`,
         });
       }
     } catch {
-      setConnectionBadge({
+      setHealthBadge({
         ok: false,
-        text: 'Serveur Python injoignable. Vérifiez l’URL et la configuration CORS.',
+        text: 'Service injoignable (peut être en réveil Free Tier — réessayez dans 30s).',
       });
     } finally {
-      setTestingConnection(false);
+      setTestingHealth(false);
     }
   };
 
-  // Real-time polling while activeJobId is queued or running
-  const currentJobStatus = jobState?.status ?? null;
-  useEffect(() => {
-    if (!activeJobId || !normalizedApiUrl || !apiKeyInput.trim()) return;
-    if (currentJobStatus === 'completed' || currentJobStatus === 'failed') {
+  const fetchExtractedRows = useCallback(async (silent = false) => {
+    if (!supabase || !isSupabaseConfigured) {
+      setTableError(
+        'Supabase non configuré côté front-end (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY manquants).'
+      );
       return;
     }
+    if (!silent) setIsLoadingRows(true);
+    setTableError(null);
+    try {
+      const { data, error } = await supabase
+        .from('extracted_products')
+        .select('id, source_url, title, price, currency, description, images, videos, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
 
+      if (error) {
+        setTableError(
+          error.message ||
+            "Impossible de lire la table Supabase 'extracted_products'. Vérifiez la table et les règles RLS."
+        );
+        return;
+      }
+      setRows((data as ExtractedProductRow[]) || []);
+    } catch {
+      setTableError("Erreur réseau lors de la lecture de 'extracted_products'.");
+    } finally {
+      if (!silent) setIsLoadingRows(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchExtractedRows();
+  }, [fetchExtractedRows]);
+
+  // Poll Supabase table when auto-refresh is enabled or a Render job is active
+  const isJobActive =
+    jobStatus?.status === 'queued' || jobStatus?.status === 'running';
+  useEffect(() => {
+    if (!autoRefresh && !isJobActive) return;
+    const timer = window.setInterval(() => {
+      void fetchExtractedRows(true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, isJobActive, fetchExtractedRows]);
+
+  // Poll Render /extract/status/{job_id} while queued/running
+  useEffect(() => {
+    if (!activeJobId || !normalizedRenderUrl || !apiKeyInput.trim()) return;
+    if (jobStatus?.status === 'completed' || jobStatus?.status === 'failed') {
+      return;
+    }
     let cancelled = false;
-
-    const pollOnce = async () => {
+    const checkStatus = async () => {
       try {
         const res = await fetch(
-          `${normalizedApiUrl}/api/status/${encodeURIComponent(activeJobId)}`,
+          `${normalizedRenderUrl}/extract/status/${encodeURIComponent(activeJobId)}`,
           {
             method: 'GET',
             headers: {
-              'X-API-Key': apiKeyInput.trim(),
+              'x-api-key': apiKeyInput.trim(),
             },
           }
         );
-        const parsed = await parseSafeJsonResponse<
-          ScrapeStatusResponse & { detail?: string }
-        >(res);
-        if (cancelled) return;
-
-        if (!res.ok || !parsed.data) {
-          setJobState((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: 'failed',
-                  error:
-                    parsed.data?.detail ||
-                    parsed.rawError ||
-                    `Erreur polling (${res.status})`,
-                }
-              : null
-          );
-          return;
-        }
-
-        setJobState(parsed.data);
+        if (!res.ok) return;
+        const parsed = await parseSafeJsonResponse<RenderJobStatus>(res);
+        if (cancelled || !parsed.data) return;
+        setJobStatus(parsed.data);
         if (parsed.data.status === 'completed') {
+          setAutoRefresh(false);
+          void fetchExtractedRows(true);
           onNotifyRef.current(
-            `Extraction terminée : ${parsed.data.products_count} produit(s) trouvé(s).`
+            `Extraction terminée : ${parsed.data.saved_count ?? parsed.data.extracted_count ?? 0} article(s) enregistré(s) dans Supabase.`
           );
         } else if (parsed.data.status === 'failed') {
+          setAutoRefresh(false);
           onErrorRef.current(
-            parsed.data.error || "L'extraction a échoué côté serveur Python."
+            parsed.data.error || "L'extraction Render a échoué."
           );
         }
       } catch {
-        // Keep polling transiently unless cancelled
+        // Ignore transient network errors while polling
       }
     };
-
-    void pollOnce();
     const timer = window.setInterval(() => {
-      void pollOnce();
-    }, 1600);
-
+      void checkStatus();
+    }, 4000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeJobId, currentJobStatus, normalizedApiUrl, apiKeyInput]);
+  }, [activeJobId, jobStatus?.status, normalizedRenderUrl, apiKeyInput, fetchExtractedRows]);
 
-  const handleStartScrape = async (e: FormEvent) => {
+  const handleStartExtraction = async (e: FormEvent) => {
     e.preventDefault();
-    if (!normalizedApiUrl) {
-      onError(
-        "Configurez d'abord une URL valide pour votre serveur API Python."
-      );
+    if (!normalizedRenderUrl) {
+      onError("Renseignez d'abord l'URL de votre service Render.");
       return;
     }
     if (!apiKeyInput.trim()) {
-      onError("Renseignez votre clé API (X-API-Key) avant de lancer l'extraction.");
+      onError("Renseignez votre API_SECRET_KEY (header x-api-key).");
       return;
     }
-
-    const safeTarget = toSafeHttpHref(targetStoreUrl);
+    const safeTarget = toSafeHttpHref(targetUrl);
     if (!safeTarget) {
-      onError(
-        "Saisissez une URL valide de boutique externe commençant par https:// ou http://."
-      );
+      onError('Saisissez une URL cible valide commençant par https:// ou http://.');
       return;
     }
-
     if (modeExpedition === 'dropshipping' && !emailFabricant.trim()) {
-      onError(
-        'En mode dropshipping, renseignez l’e-mail du fabricant pour le routage automatique des commandes.'
-      );
+      onError("En mode dropshipping, renseignez l'e-mail du fabricant.");
       return;
     }
 
-    saveConfigToStorage();
-    setIsStartingScrape(true);
-    setImportedIds({});
-    setCategoryOverrides({});
-    setModeOverrides({});
-    setFabricantEmailOverrides({});
-
+    saveConfig();
+    setIsTriggering(true);
     try {
-      const res = await fetch(`${normalizedApiUrl}/api/scrape`, {
+      const clampedMax = Math.max(1, Math.min(100, Number(maxItems) || 50));
+      const res = await fetch(`${normalizedRenderUrl}/extract`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-API-Key': apiKeyInput.trim(),
+          'x-api-key': apiKeyInput.trim(),
         },
         body: JSON.stringify({
           url: safeTarget,
-          profile,
-          max_products: Math.max(1, Math.min(200, Number(maxProducts) || 5)),
-          download_media: downloadMedia,
-          custom_selectors: profile === 'custom' ? customSelectors : undefined,
+          max_items: clampedMax,
         }),
       });
-
       const parsed = await parseSafeJsonResponse<{
         ok?: boolean;
         job_id?: string;
-        status?: 'queued' | 'running';
+        status?: string;
         detail?: string;
+        message?: string;
       }>(res);
 
-      if (!res.ok || !parsed.data?.job_id) {
+      if (res.status === 401) {
+        onError('Clé API_SECRET_KEY refusée par Render (header x-api-key invalide).');
+        return;
+      }
+      if (!res.ok) {
         onError(
           parsed.data?.detail ||
             parsed.rawError ||
-            "Impossible de démarrer l'extraction sur le serveur Python."
+            `Échec du lancement (${res.status}).`
         );
         return;
       }
 
-      const jobId = parsed.data.job_id;
-      setActiveJobId(jobId);
-      setJobState({
-        job_id: jobId,
-        status: 'queued',
-        progress: 2,
-        stage: 'Initialisation sur le serveur Python…',
-        logs: [`Job ${jobId.slice(0, 8)} démarré sur ${normalizedApiUrl}`],
-        products_count: 0,
-        products: [],
-        download_ready: false,
-      });
+      if (parsed.data?.job_id) {
+        setActiveJobId(parsed.data.job_id);
+        setJobStatus({
+          job_id: parsed.data.job_id,
+          status: 'queued',
+          url: safeTarget,
+          max_items: clampedMax,
+          extracted_count: 0,
+          saved_count: 0,
+        });
+      }
+      setAutoRefresh(true);
+      onNotify(
+        `Extraction lancée en tâche de fond (max ${clampedMax} articles). Les fiches apparaîtront dans Supabase.`
+      );
+      void fetchExtractedRows(true);
     } catch {
       onError(
-        'Erreur réseau lors de la connexion au serveur API Python. Vérifiez que le service est démarré et accessible.'
+        "Impossible de joindre l'extracteur Render. Vérifiez l'URL, CORS (ALLOWED_ORIGINS) et le réveil du service."
       );
     } finally {
-      setIsStartingScrape(false);
+      setIsTriggering(false);
     }
   };
 
-  const handleDownloadZip = async () => {
-    if (!activeJobId || !normalizedApiUrl || !apiKeyInput.trim()) return;
-    setIsDownloadingZip(true);
-    try {
-      const res = await fetch(
-        `${normalizedApiUrl}/api/download/${encodeURIComponent(activeJobId)}`,
-        {
-          method: 'GET',
-          headers: {
-            'X-API-Key': apiKeyInput.trim(),
-          },
-        }
-      );
-      if (!res.ok) {
-        onError('Archive ZIP indisponible sur le serveur Python.');
-        return;
-      }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `catalogue_${activeJobId.slice(0, 8)}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch {
-      onError('Impossible de télécharger l’archive ZIP.');
-    } finally {
-      setIsDownloadingZip(false);
-    }
+  const resolveRowCategory = (row: ExtractedProductRow): ProductCategory => {
+    if (categoryOverrides[row.id]) return categoryOverrides[row.id];
+    const detected = resolveEditorialCategoryFromAlias(
+      `${row.title} ${row.description || ''}`
+    );
+    if (detected) return getParentCategoryForEditorial(detected);
+    return defaultCategory;
   };
 
-  const resolveScrapedCategories = (item: ScrapedProductItem): ProductCategory[] => {
-    if (categoryOverrides[item.id]) return categoryOverrides[item.id];
-    const ed = item.editorial_category
-      ? isEditorialCategoryId(item.editorial_category)
-        ? item.editorial_category
-        : resolveEditorialCategoryFromAlias(item.editorial_category)
-      : null;
-    if (ed) return [getParentCategoryForEditorial(ed)];
-    if (item.category && PARENT_CATEGORY_ORDER.includes(item.category)) {
-      return [item.category];
-    }
-    return defaultCategories;
-  };
-
-  const buildStoreProductPayload = (
-    item: ScrapedProductItem,
-    categories: ProductCategory[],
-    effectiveMode: ExpeditionMode,
-    effectiveFabricantEmail: string,
+  const buildStorePayload = (
+    row: ExtractedProductRow,
+    category: ProductCategory,
     activeVisibleCount: number
   ): Product => {
-    const category = categories[0] || 'ebikes';
-    const extraCategories = categories.slice(1);
-    const detectedEditorial = item.editorial_category
-      ? isEditorialCategoryId(item.editorial_category)
-        ? item.editorial_category
-        : resolveEditorialCategoryFromAlias(item.editorial_category)
-      : resolveEditorialCategoryFromAlias(`${item.title} ${item.description}`);
-    const resolvedImagesRaw = item.images
-      .map((u) => resolveScrapedMediaUrl(u, normalizedApiUrl))
-      .filter(Boolean);
-    const cloudinaryImages = resolvedImagesRaw.filter(isCloudinaryUrl);
-    const resolvedImages =
-      cloudinaryImages.length > 0 ? cloudinaryImages : resolvedImagesRaw;
-
-    const primaryImage =
-      resolvedImages[0] || '/src/assets/images/bike_urban_pro_1795076866358.jpg';
-    const gallery = resolvedImages.length > 0 ? resolvedImages : [primaryImage];
-
-    const resolvedVideo = item.video_url
-      ? resolveScrapedMediaUrl(item.video_url, normalizedApiUrl)
-      : '';
-
-    const cleanPrice = Math.max(1, Math.round(Number(item.price_eur) || 990));
-    const cleanTitle = (item.title || 'Produit importé').trim();
+    const cleanTitle = (row.title || 'Produit extrait').trim();
     const cleanDesc =
-      (item.description || '').trim() ||
-      `${cleanTitle} — Véhicule ou équipement électrique sélectionné et distribué par ${companyName}.`;
-
-    const parsedSpecs: ProductSpec[] = Object.entries(item.specs || {})
-      .slice(0, 12)
-      .map(([k, v]) => ({
-        label: { fr: k, de: k, en: k },
-        value: { fr: String(v), de: String(v), en: String(v) },
-      }));
-
+      (row.description || '').trim() ||
+      `${cleanTitle} — Sélection mobilité électrique distribuée par ${companyName}.`;
+    const images = safeStringArray(row.images);
+    const videos = safeStringArray(row.videos);
+    const primaryImage =
+      images[0] || '/src/assets/images/product_ebike_urban_1797680979948.jpg';
+    const gallery = images.length > 0 ? images : [primaryImage];
+    const detectedEditorial = resolveEditorialCategoryFromAlias(
+      `${cleanTitle} ${cleanDesc}`
+    );
+    const cleanPrice = Math.max(1, Math.round(Number(row.price) || 990));
     const isQuad = category === 'quadricycles';
     const isAcc = category === 'accessories';
     const isElecScooter = category === 'electric_scooters';
     const inferredWeight = isQuad ? 410 : isAcc ? 4.5 : isElecScooter ? 82 : 23;
-    const subCategory =
-      detectedEditorial ||
-      (isElecScooter
-        ? /125|l3e/i.test(`${cleanTitle} ${cleanDesc}`)
-          ? 'escooter_125'
-          : 'escooter_50'
-        : undefined);
-    const homText =
-      (item.homologation || '').trim() ||
-      (isQuad
-        ? 'CE L6e-BP · Sans permis'
-        : isElecScooter
-          ? 'CE L1e-B / L3e · Équivalent 50cc / 125cc'
-          : 'CE EN 15194 · Garantie 2 ans');
     const shouldPlaceInReserve =
-      Boolean(item.reserve_stock) ||
       activeVisibleCount >= DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal;
 
     return {
       id: `imp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
-      sku:
-        (item.sku || '').trim() ||
-        `IMP-${category.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      ean: (item.ean || '').trim() || undefined,
-      brand: (item.brand || '').trim() || undefined,
+      sku: `IMP-${category.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
       category,
-      subCategory,
-      extraCategories: extraCategories.length > 0 ? extraCategories : undefined,
+      subCategory: detectedEditorial || undefined,
       name: { fr: cleanTitle, de: cleanTitle, en: cleanTitle },
       subtitle: {
         fr: isQuad
-          ? 'Quadricycle léger électrique · Homologation CE L6e'
+          ? 'Quadricycle électrique · Homologation CE L6e'
           : isElecScooter
             ? 'Scooter électrique homologué route · CE L1e-B / L3e'
             : isAcc
@@ -646,28 +505,28 @@ export function CatalogImporterPanel({
       isBulky: isQuad || category === 'ebikes' || isElecScooter,
       image: primaryImage,
       gallery,
-      videoUrl: resolvedVideo || undefined,
+      videoUrl: videos[0] || undefined,
       inStock: true,
       stockCount: shouldPlaceInReserve ? 0 : 5,
       reserveStockCount: shouldPlaceInReserve ? 15 : 10,
-      isFlagship: Boolean(item.is_flagship_candidate && !shouldPlaceInReserve),
+      isFlagship: false,
       isReserveCatalog: shouldPlaceInReserve,
       createdAt: new Date().toISOString(),
       rating: 0,
       reviewCount: 0,
       homologation: {
-        fr: homText,
-        de: homText,
-        en: homText,
+        fr: isQuad
+          ? 'CE L6e-BP · Sans permis'
+          : isElecScooter
+            ? 'CE L1e-B / L3e · 50cc / 125cc'
+            : 'CE EN 15194 · Garantie 2 ans',
+        de: 'CE · 2 Jahre Garantie',
+        en: 'CE · 2-year warranty',
       },
-      compatibiliteTags:
-        Array.isArray(item.compatibility_tags) && item.compatibility_tags.length > 0
-          ? item.compatibility_tags
-          : undefined,
       deliveryWindow: {
         fr:
-          effectiveMode === 'dropshipping'
-            ? 'Expédition directe fabricant sous 4 à 7 jours ouvrés'
+          modeExpedition === 'dropshipping'
+            ? 'Expédition directe partenaire sous 4 à 7 jours ouvrés'
             : 'Expédition sous 48h – 72h ouvrées',
         de: 'Versand in 48–72 Std.',
         en: 'Ships in 48–72h',
@@ -716,61 +575,41 @@ export function CatalogImporterPanel({
           inStock: true,
         },
       ],
-      specs: parsedSpecs,
+      specs: [],
       reviews: [],
-      modeExpedition: effectiveMode,
-      isDropship: effectiveMode === 'dropshipping',
+      modeExpedition,
+      isDropship: modeExpedition === 'dropshipping',
       emailFabricant:
-        effectiveMode === 'dropshipping'
-          ? effectiveFabricantEmail.trim()
-          : undefined,
-      supplierContactUrl: toSafeHttpHref(item.source_url) || undefined,
+        modeExpedition === 'dropshipping' ? emailFabricant.trim() : undefined,
+      supplierContactUrl: toSafeHttpHref(row.source_url) || undefined,
     };
   };
 
-  const importSingleProduct = async (
-    item: ScrapedProductItem,
+  const importSingleRow = async (
+    row: ExtractedProductRow,
     silent = false,
     visibleOffset = 0
-  ): Promise<{ products: Product[]; migratedCount: number; failedCount: number; inReserve: boolean } | null> => {
-    const categories = resolveScrapedCategories(item);
-    const effectiveMode = modeOverrides[item.id] || modeExpedition;
-    const effectiveEmail =
-      fabricantEmailOverrides[item.id] ?? emailFabricant;
-
+  ): Promise<{ products: Product[]; inReserve: boolean } | null> => {
     if (!adminToken || adminToken === 'local-admin-session') {
       if (!silent) {
         onError(
-          'Session serveur administrateur requise pour transférer les médias vers le cloud et enregistrer les produits dans Supabase.'
+          'Session serveur administrateur requise pour publier un produit dans le catalogue.'
         );
       }
       return null;
     }
-
-    if (effectiveMode === 'dropshipping' && !effectiveEmail.trim()) {
-      onError(
-        `Renseignez l’e-mail du fabricant pour "${item.title}" avant l’import en dropshipping.`
-      );
-      return null;
-    }
-
+    const category = resolveRowCategory(row);
     const activeVisibleCount =
       existingProducts.filter((p) => !p.isReserveCatalog).length + visibleOffset;
-    const payload = buildStoreProductPayload(
-      item,
-      categories,
-      effectiveMode,
-      effectiveEmail,
-      activeVisibleCount
-    );
-    setImportingIds((prev) => ({ ...prev, [item.id]: true }));
+    const payload = buildStorePayload(row, category, activeVisibleCount);
+
+    setImportingIds((prev) => ({ ...prev, [row.id]: true }));
     if (!silent) {
       setCloudImportProgress({
-        percent: 15,
-        label: `Transfert des médias vers le cloud : ${payload.name.fr.slice(0, 32)}…`,
+        percent: 25,
+        label: `Import en cours : ${payload.name.fr.slice(0, 32)}…`,
       });
     }
-
     try {
       const migrated = await migrateProductMediaToCloud(
         {
@@ -780,19 +619,12 @@ export function CatalogImporterPanel({
         },
         adminToken
       );
-      const finalPayload = {
+      const finalPayload: Product = {
         ...payload,
         image: migrated.image || payload.image,
         gallery: migrated.gallery.length > 0 ? migrated.gallery : payload.gallery,
         videoUrl: migrated.videoUrl || undefined,
       };
-
-      if (!silent) {
-        setCloudImportProgress({
-          percent: 82,
-          label: 'Enregistrement dans Supabase…',
-        });
-      }
 
       const res = await fetch('/api/admin/products', {
         method: 'POST',
@@ -804,147 +636,143 @@ export function CatalogImporterPanel({
       });
       const parsed = await parseSafeJsonResponse<{
         products?: Product[];
-        supabaseSynced?: boolean;
         error?: string;
       }>(res);
-
       if (!res.ok || !parsed.data?.products) {
         if (!silent) {
           onError(
             parsed.data?.error ||
               parsed.rawError ||
-              "Erreur serveur/Supabase lors de l'importation du produit."
+              "Erreur lors de l'importation du produit."
           );
         }
         return null;
       }
-
-      setImportedIds((prev) => ({ ...prev, [item.id]: true }));
+      setImportedIds((prev) => ({ ...prev, [row.id]: true }));
       onProductImported(parsed.data.products);
       emitStoreRefresh('catalog_import', parsed.data.products);
       if (!silent) {
         setCloudImportProgress({ percent: 100, label: 'Import terminé !' });
         onNotify(
-          `"${finalPayload.name.fr}" importé (${finalPayload.isReserveCatalog ? 'placé en stock de réserve — vitrine limitée à 28 articles' : 'publié en vitrine'} · ${migrated.migratedCount} média(s) hébergé(s)).`
+          `"${finalPayload.name.fr}" importé (${
+            finalPayload.isReserveCatalog
+              ? 'stock de réserve'
+              : 'publié en vitrine'
+          }).`
         );
       }
       return {
         products: parsed.data.products,
-        migratedCount: migrated.migratedCount,
-        failedCount: migrated.failedCount,
         inReserve: Boolean(finalPayload.isReserveCatalog),
       };
     } catch {
       if (!silent) {
-        onError(`Impossible d'importer "${item.title}" dans la boutique.`);
+        onError(`Impossible d'importer "${row.title}".`);
       }
       return null;
     } finally {
-      setImportingIds((prev) => ({ ...prev, [item.id]: false }));
+      setImportingIds((prev) => ({ ...prev, [row.id]: false }));
       if (!silent) {
-        setTimeout(() => {
-          setCloudImportProgress({ percent: null, label: '' });
-        }, 1200);
+        setTimeout(
+          () => setCloudImportProgress({ percent: null, label: '' }),
+          1000
+        );
       }
     }
   };
 
-  const handleBulkImportAll = async () => {
-    const candidates = (jobState?.products || []).filter(
-      (p) => !importedIds[p.id]
-    );
+  const handleBulkImport = async () => {
+    const candidates = rows.filter((r) => !importedIds[r.id]);
     if (candidates.length === 0) return;
-
     if (!adminToken || adminToken === 'local-admin-session') {
-      onError(
-        'Session serveur administrateur requise pour migrer les médias vers le cloud et enregistrer les produits dans Supabase.'
-      );
+      onError('Session serveur administrateur requise pour importer les articles.');
       return;
     }
-
     setIsBulkImporting(true);
-    let successCount = 0;
-    let totalMigrated = 0;
-    let totalFailed = 0;
-    let reserveCount = 0;
+    let okCount = 0;
     let visibleAdded = 0;
+    let reserveCount = 0;
     try {
       for (let i = 0; i < candidates.length; i += 1) {
-        const item = candidates[i];
+        const row = candidates[i];
         setCloudImportProgress({
-          percent: Math.round(((i + 0.15) / candidates.length) * 95),
-          label: `Import cloud + Supabase (${i + 1}/${candidates.length}) : ${item.title.slice(0, 32)}…`,
+          percent: Math.round(((i + 0.1) / candidates.length) * 95),
+          label: `Import (${i + 1}/${candidates.length}) : ${row.title.slice(0, 28)}…`,
         });
-        const result = await importSingleProduct(item, true, visibleAdded);
-        if (result) {
-          successCount += 1;
-          totalMigrated += result.migratedCount;
-          totalFailed += result.failedCount;
-          if (result.inReserve) reserveCount += 1;
+        const res = await importSingleRow(row, true, visibleAdded);
+        if (res) {
+          okCount += 1;
+          if (res.inReserve) reserveCount += 1;
           else visibleAdded += 1;
         }
       }
       setCloudImportProgress({ percent: 100, label: 'Import groupé terminé !' });
-      if (successCount > 0) {
+      if (okCount > 0) {
         onNotify(
-          `${successCount} produit(s) importé(s) (${visibleAdded} en vitrine, ${reserveCount} en stock de réserve) · ${totalMigrated} média(s) hébergé(s)${
-            totalFailed > 0 ? ` (${totalFailed} non migré(s))` : ''
-          }.`
+          `${okCount} produit(s) importé(s) (${visibleAdded} vitrine, ${reserveCount} réserve).`
         );
       } else {
-        onError("Aucun produit n'a pu être enregistré dans Supabase.");
+        onError("Aucun produit n'a pu être importé.");
       }
     } finally {
       setIsBulkImporting(false);
-      setTimeout(() => {
-        setCloudImportProgress({ percent: null, label: '' });
-      }, 1400);
+      setTimeout(
+        () => setCloudImportProgress({ percent: null, label: '' }),
+        1200
+      );
     }
   };
 
-  const scrapedProducts = jobState?.products || [];
-  const isJobRunning =
-    jobState?.status === 'queued' || jobState?.status === 'running';
+  const handleDeleteRow = async (row: ExtractedProductRow) => {
+    if (!supabase) return;
+    setDeletingIds((prev) => ({ ...prev, [row.id]: true }));
+    try {
+      const { error } = await supabase
+        .from('extracted_products')
+        .delete()
+        .eq('id', row.id);
+      if (error) {
+        onError("Suppression refusée (vérifiez la règle RLS DELETE sur 'extracted_products').");
+        return;
+      }
+      setRows((prev) => prev.filter((r) => r.id !== row.id));
+    } finally {
+      setDeletingIds((prev) => ({ ...prev, [row.id]: false }));
+    }
+  };
+
+  const visibleCount = existingProducts.filter((p) => !p.isReserveCatalog).length;
+  const reserveCount = existingProducts.length - visibleCount;
 
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bg-[#1E293B] text-white rounded-xl p-6 border border-slate-700 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1 max-w-2xl">
+      <div className="bg-[#0F172A] text-white rounded-xl p-6 border border-slate-700 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1.5 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#10B981]">
-            <DownloadCloud className="w-4 h-4" />
-            <span>Importation Catalogue Externe · Playwright + yt-dlp</span>
+            <Sparkles className="w-4 h-4" />
+            <span>Extracteur Catalogue Léger · Render Free + Supabase</span>
           </div>
           <h2 className="text-xl font-bold">
-            Importer textes, photos HD et vidéos depuis une boutique externe
+            Extraction JSON-LD &amp; URLs directes (sans navigateur lourd)
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Connectez votre microservice Python FastAPI (hébergé sur Railway,
-            Render ou VPS via{' '}
-            <code className="font-mono text-emerald-300">backend_scraper/</code>
-            ), collez simplement l’URL d’une fiche produit, d’une catégorie ou
-            d’une boutique complète et importez textes, photos HD et vidéos en 1
-            clic grâce à l’auto-détection universelle.
+            Propulsé par <code className="font-mono text-emerald-300">curl-cffi</code>{' '}
+            + BeautifulSoup (<code className="font-mono text-emerald-300">backend_scraper/main.py</code>,
+            compatible 512 Mo RAM). Les données sont insérées en tâche de fond dans
+            la table Supabase <code className="font-mono text-emerald-300">extracted_products</code>{' '}
+            puis prêtes à être importées en 1 clic dans votre boutique.
           </p>
         </div>
-        {jobState?.download_ready && (
-          <button
-            type="button"
-            onClick={() => void handleDownloadZip()}
-            disabled={isDownloadingZip}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
-          >
-            {isDownloadingZip ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Archive className="w-4 h-4" />
-            )}
-            <span>Télécharger l’archive ZIP ({scrapedProducts.length})</span>
-          </button>
-        )}
+        <div className="text-right text-xs text-slate-300 space-y-1 bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+          <p className="font-semibold text-white">Catalogue actuel</p>
+          <p className="tabular-nums">
+            {visibleCount} en vitrine · {reserveCount} en réserve
+          </p>
+        </div>
       </div>
 
-      {/* 1. Configuration Serveur Python API & X-API-Key */}
+      {/* 1. Render Endpoint & API_SECRET_KEY Configuration */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-2.5">
@@ -953,28 +781,29 @@ export function CatalogImporterPanel({
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#1E293B]">
-                Configuration du serveur API Python
+                Connexion au microservice Render
               </h3>
               <p className="text-[11px] text-slate-500">
-                Sauvegardée localement dans votre navigateur pour communiquer
-                avec votre backend FastAPI.
+                L&apos;URL et la clé <code className="font-mono">API_SECRET_KEY</code>{' '}
+                sont enregistrées localement dans votre navigateur. Pensez à effacer
+                la clé sur un ordinateur partagé.
               </p>
             </div>
           </div>
-          {connectionBadge && (
+          {healthBadge && (
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
-                connectionBadge.ok
+                healthBadge.ok
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                   : 'bg-rose-50 text-rose-800 border-rose-200'
               }`}
             >
-              {connectionBadge.ok ? (
+              {healthBadge.ok ? (
                 <CheckCircle2 className="w-3.5 h-3.5" />
               ) : (
                 <AlertCircle className="w-3.5 h-3.5" />
               )}
-              {connectionBadge.text}
+              {healthBadge.text}
             </span>
           )}
         </div>
@@ -982,19 +811,19 @@ export function CatalogImporterPanel({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label
-              htmlFor="scraper-api-url"
+              htmlFor="render-url-input"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              URL du serveur API Python (FastAPI) *
+              URL publique du service Render *
             </label>
             <div className="relative">
               <Globe className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                id="scraper-api-url"
+                id="render-url-input"
                 type="url"
-                value={apiUrlInput}
-                onChange={(e) => setApiUrlInput(e.target.value)}
-                placeholder="https://mon-scraper.up.railway.app"
+                value={renderUrlInput}
+                onChange={(e) => setRenderUrlInput(e.target.value)}
+                placeholder="https://liberty-extractor.onrender.com"
                 className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
               />
             </div>
@@ -1002,26 +831,25 @@ export function CatalogImporterPanel({
 
           <div>
             <label
-              htmlFor="scraper-api-key"
+              htmlFor="render-api-key-input"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              Clé API sécurisée (header{' '}
-              <code className="font-mono text-[#059669]">X-API-Key</code>) *
+              Clé secrète (header <code className="font-mono text-[#059669]">x-api-key</code>) *
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                id="scraper-api-key"
+                id="render-api-key-input"
                 type={showApiKey ? 'text' : 'password'}
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder="Votre SCRAPER_API_KEY"
+                placeholder="API_SECRET_KEY (64 caractères hex)"
                 className="w-full pl-9 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
               />
               <button
                 type="button"
                 onClick={() => setShowApiKey((v) => !v)}
-                aria-label="Afficher ou masquer la clé API"
+                aria-label="Afficher ou masquer la clé"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 {showApiKey ? (
@@ -1037,637 +865,427 @@ export function CatalogImporterPanel({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={saveConfigToStorage}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+            onClick={saveConfig}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Enregistrer la config</span>
+            <span>Sauvegarder localement</span>
           </button>
           <button
             type="button"
-            onClick={() => void handleTestConnection()}
-            disabled={testingConnection}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#059669] border border-emerald-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            onClick={() => void handleTestHealth()}
+            disabled={testingHealth}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#059669] border border-emerald-200 text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
-            {testingConnection ? (
+            {testingHealth ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <RefreshCw className="w-3.5 h-3.5" />
+              <Activity className="w-3.5 h-3.5" />
             )}
-            <span>Tester la connexion</span>
+            <span>Tester /health</span>
           </button>
+          {apiKeyInput && (
+            <button
+              type="button"
+              onClick={clearSavedApiKey}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Effacer la clé</span>
+            </button>
+          )}
         </div>
       </section>
 
-      {/* 2. Formulaire d'extraction */}
+      {/* 2. Launch Extraction Form */}
       <form
-        onSubmit={handleStartScrape}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        onSubmit={handleStartExtraction}
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
       >
         <div className="border-b border-slate-200 pb-3">
-          <h3 className="text-base font-bold text-[#1E293B] flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#059669]" />
-            <span>Paramètres d’extraction du catalogue externe</span>
+          <h3 className="text-sm font-bold text-[#1E293B] flex items-center gap-2">
+            <Play className="w-4 h-4 text-[#059669]" />
+            <span>Lancer une extraction vers Supabase (POST /extract)</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Indiquez simplement l’URL d’une fiche produit, d’une collection ou
-            d’une boutique : le moteur détecte automatiquement la structure
-            (Shopify, WooCommerce, PrestaShop, Magento, sur mesure).
+            Priorité aux données structurées JSON-LD avec repli HTML automatique.
+            Maximum 100 fiches par lot, URLs photos/vidéos uniquement.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="md:col-span-2">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="md:col-span-6">
             <label
-              htmlFor="scraper-target-url"
+              htmlFor="extract-target-url"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              URL de la boutique, catégorie ou fiche produit externe *
+              URL de la boutique, catégorie ou fiche produit *
             </label>
             <input
-              id="scraper-target-url"
+              id="extract-target-url"
               type="url"
               required
-              value={targetStoreUrl}
-              onChange={(e) => setTargetStoreUrl(e.target.value)}
-              placeholder="https://boutique-externe.com/vtt-electriques"
+              value={targetUrl}
+              onChange={(e) => setTargetUrl(e.target.value)}
+              placeholder="https://boutique-fournisseur.com/collections/velos-electriques"
               className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
             />
           </div>
 
-          <div>
+          <div className="md:col-span-2">
             <label
-              htmlFor="scraper-profile"
+              htmlFor="extract-max-items"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              Mode d’extraction *
+              Max articles (1–100)
+            </label>
+            <input
+              id="extract-max-items"
+              type="number"
+              min={1}
+              max={100}
+              value={maxItems}
+              onChange={(e) =>
+                setMaxItems(Math.max(1, Math.min(100, Number(e.target.value) || 50)))
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label
+              htmlFor="extract-default-cat"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
+              Catégorie par défaut
             </label>
             <select
-              id="scraper-profile"
-              value={profile}
-              onChange={(e) => setProfile(e.target.value as ScraperProfile)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+              id="extract-default-cat"
+              value={defaultCategory}
+              onChange={(e) =>
+                setDefaultCategory(e.target.value as ProductCategory)
+              }
+              className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
             >
-              <option value="auto">Auto-détection universelle (Recommandé)</option>
-              <option value="shopify">Shopify (/products.json + HD)</option>
-              <option value="woocommerce">WooCommerce (Store API + HTML)</option>
-              <option value="custom">Sélecteurs CSS personnalisés</option>
+              {CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <label
+              htmlFor="extract-exp-mode"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
+              Expédition
+            </label>
+            <select
+              id="extract-exp-mode"
+              value={modeExpedition}
+              onChange={(e) =>
+                setModeExpedition(e.target.value as ExpeditionMode)
+              }
+              className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="stock_propre">Stock propre</option>
+              <option value="dropshipping">Dropshipping</option>
             </select>
           </div>
         </div>
 
-        {profile === 'custom' && (
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1E293B]">
-              <Code2 className="w-4 h-4 text-[#059669]" />
-              <span>Sélecteurs CSS personnalisés</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Liens produits (liste)
-                </label>
-                <input
-                  type="text"
-                  value={customSelectors.product_link}
-                  onChange={(e) =>
-                    setCustomSelectors((p) => ({
-                      ...p,
-                      product_link: e.target.value,
-                    }))
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Titre produit
-                </label>
-                <input
-                  type="text"
-                  value={customSelectors.title}
-                  onChange={(e) =>
-                    setCustomSelectors((p) => ({ ...p, title: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Prix
-                </label>
-                <input
-                  type="text"
-                  value={customSelectors.price}
-                  onChange={(e) =>
-                    setCustomSelectors((p) => ({ ...p, price: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Description
-                </label>
-                <input
-                  type="text"
-                  value={customSelectors.description}
-                  onChange={(e) =>
-                    setCustomSelectors((p) => ({
-                      ...p,
-                      description: e.target.value,
-                    }))
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Images HD
-                </label>
-                <input
-                  type="text"
-                  value={customSelectors.images}
-                  onChange={(e) =>
-                    setCustomSelectors((p) => ({ ...p, images: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Vidéo (src / iframe)
-                </label>
-                <input
-                  type="text"
-                  value={customSelectors.video}
-                  onChange={(e) =>
-                    setCustomSelectors((p) => ({ ...p, video: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label
-              htmlFor="scraper-max-products"
-              className="block text-xs font-semibold text-slate-700 mb-1"
-            >
-              Limite max de produits (recommandé : 5)
-            </label>
-            <input
-              id="scraper-max-products"
-              type="number"
-              min={1}
-              max={200}
-              value={maxProducts}
-              onChange={(e) =>
-                setMaxProducts(Math.max(1, Math.min(200, Number(e.target.value) || 5)))
-              }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Catégories cibles par défaut (multi-sélection possible)
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 rounded-lg border border-slate-300 bg-slate-50">
-              {CATEGORY_OPTIONS.map((opt) => {
-                const checked = defaultCategories.includes(opt.value);
-                return (
-                  <label
-                    key={opt.value}
-                    className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleDefaultCategory(opt.value)}
-                      className="accent-[#059669]"
-                    />
-                    <span className="truncate font-medium">{opt.label}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div>
-              <label
-                htmlFor="scraper-expedition-mode"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Mode d’expédition obligatoire *
-              </label>
-              <select
-                id="scraper-expedition-mode"
-                value={modeExpedition}
-                onChange={(e) =>
-                  setModeExpedition(e.target.value as ExpeditionMode)
-                }
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="stock_propre">Stock propre (Entrepôt)</option>
-                <option value="dropshipping">Dropshipping (Fabricant)</option>
-              </select>
-            </div>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={downloadMedia}
-                onChange={(e) => setDownloadMedia(e.target.checked)}
-                className="rounded border-slate-300 text-[#059669] focus:ring-[#10B981]"
-              />
-              <span>Héberger médias HD &amp; vidéos sur Cloudinary</span>
-            </label>
-          </div>
-        </div>
-
-        {maxProducts > 10 && (
-          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <strong>Attention (Plan gratuit Render — 512 Mo RAM) :</strong>{' '}
-              extraire plus de 10 produits d’un coup peut saturer la mémoire de
-              Chromium. Privilégiez des lots de <strong>5 à 10 produits</strong>{' '}
-              pour une stabilité optimale.
-            </div>
-          </div>
-        )}
-
         {modeExpedition === 'dropshipping' && (
-          <div className="max-w-md">
+          <div className="max-w-sm">
             <label
-              htmlFor="scraper-manufacturer-email"
+              htmlFor="extract-fab-email"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              E-mail du fabricant (obligatoire en dropshipping) *
+              E-mail du fabricant / partenaire *
             </label>
             <input
-              id="scraper-manufacturer-email"
+              id="extract-fab-email"
               type="email"
               required
               value={emailFabricant}
               onChange={(e) => setEmailFabricant(e.target.value)}
-              placeholder="logistique@fabricant.eu"
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+              placeholder="logistique@partenaire.eu"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <p className="text-[11px] text-slate-500">
-            L’extraction s’exécute de façon asynchrone via Playwright (lazy-load
-            + JSON-LD) sans bloquer votre navigateur.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <button
             type="submit"
-            disabled={isStartingScrape || isJobRunning}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+            disabled={isTriggering}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
           >
-            {isStartingScrape || isJobRunning ? (
+            {isTriggering ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Play className="w-4 h-4" />
             )}
-            <span>
-              {isStartingScrape
-                ? 'Démarrage…'
-                : isJobRunning
-                  ? 'Extraction en cours…'
-                  : "Lancer l'extraction"}
-            </span>
+            <span>Lancer l&apos;extraction</span>
           </button>
+
+          {jobStatus && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
+              {isJobActive && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#059669]" />
+              )}
+              <span className="font-semibold">
+                Job {jobStatus.job_id.slice(0, 8)} :
+              </span>
+              <span className="uppercase font-mono text-[11px]">
+                {jobStatus.status}
+              </span>
+              {typeof jobStatus.saved_count === 'number' &&
+                jobStatus.status === 'completed' && (
+                  <span className="text-emerald-700 font-semibold">
+                    ({jobStatus.saved_count} enregistré(s))
+                  </span>
+                )}
+            </div>
+          )}
         </div>
       </form>
 
-      {/* 3. Progression & Logs temps réel */}
-      {jobState && (
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[#1E293B]">
-                  {jobState.stage}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                    jobState.status === 'completed'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : jobState.status === 'failed'
-                        ? 'bg-rose-100 text-rose-800'
-                        : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {jobState.progress}%
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 font-mono">
-                Job ID : {jobState.job_id}
-              </p>
-            </div>
-
-            {jobState.error && (
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{jobState.error}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
-            <div
-              className={`h-full transition-all duration-300 ${
-                jobState.status === 'failed'
-                  ? 'bg-rose-500'
-                  : 'bg-gradient-to-r from-[#059669] to-[#10B981]'
-              }`}
-              style={{ width: `${Math.max(4, Math.min(100, jobState.progress))}%` }}
-            />
-          </div>
-
-          {/* Real-time logs console */}
-          <div className="bg-slate-950 text-slate-200 rounded-xl p-4 border border-slate-800 space-y-2">
-            <div className="flex items-center gap-2 text-[11px] font-bold text-emerald-400 uppercase tracking-wider">
-              <Terminal className="w-3.5 h-3.5" />
-              <span>Journal d’extraction en temps réel</span>
-            </div>
-            <div className="max-h-44 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1">
-              {jobState.logs.map((line, i) => (
-                <div key={`${i}-${line.slice(0, 12)}`} className="break-words">
-                  {line}
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
+      {/* Media upload progress */}
+      {cloudImportProgress.percent !== null && (
+        <MediaUploadProgress
+          percent={cloudImportProgress.percent}
+          label={cloudImportProgress.label}
+        />
       )}
 
-      {/* 4. Aperçu des produits extraits & Importation */}
-      {scrapedProducts.length > 0 && (
-        <section className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      {/* 3. Live Supabase extracted_products Table */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 flex items-center justify-center">
+              <Database className="w-4 h-4" />
+            </div>
             <div>
-              <h3 className="text-base font-bold text-[#1E293B]">
-                Aperçu des produits extraits ({scrapedProducts.length})
+              <h3 className="text-sm font-bold text-[#1E293B]">
+                Résultats en direct · Supabase{' '}
+                <code className="font-mono text-[#059669]">extracted_products</code>{' '}
+                ({rows.length})
               </h3>
-              <p className="text-xs text-slate-500">
-                Vérifiez les photos HD, vidéos et tarifs avant d’importer chaque
-                fiche dans votre boutique.
+              <p className="text-[11px] text-slate-500">
+                Vérifiez les fiches extraites puis importez-les dans la boutique
+                (le surplus est automatiquement placé en stock de réserve).
               </p>
             </div>
+          </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoRefresh}
+                onChange={(e) => setAutoRefresh(e.target.checked)}
+                className="accent-[#059669]"
+              />
+              <span>Auto-actualiser (5s)</span>
+            </label>
             <button
               type="button"
-              onClick={() => void handleBulkImportAll()}
-              disabled={
-                isBulkImporting ||
-                scrapedProducts.every((p) => Boolean(importedIds[p.id]))
-              }
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
+              onClick={() => void fetchExtractedRows()}
+              disabled={isLoadingRows}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
-              {isBulkImporting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <PackagePlus className="w-4 h-4" />
-              )}
-              <span>
-                {isBulkImporting
-                  ? 'Migration cloud & import…'
-                  : `Tout importer dans ma boutique (${scrapedProducts.filter((p) => !importedIds[p.id]).length})`}
-              </span>
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isLoadingRows ? 'animate-spin' : ''}`}
+              />
+              <span>Rafraîchir</span>
             </button>
+            {rows.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleBulkImport()}
+                disabled={isBulkImporting}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {isBulkImporting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <PackagePlus className="w-3.5 h-3.5" />
+                )}
+                <span>Importer tout ({rows.filter((r) => !importedIds[r.id]).length})</span>
+              </button>
+            )}
           </div>
+        </div>
 
-          <MediaUploadProgress
-            percent={cloudImportProgress.percent}
-            label={cloudImportProgress.label || 'Migration Cloudinary & sauvegarde Supabase…'}
-          />
+        {tableError && (
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>{tableError}</span>
+          </div>
+        )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {scrapedProducts.map((item) => {
-              const isImported = Boolean(importedIds[item.id]);
-              const isImporting = Boolean(importingIds[item.id]);
-              const resolvedImages = item.images
-                .map((u) => resolveScrapedMediaUrl(u, normalizedApiUrl))
-                .filter(Boolean);
-              const cover =
-                resolvedImages[0] ||
-                '/src/assets/images/bike_urban_pro_1795076866358.jpg';
-              const safeSource = toSafeHttpHref(item.source_url);
-              const selectedCats = resolveScrapedCategories(item);
-              const itemMode = modeOverrides[item.id] || modeExpedition;
-              const itemFabricantEmail =
-                fabricantEmailOverrides[item.id] ?? emailFabricant;
-              const detectedLabel =
-                item.editorial_category && isEditorialCategoryId(item.editorial_category)
-                  ? getEditorialCategoryLabel(item.editorial_category, 'fr')
-                  : null;
+        {!tableError && rows.length === 0 && !isLoadingRows && (
+          <div className="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+            Aucun article dans <code className="font-mono">extracted_products</code>{' '}
+            pour le moment. Lancez une extraction ci-dessus puis rafraîchissez.
+          </div>
+        )}
 
-              return (
-                <article
-                  key={item.id}
-                  className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col shadow-xs"
-                >
-                  <div className="relative h-48 bg-slate-100">
-                    <ProductImage
-                      src={cover}
-                      alt={item.title}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-semibold">
-                        <ImageIcon className="w-3 h-3" />
-                        {resolvedImages.length} photo
-                        {resolvedImages.length > 1 ? 's' : ''} HD
-                      </span>
-                      {resolvedImages.some(isCloudinaryUrl) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#059669] text-white text-[10px] font-semibold">
-                          Cloudinary
-                        </span>
-                      )}
-                      {item.video_url && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-semibold">
-                          <Film className="w-3 h-3" />
-                          Vidéo
-                        </span>
-                      )}
-                      {item.private_property_only && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-semibold">
-                          Terrain privé (&gt;25 km/h)
-                        </span>
-                      )}
-                    </div>
-                  </div>
+        {rows.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
+                  <th className="py-2 pr-3">Article</th>
+                  <th className="py-2 px-2">Prix</th>
+                  <th className="py-2 px-2">Médias</th>
+                  <th className="py-2 px-2">Catégorie cible</th>
+                  <th className="py-2 px-2">Date</th>
+                  <th className="py-2 pl-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row) => {
+                  const images = safeStringArray(row.images);
+                  const videos = safeStringArray(row.videos);
+                  const safeSource = toSafeHttpHref(row.source_url);
+                  const resolvedCat = resolveRowCategory(row);
+                  const detectedEditorial = resolveEditorialCategoryFromAlias(
+                    `${row.title} ${row.description || ''}`
+                  );
+                  const isImported = Boolean(importedIds[row.id]);
+                  const isImporting = Boolean(importingIds[row.id]);
+                  const isDeleting = Boolean(deletingIds[row.id]);
 
-                  <div className="p-4 flex-1 flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm font-bold text-[#1E293B] line-clamp-2">
-                        {item.title}
-                      </h4>
-                      <span className="text-sm font-extrabold text-[#059669] shrink-0">
-                        {item.price_eur > 0
-                          ? `${item.price_eur.toLocaleString('fr-FR')} €`
-                          : 'Prix à définir'}
-                      </span>
-                    </div>
-
-                    {(detectedLabel || item.brand || item.homologation) && (
-                      <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
-                        {detectedLabel && (
-                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            {detectedLabel}
-                          </span>
-                        )}
-                        {item.brand && (
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                            {item.brand}
-                          </span>
-                        )}
-                        {item.homologation && (
-                          <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
-                            {item.homologation}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span className="font-mono">SKU: {item.sku}</span>
-                      {safeSource && (
-                        <a
-                          href={safeSource}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#059669] hover:underline font-medium"
-                        >
-                          <span>Source</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-slate-600 line-clamp-3">
-                      {item.description || 'Aucune description détectée.'}
-                    </p>
-
-                    {item.video_url && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg truncate">
-                        <Video className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate font-mono">
-                          {resolveScrapedMediaUrl(
-                            item.video_url,
-                            normalizedApiUrl
-                          ) || item.video_url}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="mt-auto pt-2 border-t border-slate-100 space-y-2.5">
-                      <div className="space-y-1">
-                        <span className="block text-[11px] font-semibold text-slate-600">
-                          Catégories d&apos;import :
-                        </span>
-                        <div className="grid grid-cols-2 gap-1">
-                          {CATEGORY_OPTIONS.map((opt) => (
-                            <label
-                              key={opt.value}
-                              className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer truncate"
-                            >
-                              <input
-                                type="checkbox"
-                                disabled={isImported}
-                                checked={selectedCats.includes(opt.value)}
-                                onChange={() =>
-                                  toggleProductCategory(item.id, opt.value)
-                                }
-                                className="accent-[#059669]"
+                  return (
+                    <tr key={row.id} className="hover:bg-slate-50/70 align-middle">
+                      <td className="py-3 pr-3 min-w-[240px]">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                            {images[0] ? (
+                              <ProductImage
+                                src={images[0]}
+                                alt={row.title}
+                                className="w-full h-full object-cover"
                               />
-                              <span className="truncate">{opt.label}</span>
-                            </label>
-                          ))}
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                <ImageIcon className="w-4 h-4" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 line-clamp-1">
+                              {row.title}
+                            </p>
+                            {detectedEditorial && (
+                              <p className="text-[10px] text-emerald-700 font-medium">
+                                Auto : {getEditorialCategoryLabel(detectedEditorial, 'fr')}
+                              </p>
+                            )}
+                            {safeSource && (
+                              <a
+                                href={safeSource}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[10px] text-slate-500 hover:text-[#059669] truncate max-w-[240px]"
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{safeSource}</span>
+                              </a>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      </td>
 
-                      <div className="space-y-1.5">
+                      <td className="py-3 px-2 font-semibold tabular-nums whitespace-nowrap text-slate-800">
+                        {row.price !== null && Number.isFinite(Number(row.price))
+                          ? `${Number(row.price).toLocaleString('fr-FR')} ${row.currency || 'EUR'}`
+                          : 'À vérifier'}
+                      </td>
+
+                      <td className="py-3 px-2 whitespace-nowrap text-slate-600">
+                        <span className="inline-flex items-center gap-1 mr-2">
+                          <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
+                          {images.length}
+                        </span>
+                        {videos.length > 0 && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700">
+                            <Video className="w-3.5 h-3.5" />
+                            {videos.length}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-2">
                         <select
-                          aria-label={`Expédition pour ${item.title}`}
-                          value={itemMode}
-                          disabled={isImported}
+                          value={resolvedCat}
                           onChange={(e) =>
-                            setModeOverrides((prev) => ({
+                            setCategoryOverrides((prev) => ({
                               ...prev,
-                              [item.id]: e.target.value as ExpeditionMode,
+                              [row.id]: e.target.value as ProductCategory,
                             }))
                           }
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-50 font-semibold"
+                          className="px-2 py-1 text-xs border border-slate-300 rounded-md bg-white max-w-[160px]"
                         >
-                          <option value="stock_propre">
-                            Expédition : Stock propre
-                          </option>
-                          <option value="dropshipping">
-                            Expédition : Dropshipping fabricant
-                          </option>
+                          {CATEGORY_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
                         </select>
+                      </td>
 
-                        {itemMode === 'dropshipping' && (
-                          <input
-                            type="email"
-                            disabled={isImported}
-                            value={itemFabricantEmail}
-                            onChange={(e) =>
-                              setFabricantEmailOverrides((prev) => ({
-                                ...prev,
-                                [item.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="E-mail fabricant *"
-                            className="w-full px-2.5 py-1.5 text-xs border border-emerald-300 rounded-lg bg-emerald-50/50"
-                          />
-                        )}
-                      </div>
+                      <td className="py-3 px-2 whitespace-nowrap text-slate-500 tabular-nums">
+                        {formatDateShort(row.created_at)}
+                      </td>
 
-                      <button
-                        type="button"
-                        onClick={() => void importSingleProduct(item)}
-                        disabled={isImported || isImporting || isBulkImporting}
-                        className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          isImported
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-default'
-                            : 'bg-[#059669] hover:bg-[#047857] text-white disabled:opacity-60'
-                        }`}
-                      >
-                        {isImported ? (
-                          <>
-                            <Check className="w-4 h-4" />
-                            <span>Importé dans la boutique</span>
-                          </>
-                        ) : isImporting ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Importation…</span>
-                          </>
-                        ) : (
-                          <>
-                            <PackagePlus className="w-4 h-4" />
-                            <span>Importer dans ma boutique</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+                      <td className="py-3 pl-2 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isImporting || isImported || isBulkImporting}
+                            onClick={() => void importSingleRow(row)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                              isImported
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-slate-900 hover:bg-[#059669] text-white'
+                            }`}
+                          >
+                            {isImporting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isImported ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <PackagePlus className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isImported ? 'Importé' : 'Importer'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => void handleDeleteRow(row)}
+                            title="Retirer de la file"
+                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 }

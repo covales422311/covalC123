@@ -161,7 +161,7 @@ export function applyTrackerBlockingAndActivation(
     (window as unknown as Record<string, unknown>)[`ga-disable-${gaId}`] =
       false;
     gtag('js', new Date());
-    gtag('config', gaId, { anonymize_ip: true });
+    gtag('config', gaId, { anonymize_ip: true, send_page_view: false });
 
     const script = document.createElement('script');
     script.id = 'coval-ga-script';
@@ -209,7 +209,7 @@ export function applyTrackerBlockingAndActivation(
       if (typeof window.fbq === 'function') {
         window.fbq('consent', 'grant');
         window.fbq('init', fbId);
-        window.fbq('track', 'PageView');
+        trackPageView(window.location.pathname + window.location.search);
       }
     };
     document.head.appendChild(fbScript);
@@ -263,6 +263,52 @@ function markPurchaseTracked(transactionId: string): void {
   }
 }
 
+let lastTrackedPageView = '';
+
+function mapToMetaEventName(
+  gaEvent: 'view_item' | 'add_to_cart' | 'begin_checkout' | 'purchase'
+): 'ViewContent' | 'AddToCart' | 'InitiateCheckout' | 'Purchase' {
+  switch (gaEvent) {
+    case 'view_item':
+      return 'ViewContent';
+    case 'add_to_cart':
+      return 'AddToCart';
+    case 'begin_checkout':
+      return 'InitiateCheckout';
+    case 'purchase':
+      return 'Purchase';
+  }
+}
+
+export function trackPageView(path?: string): void {
+  if (typeof window === 'undefined') return;
+  const consent = getStoredConsent();
+  if (!consent?.analytics && !consent?.marketing) return;
+
+  const resolvedPath =
+    path || `${window.location.pathname}${window.location.search}`;
+  const dedupeKey = `${resolvedPath}::${consent.decidedAt}`;
+  if (dedupeKey === lastTrackedPageView) return;
+  lastTrackedPageView = dedupeKey;
+
+  if (consent.analytics) {
+    const gtag = ensureGtagFn();
+    gtag('event', 'page_view', {
+      page_path: resolvedPath,
+      page_location: window.location.href,
+      page_title: typeof document !== 'undefined' ? document.title : '',
+    });
+  }
+
+  if (consent.marketing && typeof window.fbq === 'function') {
+    try {
+      window.fbq('track', 'PageView');
+    } catch {
+      // ignore Meta Pixel runtime errors
+    }
+  }
+}
+
 export function trackEcommerceEvent(params: {
   event: 'view_item' | 'add_to_cart' | 'begin_checkout' | 'purchase';
   value: number;
@@ -281,34 +327,121 @@ export function trackEcommerceEvent(params: {
     markPurchaseTracked(params.transactionId);
   }
 
-  const gtag = ensureGtagFn();
   const currency = params.currency || 'EUR';
-  const payload: Record<string, unknown> = {
-    currency,
-    value: Number(params.value.toFixed(2)),
-    items: params.items,
-  };
-  if (params.transactionId) {
-    payload.transaction_id = params.transactionId;
+  const roundedValue = Number(params.value.toFixed(2));
+
+  if (consent.analytics || consent.marketing) {
+    const gtag = ensureGtagFn();
+    const payload: Record<string, unknown> = {
+      currency,
+      value: roundedValue,
+      items: params.items,
+    };
+    if (params.transactionId) {
+      payload.transaction_id = params.transactionId;
+    }
+    gtag('event', params.event, payload);
+
+    const adsId = getEnvGoogleAdsId();
+    const purchaseLabel = getEnvGoogleAdsPurchaseLabel();
+    if (
+      params.event === 'purchase' &&
+      consent.marketing &&
+      adsId &&
+      purchaseLabel &&
+      params.transactionId
+    ) {
+      gtag('event', 'conversion', {
+        send_to: `${adsId}/${purchaseLabel}`,
+        value: roundedValue,
+        currency,
+        transaction_id: params.transactionId,
+      });
+    }
   }
 
-  gtag('event', params.event, payload);
+  if (consent.marketing && typeof window.fbq === 'function') {
+    try {
+      const metaEvent = mapToMetaEventName(params.event);
+      const metaPayload: Record<string, unknown> = {
+        currency,
+        value: roundedValue,
+        content_type: 'product',
+        content_ids: params.items.map((item) => item.item_id),
+        contents: params.items.map((item) => ({
+          id: item.item_id,
+          quantity: item.quantity,
+          item_price: item.price,
+        })),
+        num_items: params.items.reduce((sum, item) => sum + item.quantity, 0),
+      };
+      if (params.event === 'purchase' && params.transactionId) {
+        metaPayload.order_id = params.transactionId;
+        window.fbq('track', metaEvent, metaPayload, {
+          eventID: params.transactionId,
+        });
+      } else {
+        window.fbq('track', metaEvent, metaPayload);
+      }
+    } catch {
+      // ignore Meta Pixel runtime errors
+    }
+  }
+}
 
-  const adsId = getEnvGoogleAdsId();
-  const purchaseLabel = getEnvGoogleAdsPurchaseLabel();
-  if (
-    params.event === 'purchase' &&
-    consent.marketing &&
-    adsId &&
-    purchaseLabel &&
-    params.transactionId
-  ) {
-    gtag('event', 'conversion', {
-      send_to: `${adsId}/${purchaseLabel}`,
-      value: Number(params.value.toFixed(2)),
-      currency,
-      transaction_id: params.transactionId,
-    });
+export function trackLead(source: string): void {
+  if (typeof window === 'undefined') return;
+  const consent = getStoredConsent();
+  if (!consent?.analytics && !consent?.marketing) return;
+
+  if (consent.analytics) {
+    const gtag = ensureGtagFn();
+    gtag('event', 'generate_lead', { lead_source: source });
+  }
+  if (consent.marketing && typeof window.fbq === 'function') {
+    try {
+      window.fbq('track', 'Lead', { content_name: source });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function trackCompleteRegistration(method = 'email'): void {
+  if (typeof window === 'undefined') return;
+  const consent = getStoredConsent();
+  if (!consent?.analytics && !consent?.marketing) return;
+
+  if (consent.analytics) {
+    const gtag = ensureGtagFn();
+    gtag('event', 'sign_up', { method });
+  }
+  if (consent.marketing && typeof window.fbq === 'function') {
+    try {
+      window.fbq('track', 'CompleteRegistration', { content_name: method });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function trackContact(
+  channel: 'phone' | 'whatsapp' | 'email' | 'form'
+): void {
+  if (typeof window === 'undefined') return;
+  const consent = getStoredConsent();
+  if (!consent?.analytics && !consent?.marketing) return;
+
+  if (consent.analytics) {
+    const gtag = ensureGtagFn();
+    gtag('event', 'contact', { method: channel });
+  }
+  if (consent.marketing && typeof window.fbq === 'function') {
+    try {
+      window.fbq('track', 'Contact', { content_name: channel });
+    } catch {
+      // ignore
+    }
   }
 }
 

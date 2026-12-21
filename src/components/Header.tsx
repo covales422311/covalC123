@@ -116,7 +116,7 @@ export function Header({
   authUserEmail,
   authDisplayName,
   onOpenAuth,
-  companyName = 'FREIHEITSSPORT /LIBERTY SPORT',
+  companyName = 'FREIHEITSSPORT / LIBERTY SPORT',
   branding,
   products,
   t,

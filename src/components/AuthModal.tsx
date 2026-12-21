@@ -30,6 +30,7 @@ import {
   authenticateLocalStaff,
   safeParseJson,
 } from '../services/localAdminFallback';
+import { trackCompleteRegistration } from '../services/consentService';
 
 export interface InstantCustomer {
   id: string;
@@ -546,6 +547,7 @@ export function AuthModal({
           });
 
           if (!error && data.session) {
+            trackCompleteRegistration('email');
             onInstantLogout();
             setPassword('');
             setSuccessMsg(c.registerSuccessInstant);
@@ -590,10 +592,12 @@ export function AuthModal({
           }
 
           // Intercept missing session (email confirmation required) or confirmation error -> instant sign-in
+          trackCompleteRegistration('email');
           completeInstantLogin(cleanEmail, data?.user?.id, cleanName);
           return;
         }
 
+        trackCompleteRegistration('email');
         completeInstantLogin(cleanEmail, undefined, cleanName);
       }
     } catch {
