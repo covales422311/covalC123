@@ -4589,8 +4589,14 @@ export async function createApp(): Promise<express.Express> {
   if (!IS_VERCEL_RUNTIME) {
     if (process.env.NODE_ENV !== 'production') {
       const { createServer: createViteServer } = await import('vite');
+      const enableHmr =
+        process.env.DISABLE_HMR !== 'true' && process.env.ENABLE_HMR === 'true';
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          hmr: enableHmr,
+          ws: enableHmr ? undefined : false,
+        },
         appType: 'spa',
       });
       app.use(vite.middlewares);
