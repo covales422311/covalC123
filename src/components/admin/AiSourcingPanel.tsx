@@ -18,8 +18,14 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
-import { ELECTRIC_SCOOTER_SUBCATEGORIES, type Product } from '../../types/store';
+import type { Product } from '../../types/store';
+import {
+  getParentCategoryLabel,
+  resolveEditorialCategoryFromAlias,
+} from '../../data/taxonomy';
+import { emitStoreRefresh } from '../../services/storeRepository';
 import { migrateProductMediaToCloud } from '../../services/mediaUploadService';
+import { AiProviderSelector } from './AiProviderSelector';
 import {
   buildAlgorithmicMockCategory,
   buildAlgorithmicMockOpportunities,
@@ -42,37 +48,22 @@ interface AiSourcingPanelProps {
   onError: (message: string) => void;
 }
 
+const CATEGORY_TAB_ORDER: SourcingVehicleCategory[] = [
+  'ebikes',
+  'electric_scooters',
+  'scooters',
+  'quadricycles',
+  'evolutive',
+];
+
 const CATEGORY_TABS: Array<{
   id: SourcingVehicleCategory;
   label: string;
   shortLabel: string;
-}> = [
-  {
-    id: 'quadricycles',
-    label: 'Voitures sans permis (L6e)',
-    shortLabel: 'Voitures sans permis',
-  },
-  {
-    id: 'ebikes',
-    label: 'Vélos électriques (VAE / Cargo)',
-    shortLabel: 'Vélos électriques',
-  },
-  {
-    id: 'electric_scooters',
-    label: 'Scooters Électriques (50cc / 125cc)',
-    shortLabel: 'Scooters Élec.',
-  },
-  {
-    id: 'scooters',
-    label: 'Trottinettes électriques',
-    shortLabel: 'Trottinettes électriques',
-  },
-  {
-    id: 'evolutive',
-    label: 'Engins de déplacement évolutifs',
-    shortLabel: 'Engins évolutifs',
-  },
-];
+}> = CATEGORY_TAB_ORDER.map((id) => {
+  const label = getParentCategoryLabel(id, 'fr');
+  return { id, label, shortLabel: label };
+});
 
 function createInstantFallbackCache(): SourcingCacheState {
   const now = new Date().toISOString();
@@ -218,12 +209,8 @@ export function AiSourcingPanel({
         ? ['quadricycles', 'ebikes', 'electric_scooters', 'scooters', 'evolutive']
         : [category];
 
-    // Mode algorithmique local sans timeout : calcul instantané des 2 exemples par catégorie
-    if (
-      connectorConfig.mode === 'algorithmic_mock' ||
-      !adminToken ||
-      adminToken === 'local-admin-session'
-    ) {
+    // Mode local sans session serveur : calcul instantané hors-ligne
+    if (!adminToken || adminToken === 'local-admin-session') {
       const now = new Date().toISOString();
       const nextByCat = { ...cache.byCategory };
       const nextDates = { ...cache.categoryUpdatedAt };
@@ -236,38 +223,16 @@ export function AiSourcingPanel({
         byCategory: nextByCat,
         categoryUpdatedAt: nextDates,
       }));
-
-      // Best-effort non-blocking backend cache sync when server token is active
-      if (adminToken && adminToken !== 'local-admin-session') {
-        for (const cat of targets) {
-          void fetchWithTimeout(
-            '/api/admin/sourcing/analyze-category',
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${adminToken}`,
-              },
-              body: JSON.stringify({
-                category: cat,
-                connectorOverride: { mode: 'algorithmic_mock' },
-              }),
-            },
-            6000
-          ).catch(() => {});
-        }
-      }
-
       setAnalyzingCategory(null);
       onNotify(
         category === 'all'
-          ? 'Aperçu algorithmique prêt : 8 modèles générés (2 exemples par catégorie, 0 ms).'
-          : 'Aperçu algorithmique prêt : 2 modèles de référence générés avec fiche technique & 7 photos.'
+          ? 'Aperçu local prêt : modèles générés sur les 5 catégories.'
+          : 'Aperçu local prêt : 2 modèles de référence générés avec fiche technique.'
       );
       return;
     }
 
-    // Mode Connecteur API Externe : appels séquentiels par catégorie avec garde-fou timeout
+    // Appel serveur : routeur IA gratuit multi-fournisseurs (OpenRouter / Groq / Gemini) ou connecteur externe, avec repli automatique
     try {
       let latestCache = cache;
       for (const cat of targets) {
@@ -291,26 +256,64 @@ export function AiSourcingPanel({
           error?: string;
         }>(res);
         if (!parsed.ok || !parsed.data?.cache) {
-          onError(
-            parsed.rawError ||
-              `Le connecteur externe n’a pas répondu pour ${cat}.`
-          );
-          return;
+          if (connectorConfig.mode === 'external_api') {
+            onError(
+              parsed.rawError ||
+                `Le connecteur externe n’a pas répondu pour ${cat}.`
+            );
+            return;
+          }
+          // Repli déterministe transparent si l'API est indisponible
+          const now = new Date().toISOString();
+          latestCache = {
+            ...latestCache,
+            byCategory: {
+              ...latestCache.byCategory,
+              [cat]: buildAlgorithmicMockCategory(cat),
+            },
+            categoryUpdatedAt: {
+              ...latestCache.categoryUpdatedAt,
+              [cat]: now,
+            },
+          };
+          continue;
         }
         latestCache = parsed.data.cache;
       }
       setCache(latestCache);
       onNotify(
-        category === 'all'
-          ? 'Analyse API externe terminée sur les 5 catégories.'
-          : 'Analyse API externe terminée avec succès.'
+        connectorConfig.mode === 'external_api'
+          ? category === 'all'
+            ? 'Analyse connecteur externe terminée sur les 5 catégories.'
+            : 'Analyse connecteur externe terminée avec succès.'
+          : category === 'all'
+          ? 'Analyse IA Sourcing terminée sur les 5 catégories (avec repli sécurisé si nécessaire).'
+          : 'Analyse IA Sourcing terminée et mise en cache.'
       );
+      return;
     } catch (err) {
-      const msg =
-        err instanceof DOMException && err.name === 'AbortError'
-          ? `Requête interrompue par le garde-fou timeout (${Math.round(connectorConfig.timeoutMs / 1000)}s). Utilisez le mode Aperçu Algorithmique ou vérifiez l'URL du connecteur.`
-          : 'Connexion au connecteur API externe impossible. Basculez sur le mode Aperçu Algorithmique pour travailler hors-ligne.';
-      onError(msg);
+      if (connectorConfig.mode === 'external_api') {
+        const msg =
+          err instanceof DOMException && err.name === 'AbortError'
+            ? `Requête interrompue par le délai maximal (${Math.round(connectorConfig.timeoutMs / 1000)}s).`
+            : 'Connexion au connecteur API externe impossible.';
+        onError(msg);
+        return;
+      }
+      const now = new Date().toISOString();
+      const nextByCat = { ...cache.byCategory };
+      const nextDates = { ...cache.categoryUpdatedAt };
+      for (const cat of targets) {
+        nextByCat[cat] = buildAlgorithmicMockCategory(cat);
+        nextDates[cat] = now;
+      }
+      setCache((prev) => ({
+        ...prev,
+        byCategory: nextByCat,
+        categoryUpdatedAt: nextDates,
+      }));
+      onNotify('Aperçu généré localement (serveur momentanément inaccessible).');
+      return;
     } finally {
       setAnalyzingCategory(null);
     }
@@ -434,9 +437,18 @@ export function AiSourcingPanel({
         sku: item.sku,
         category: item.category,
         subCategory:
-          item.category === 'electric_scooters'
-            ? ELECTRIC_SCOOTER_SUBCATEGORIES[0]
-            : undefined,
+          resolveEditorialCategoryFromAlias(
+            `${item.name.fr} ${item.subtitle.fr} ${item.homologation.fr}`
+          ) ||
+          (item.category === 'electric_scooters'
+            ? 'escooter_50'
+            : item.category === 'quadricycles'
+            ? 'quad_l6e'
+            : item.category === 'scooters'
+            ? 'kick_scooter'
+            : item.category === 'ebikes'
+            ? 'ebike_urban'
+            : 'accessories_parts'),
         name: item.name,
         subtitle: item.subtitle,
         description: item.description,
@@ -521,8 +533,9 @@ export function AiSourcingPanel({
       }
       setImportedIds((prev) => ({ ...prev, [item.id]: true }));
       onProductImported(parsed.data.products);
+      emitStoreRefresh('catalog_import', parsed.data.products);
       onNotify(
-        `"${item.name.fr}" importé dans Supabase (${resolvedGallery.length} photos · ${migrated.migratedCount} hébergée(s) sur le cloud).`
+        `"${item.name.fr}" importé avec succès (${resolvedGallery.length} photos · ${migrated.migratedCount} hébergée(s) sur le cloud).`
       );
     } catch {
       onError("Impossible d'importer le produit dans Supabase pour le moment.");
@@ -846,12 +859,17 @@ export function AiSourcingPanel({
               </span>
             </h2>
             <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
-              Interface modulaire anti-timeout configurée avec{' '}
-              <strong>2 exemples algorithmiques par catégorie</strong> et une
-              structure prête à connecter une API externe (Google Search ou flux
-              fournisseurs B2B).
+              Interface modulaire anti-timeout branchée sur le routeur IA serveur
+              (modèles gratuits OpenRouter, Groq, Gemini avec repli automatique)
+              ou sur votre flux fournisseurs externe.
             </p>
           </div>
+
+          <AiProviderSelector
+            adminToken={adminToken}
+            onNotify={onNotify}
+            onError={onError}
+          />
 
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
             <button

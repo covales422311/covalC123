@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { Product } from '../../types/store';
+import { emitStoreRefresh } from '../../services/storeRepository';
 
 interface PreviewRow {
   productId: string;
@@ -181,6 +182,7 @@ export function BulkPricingPanel({
       }
       if (Array.isArray(data.products)) {
         onProductsUpdated(data.products);
+        emitStoreRefresh('bulk_pricing', data.products);
       }
       setHasRollback(Boolean(data.hasRollback));
       setLatestRevision(data.latest || null);
@@ -226,6 +228,7 @@ export function BulkPricingPanel({
       }
       if (Array.isArray(data.products)) {
         onProductsUpdated(data.products);
+        emitStoreRefresh('bulk_pricing', data.products);
       }
       setHasRollback(Boolean(data.hasRollback));
       setLatestRevision(data.latest || null);

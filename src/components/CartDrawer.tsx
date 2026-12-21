@@ -594,7 +594,13 @@ export function CartDrawer({
           <div className="border-t border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-3">
             <div className="space-y-1.5 text-xs sm:text-sm">
               <div className="flex justify-between text-slate-600">
-                <span>Valeur des marchandises TVA incluse</span>
+                <span>
+                  {language === 'de'
+                    ? 'Warenwert inkl. MwSt.'
+                    : language === 'en'
+                    ? 'Merchandise value (incl. VAT)'
+                    : 'Valeur des marchandises TVA incluse'}
+                </span>
                 <span className="font-mono font-semibold text-[#1E293B] tabular-nums">
                   {formatPrice(subtotalEur, currency, language)}
                 </span>
@@ -602,10 +608,20 @@ export function CartDrawer({
 
               {hasBulkyItems && (
                 <div className="flex justify-between text-slate-600">
-                  <span>Colis volumineux (marchandises encombrantes)</span>
+                  <span>
+                    {language === 'de'
+                      ? 'Sperrgut-Zuschlag'
+                      : language === 'en'
+                      ? 'Bulky freight handling'
+                      : 'Colis volumineux (marchandises encombrantes)'}
+                  </span>
                   <span className="font-mono font-semibold text-[#1E293B] tabular-nums">
                     {computedBulkyEur === 0
-                      ? 'Inclus (0,00 €)'
+                      ? language === 'de'
+                        ? 'Inklusive (0,00 €)'
+                        : language === 'en'
+                        ? 'Included (€0.00)'
+                        : 'Inclus (0,00 €)'
                       : formatPrice(computedBulkyEur, currency, language)}
                   </span>
                 </div>
@@ -614,7 +630,13 @@ export function CartDrawer({
               <div className="flex items-center justify-between gap-2 text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
                   <Truck className="w-4 h-4 text-[#059669] shrink-0" />
-                  <span>Frais d’expédition</span>
+                  <span>
+                    {language === 'de'
+                      ? 'Versandkosten'
+                      : language === 'en'
+                      ? 'Shipping'
+                      : 'Frais d’expédition'}
+                  </span>
                 </span>
                 <span className="font-mono font-semibold text-[#1E293B] tabular-nums">
                   {isFreeShipping
@@ -625,7 +647,13 @@ export function CartDrawer({
 
               {shippingBreakdown.registrationFeeEur > 0 && (
                 <div className="flex justify-between text-amber-800 text-xs font-semibold">
-                  <span>Mise à la route et immatriculation</span>
+                  <span>
+                    {language === 'de'
+                      ? 'Zulassung & Bereitstellung'
+                      : language === 'en'
+                      ? 'Registration & road setup'
+                      : 'Mise à la route et immatriculation'}
+                  </span>
                   <span className="font-mono tabular-nums">
                     {formatPrice(shippingBreakdown.registrationFeeEur, currency, language)}
                   </span>
@@ -634,7 +662,13 @@ export function CartDrawer({
 
               {discountEur > 0 && (
                 <div className="flex justify-between text-red-600 font-semibold">
-                  <span>Remise promo ({promoCheck.code} · -{promoCheck.discountPercent}%)</span>
+                  <span>
+                    {language === 'de'
+                      ? `Rabattcode (${promoCheck.code} · -${promoCheck.discountPercent}%)`
+                      : language === 'en'
+                      ? `Promo discount (${promoCheck.code} · -${promoCheck.discountPercent}%)`
+                      : `Remise promo (${promoCheck.code} · -${promoCheck.discountPercent}%)`}
+                  </span>
                   <span className="font-mono tabular-nums">
                     -{formatPrice(discountEur, currency, language)}
                   </span>
@@ -642,7 +676,13 @@ export function CartDrawer({
               )}
 
               <div className="flex justify-between items-baseline pt-2.5 border-t border-slate-200 text-base font-bold text-[#1E293B]">
-                <span>Montant total TVA incluse</span>
+                <span>
+                  {language === 'de'
+                    ? 'Gesamtbetrag inkl. MwSt.'
+                    : language === 'en'
+                    ? 'Total (incl. VAT)'
+                    : 'Montant total TVA incluse'}
+                </span>
                 <span className="font-mono text-lg tabular-nums">
                   {formatPrice(totalTtcEur, currency, language)}
                 </span>
@@ -655,9 +695,25 @@ export function CartDrawer({
               onClick={() => onProceedToCheckout(activeItems)}
               className="w-full py-3.5 bg-[var(--brand-accent,#059669)] hover:bg-[var(--brand-accent-hover,#047857)] disabled:opacity-50 text-white text-sm font-bold rounded-lg transition-colors cursor-pointer"
             >
-              Paiement ({activeItems.reduce((s, i) => s + i.quantity, 0)} article
-              {activeItems.reduce((s, i) => s + i.quantity, 0) > 1 ? 's' : ''})
+              {(() => {
+                const qty = activeItems.reduce((s, i) => s + i.quantity, 0);
+                if (language === 'de') {
+                  return `Zur Kasse (${qty} Artikel)`;
+                }
+                if (language === 'en') {
+                  return `Checkout (${qty} item${qty > 1 ? 's' : ''})`;
+                }
+                return `Paiement (${qty} article${qty > 1 ? 's' : ''})`;
+              })()}
             </button>
+
+            <p className="text-[11px] text-center text-slate-500">
+              {language === 'de'
+                ? 'Sichere Zahlung · 2 Jahre Garantie · 14 Tage Widerrufsrecht'
+                : language === 'en'
+                ? 'Secure payment · 2-year warranty · 14-day returns'
+                : 'Paiement sécurisé · Garantie 2 ans · Rétractation 14 jours'}
+            </p>
           </div>
         )}
       </div>

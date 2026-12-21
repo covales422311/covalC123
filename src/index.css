@@ -74,9 +74,59 @@
   animation-play-state: paused;
 }
 
+@keyframes campaignSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes campaignShimmer {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+@keyframes campaignProgressFill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.campaign-slide-in {
+  animation: campaignSlideIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.campaign-shimmer-sheen {
+  animation: campaignShimmer 6.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.campaign-progress-bar {
+  transform-origin: left center;
+  animation: campaignProgressFill var(--campaign-duration, 6000ms) linear both;
+}
+
+.campaign-anim-paused {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .editorial-ken-burns,
-  .editorial-marquee-track {
+  .editorial-marquee-track,
+  .campaign-slide-in,
+  .campaign-shimmer-sheen,
+  .campaign-progress-bar {
     animation: none !important;
     transform: none !important;
   }

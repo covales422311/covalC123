@@ -781,7 +781,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
   },
   en: {
     nav: {
-      searchPlaceholder: 'Search electric bikes, licence-free cars L6e, batteries, SKU...',
+      searchPlaceholder: 'Search electric bikes, licence-free cars L6e, batteries, reference...',
       allCategories: 'All Categories',
       ebikes: 'Electric Bikes',
       quadricycles: 'Licence-Free Cars',
@@ -906,7 +906,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     },
     pdp: {
       close: 'Close product sheet',
-      sku: 'SKU',
+      sku: 'Ref.',
       verifiedReviews: 'verified reviews',
       financingPrefix: 'or',
       financingSuffix: '/ mo in 3 interest-free installments',

@@ -44,24 +44,24 @@ import {
   DownloadCloud,
   Tag,
   LayoutTemplate,
+  LayoutDashboard,
   Eraser,
 } from 'lucide-react';
-import {
-  ELECTRIC_SCOOTER_SUBCATEGORIES,
-  type AdminSessionInfo,
-  type AdminStockAlert,
-  type EmailDispatchLog,
-  type ExpeditionMode,
-  type HeroSlide,
-  type HostedMediaItem,
-  type OrderFulfillmentStatus,
-  type OrderPaymentStatus,
-  type OrderRecord,
-  type Product,
-  type ProductCategory,
-  type StaffPermissions,
-  type StoreSettings,
-  type SupplierPartner,
+import type {
+  AdminSessionInfo,
+  AdminStockAlert,
+  EmailDispatchLog,
+  ExpeditionMode,
+  HeroSlide,
+  HostedMediaItem,
+  OrderFulfillmentStatus,
+  OrderPaymentStatus,
+  OrderRecord,
+  Product,
+  ProductCategory,
+  StaffPermissions,
+  StoreSettings,
+  SupplierPartner,
 } from '../types/store';
 import {
   getLocalFallbackOrders,
@@ -112,6 +112,7 @@ import { EmailTemplatesPanel } from './admin/EmailTemplatesPanel';
 import { HomeLayoutManagerPanel } from './admin/HomeLayoutManagerPanel';
 import { CatalogCleanupPanel } from './admin/CatalogCleanupPanel';
 import { VideoFlowStudioPanel } from './admin/VideoFlowStudioPanel';
+import { AdminOverviewDashboard } from './admin/AdminOverviewDashboard';
 import { MediaUploadProgress } from './admin/MediaUploadProgress';
 import { parseSafeVideoSource } from '../utils/videoUrl';
 import {
@@ -133,6 +134,7 @@ interface AdminPageProps {
 }
 
 type AdminTab =
+  | 'overview'
   | 'legal'
   | 'studio'
   | 'home_layout'
@@ -324,7 +326,7 @@ export function AdminPage({
   const hideRevenue = !isRoot && Boolean(perms.hideRevenue);
   const hideCatalog = !isRoot && Boolean(perms.hideCatalog);
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('legal');
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [paymentHubSection, setPaymentHubSection] =
     useState<PaymentHubSubSection>('dashboard');
   const [catalogOrdersSubTab, setCatalogOrdersSubTab] =
@@ -680,6 +682,7 @@ export function AdminPage({
     if (!session || session.role === 'root') return;
     const p = session.permissions;
     const tabAllowed: Record<AdminTab, boolean> = {
+      overview: true,
       legal: p.manageSettings,
       studio: p.manageBranding,
       home_layout: p.manageBranding || p.manageSettings,
@@ -2004,211 +2007,292 @@ export function AdminPage({
               </div>
             )}
 
-            {/* RBAC-Aware Navigation */}
+            {/* Grouped RBAC-Aware Executive Navigation */}
             <nav
-              aria-label="Sections de configuration"
-              className="flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-xs"
+              aria-label="Sections d’administration"
+              className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs space-y-2.5"
             >
-              {can('manageSettings') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('legal')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'legal'
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Building2 className="w-4 h-4 shrink-0" />
-                  <span>Identité, Logo &amp; Thème</span>
-                </button>
-              )}
-              {can('manageBranding') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('studio')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'studio'
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Sliders className="w-4 h-4 shrink-0" />
-                  <span>Style &amp; Facturation</span>
-                </button>
-              )}
-              {(can('manageBranding') || can('manageSettings')) && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('home_layout')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'home_layout'
-                      ? 'bg-[#059669] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <LayoutTemplate className="w-4 h-4 shrink-0" />
-                  <span>Mise en page Accueil</span>
-                </button>
-              )}
-              {isRoot && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('staff')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'staff'
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <UserCog className="w-4 h-4 shrink-0" />
-                  <span>Gestion du Staff</span>
-                </button>
-              )}
-              {can('manageCommunications') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('comms')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'comms'
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Mail className="w-4 h-4 shrink-0" />
-                  <span>Emails &amp; Modèles</span>
-                </button>
-              )}
-              {can('managePayments') && (
-                <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {/* Pilotage */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1.5">
+                    Pilotage
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('payments')}
-                    className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'payments'
-                        ? 'bg-[#1E293B] text-white'
+                    onClick={() => setActiveTab('overview')}
+                    className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'overview'
+                        ? 'bg-[#003314] text-white'
                         : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    <CreditCard className="w-4 h-4 shrink-0" />
-                    <span>Passerelles (API Keys)</span>
+                    <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                    <span>Vue d’ensemble</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentHubSection('gateways');
-                      setActiveTab('payment_hub');
-                    }}
-                    className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'payment_hub'
-                        ? 'bg-[#059669] text-white'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Wallet className="w-4 h-4 shrink-0" />
-                    <span>Gestion des Paiements (11)</span>
-                  </button>
-                </>
-              )}
-              {can('manageSettings') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('logistics')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'logistics'
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Truck className="w-4 h-4 shrink-0" />
-                  <span>Livraison &amp; Taxes</span>
-                </button>
-              )}
-              {(!hideCatalog || can('viewOrders')) && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('catalog_orders')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'catalog_orders'
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Package className="w-4 h-4 shrink-0" />
-                  <span>Catalogue &amp; Commandes</span>
-                </button>
-              )}
-              {(can('manageBranding') || can('manageSettings') || can('editCatalog')) && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('campaigns')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'campaigns'
-                      ? 'bg-[#059669] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Tag className="w-4 h-4 shrink-0" />
-                  <span>Campagnes &amp; Promos</span>
-                </button>
-              )}
-              {(can('editCatalog') || can('manageXpAkontche')) && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('catalog_import')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'catalog_import'
-                      ? 'bg-[#059669] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <DownloadCloud className="w-4 h-4 shrink-0" />
-                  <span>Importation Catalogue</span>
-                </button>
-              )}
-              {can('editCatalog') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('cleanup')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'cleanup'
-                      ? 'bg-red-600 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Eraser className="w-4 h-4 shrink-0" />
-                  <span>Nettoyage</span>
-                </button>
-              )}
-              {(can('manageBranding') || can('manageSettings') || can('editCatalog')) && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('video_flow')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'video_flow'
-                      ? 'bg-[#059669] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Film className="w-4 h-4 shrink-0" />
-                  <span>Studio Vidéo</span>
-                </button>
-              )}
-              {can('manageXpAkontche') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('ai_sourcing')}
-                  className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'ai_sourcing'
-                      ? 'bg-[#059669] text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Globe className="w-4 h-4 shrink-0" />
-                  <span>Sourcing &amp; Veille IA</span>
-                </button>
-              )}
+                </div>
+
+                {/* Catalogue & Sourcing */}
+                {(!hideCatalog ||
+                  can('viewOrders') ||
+                  can('editCatalog') ||
+                  can('manageXpAkontche')) && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-l border-slate-200 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                      Catalogue
+                    </span>
+                    {(!hideCatalog || can('viewOrders')) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('catalog_orders')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'catalog_orders'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Package className="w-3.5 h-3.5 shrink-0" />
+                        <span>Catalogue &amp; Commandes</span>
+                        {!hideCatalog && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 tabular-nums font-bold">
+                            {products.length}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    {(can('editCatalog') || can('manageXpAkontche')) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('catalog_import')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'catalog_import'
+                            ? 'bg-[#059669] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <DownloadCloud className="w-3.5 h-3.5 shrink-0" />
+                        <span>Importation</span>
+                      </button>
+                    )}
+                    {can('manageXpAkontche') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('ai_sourcing')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'ai_sourcing'
+                            ? 'bg-[#059669] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Globe className="w-3.5 h-3.5 shrink-0" />
+                        <span>Sourcing IA</span>
+                      </button>
+                    )}
+                    {can('editCatalog') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('cleanup')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'cleanup'
+                            ? 'bg-red-600 text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Eraser className="w-3.5 h-3.5 shrink-0" />
+                        <span>Nettoyage</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Marketing & Studio */}
+                {(can('manageBranding') ||
+                  can('manageSettings') ||
+                  can('editCatalog') ||
+                  can('manageCommunications')) && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-l border-slate-200 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                      Marketing
+                    </span>
+                    {(can('manageBranding') || can('manageSettings') || can('editCatalog')) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('campaigns')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'campaigns'
+                            ? 'bg-[#059669] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5 shrink-0" />
+                        <span>Campagnes</span>
+                      </button>
+                    )}
+                    {(can('manageBranding') || can('manageSettings')) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('home_layout')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'home_layout'
+                            ? 'bg-[#059669] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <LayoutTemplate className="w-3.5 h-3.5 shrink-0" />
+                        <span>Accueil</span>
+                      </button>
+                    )}
+                    {can('manageBranding') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('studio')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'studio'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Sliders className="w-3.5 h-3.5 shrink-0" />
+                        <span>Style &amp; Factures</span>
+                      </button>
+                    )}
+                    {(can('manageBranding') || can('manageSettings') || can('editCatalog')) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('video_flow')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'video_flow'
+                            ? 'bg-[#059669] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Film className="w-3.5 h-3.5 shrink-0" />
+                        <span>Studio Vidéo</span>
+                      </button>
+                    )}
+                    {can('manageCommunications') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('comms')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'comms'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Mail className="w-3.5 h-3.5 shrink-0" />
+                        <span>Emails</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Paiements & Logistique */}
+                {(can('managePayments') || can('manageSettings')) && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-l border-slate-200 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                      Finance
+                    </span>
+                    {can('managePayments') && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentHubSection('gateways');
+                            setActiveTab('payment_hub');
+                          }}
+                          className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            activeTab === 'payment_hub'
+                              ? 'bg-[#059669] text-white'
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span>Hub Paiements (11)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('payments')}
+                          className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            activeTab === 'payments'
+                              ? 'bg-[#1E293B] text-white'
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                          <span>Clés Passerelles</span>
+                        </button>
+                      </>
+                    )}
+                    {can('manageSettings') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('logistics')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'logistics'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Truck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Livraison &amp; Taxes</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Équipe & Légal */}
+                {(can('manageSettings') || isRoot) && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-l border-slate-200 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                      Gouvernance
+                    </span>
+                    {can('manageSettings') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('legal')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'legal'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Building2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Identité &amp; Thème</span>
+                      </button>
+                    )}
+                    {isRoot && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('staff')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          activeTab === 'staff'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <UserCog className="w-3.5 h-3.5 shrink-0" />
+                        <span>Équipe (RBAC)</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </nav>
+
+            {/* TAB 0: VUE D'ENSEMBLE EXÉCUTIVE */}
+            {activeTab === 'overview' && (
+              <AdminOverviewDashboard
+                token={token || ''}
+                products={products}
+                stockAlerts={stockAlerts}
+                isRoot={isRoot}
+                hideRevenue={hideRevenue}
+                hideCatalog={hideCatalog}
+                can={(perm) => can(perm as keyof StaffPermissions)}
+                onNavigateTab={(nextTab) => setActiveTab(nextTab)}
+              />
+            )}
 
             {/* TAB 1: IDENTITÉ LÉGALE & CONTACT */}
             {activeTab === 'legal' && (
@@ -4519,9 +4603,6 @@ export function AdminPage({
                           <option key={cat.id} value={cat.id}>
                             {cat.label.fr}
                           </option>
-                        ))}
-                        {ELECTRIC_SCOOTER_SUBCATEGORIES.map((sub) => (
-                          <option key={sub} value={sub} />
                         ))}
                       </datalist>
 

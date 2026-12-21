@@ -833,7 +833,7 @@ export function CustomerAccountPortal({
           {serializedDossiers.length > 0 && (
             <div className="pt-3 border-t border-slate-200 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                Dossiers sérialisés (VIN / COC / Passeport Batterie UE)
+                Documents officiels de vos véhicules (VIN / COC / Passeport batterie)
               </h4>
               {serializedDossiers.map((d) => (
                 <div

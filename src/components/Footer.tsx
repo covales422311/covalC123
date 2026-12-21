@@ -207,9 +207,9 @@ export function Footer({
   };
 
   const cookieButtonLabel: Record<Language, string> = {
-    fr: 'Gestion des cookies (CMP)',
-    de: 'Cookie-Einstellungen (CMP)',
-    en: 'Cookie Preferences (CMP)',
+    fr: 'Gestion des cookies',
+    de: 'Cookie-Einstellungen',
+    en: 'Cookie Preferences',
   };
 
   return (

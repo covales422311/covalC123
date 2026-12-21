@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { GoogleGenAI, Type } from '@google/genai';
 import { resolveServerDataDir } from './dataDir.ts';
+import { generateJsonWithFallback } from './aiProvider.ts';
 import type { Product } from '../src/types/store.ts';
 
 export interface StoryboardScene {
@@ -151,19 +151,18 @@ export async function generateAdScriptWithGemini(params: {
   voiceover: string;
   prompt: string;
   storyboardScenes: StoryboardScene[];
+  providerUsed: string;
+  modelUsed: string;
 }> {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const modelName = (process.env.GEMINI_DEFAULT_MODEL || 'gemini-2.5-flash').trim();
-
   const buildDeterministicFallback = () => {
     const label = params.product?.name.fr || params.companyName;
     const priceLine = params.product
       ? `${params.product.priceEur.toLocaleString('fr-FR')} € TTC · ${params.product.highlights.range.fr}`
-      : 'Mobilité électrique homologuée UE · Expédition hubs FR/DE';
+      : 'Mobilité électrique homologuée UE · Expédition suivie France & Allemagne';
     return {
       title: `Spot ${params.aspectRatio} — ${label}`,
       hook: `Passez à la mobilité électrique fiable`,
-      voiceover: `${label}. ${priceLine}. Garantie légale, traçabilité batterie UE et livraison assurée depuis Sélestat (FR) et Munich (DE).`,
+      voiceover: `${label}. ${priceLine}. Garantie légale, passeport batterie UE et livraison assurée depuis Sélestat (France) et Munich (Allemagne).`,
       prompt: `Plan d'ouverture lumineux sur ${label} en environnement urbain européen (${params.aspectRatio}, ${params.durationLabel}, ton ${params.tone}). Zoom technique sur l'autonomie et la recharge, plan final avec logo et appel à l'action catalogue.`,
       storyboardScenes: [
         {
@@ -179,83 +178,60 @@ export async function generateAdScriptWithGemini(params: {
         {
           timecode: '00:10–00:15',
           shot: 'Packshot épuré + signature marque',
-          caption: `${params.companyName} · Stock réel FR / DE`,
+          caption: `${params.companyName} · Stock réel France / Allemagne`,
         },
       ],
     };
   };
 
-  if (!apiKey || apiKey.startsWith('MY_GEMINI_')) {
-    console.warn('[AI VideoFlow] GEMINI_API_KEY absent — repli déterministe activé.');
-    return buildDeterministicFallback();
-  }
-
   const productContext = params.product
     ? `Produit : ${params.product.name.fr} (${params.product.sku}) — Prix exact ${params.product.priceEur} € TTC (ne jamais inventer de prix différent). Stock réel : ${params.product.stockCount} unité(s). Points forts : ${params.product.highlights.range.fr}, ${params.product.highlights.power.fr}, ${params.product.highlights.maxSpeed.fr}. Homologation : ${params.product.homologation.fr}. Sous-titre : ${params.product.subtitle.fr}.`
     : `Vitrine de marque ${params.companyName} (vélos électriques, trottinettes, scooters L1e/L3e, quadricycles sans permis L6e/L7e et accessoires).`;
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18000);
-    const response = await ai.models
-      .generateContent({
-        model: modelName,
-        contents: `Tu es directeur artistique publicitaire e-commerce pour ${params.companyName}.
-Rédige un concept vidéo publicitaire complet en français (${params.aspectRatio}, durée cible ${params.durationLabel}, tonalité : ${params.tone}).
+  const result = await generateJsonWithFallback<{
+    title: string;
+    hook: string;
+    voiceover: string;
+    prompt: string;
+    storyboardScenes: StoryboardScene[];
+  }>({
+    taskLabel: 'VideoFlow',
+    systemInstruction:
+      'Tu es directeur artistique publicitaire e-commerce. Réponds uniquement en JSON valide respectant les clés demandées. Ne jamais inventer de prix, de stock ni de certificat COC.',
+    prompt: `Rédige un concept vidéo publicitaire complet en français (${params.aspectRatio}, durée cible ${params.durationLabel}, tonalité : ${params.tone}) pour ${params.companyName}.
 ${productContext}
 ${params.customGoal ? `Brief complémentaire : ${params.customGoal}` : ''}
-Garde-fous stricts : ne jamais inventer de prix, de stock ni de certificat COC absent des données fournies. Ce contenu est un brouillon soumis à validation humaine avant publication.
-Retourne strictement un objet JSON avec : title (titre court du projet), hook (accroche commerciale 5-8 mots), voiceover (texte voix-off complet synchronisé à la durée), prompt (description visuelle détaillée du tournage ou plan caméra plan par plan), et storyboardScenes (tableau de 3 à 4 plans avec timecode, shot, caption).`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              hook: { type: Type.STRING },
-              voiceover: { type: Type.STRING },
-              prompt: { type: Type.STRING },
-              storyboardScenes: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    timecode: { type: Type.STRING },
-                    shot: { type: Type.STRING },
-                    caption: { type: Type.STRING },
-                  },
-                  required: ['timecode', 'shot', 'caption'],
-                },
-              },
-            },
-            required: ['title', 'hook', 'voiceover', 'prompt', 'storyboardScenes'],
-          },
-        },
-      })
-      .finally(() => clearTimeout(timer));
+Ce contenu est un brouillon soumis à validation humaine avant publication.
+Retourne strictement un objet JSON avec : title (string), hook (string 5-8 mots), voiceover (string), prompt (string), storyboardScenes (tableau de 3 à 4 objets { timecode, shot, caption }).`,
+    fallbackData: buildDeterministicFallback,
+    timeoutMs: 18000,
+    validate: (raw) => {
+      if (!raw || typeof raw !== 'object') return null;
+      const obj = raw as Record<string, unknown>;
+      const fb = buildDeterministicFallback();
+      const scenes = Array.isArray(obj.storyboardScenes)
+        ? obj.storyboardScenes
+            .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+            .map((s) => ({
+              timecode: String(s.timecode || '00:00–00:05'),
+              shot: String(s.shot || 'Plan produit'),
+              caption: String(s.caption || params.companyName),
+            }))
+        : fb.storyboardScenes;
+      if (!obj.title && !obj.voiceover && !obj.prompt) return null;
+      return {
+        title: String(obj.title || fb.title),
+        hook: String(obj.hook || fb.hook),
+        voiceover: String(obj.voiceover || fb.voiceover),
+        prompt: String(obj.prompt || fb.prompt),
+        storyboardScenes: scenes.length > 0 ? scenes : fb.storyboardScenes,
+      };
+    },
+  });
 
-    const text = (response.text || '').trim();
-    if (!text) {
-      throw new Error('Réponse vide reçue du service de rédaction.');
-    }
-    const parsed = JSON.parse(text) as {
-      title: string;
-      hook: string;
-      voiceover: string;
-      prompt: string;
-      storyboardScenes: StoryboardScene[];
-    };
-    return parsed;
-  } catch (err) {
-    console.warn(
-      '[AI VideoFlow] Indisponibilité Gemini — repli déterministe:',
-      err instanceof Error ? err.message : String(err)
-    );
-    return buildDeterministicFallback();
-  }
+  return {
+    ...result.data,
+    providerUsed: result.providerUsed,
+    modelUsed: result.modelUsed,
+  };
 }

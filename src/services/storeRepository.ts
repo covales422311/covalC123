@@ -17,6 +17,58 @@ const LEGACY_PRODUCTS_LS_KEY = 'coval_products_v3';
 const LEGACY_PRODUCTS_LOCAL_DIRTY_KEY = 'coval_products_local_v3';
 const ORDERS_LS_KEY = 'coval_orders_v2';
 
+export const STORE_REFRESH_EVENT = 'coval:store-refresh';
+
+export type StoreRefreshReason =
+  | 'catalog_import'
+  | 'product_update'
+  | 'product_delete'
+  | 'reclassify'
+  | 'cleanup'
+  | 'bulk_pricing'
+  | 'settings_update'
+  | 'campaigns_update'
+  | 'manual';
+
+export interface StoreRefreshDetail {
+  reason: StoreRefreshReason;
+  timestamp: number;
+  products?: Product[];
+}
+
+export function emitStoreRefresh(
+  reason: StoreRefreshReason,
+  products?: Product[]
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const detail: StoreRefreshDetail = {
+      reason,
+      timestamp: Date.now(),
+      products,
+    };
+    window.dispatchEvent(new CustomEvent<StoreRefreshDetail>(STORE_REFRESH_EVENT, { detail }));
+  } catch {
+    // Ignore environments without CustomEvent support
+  }
+}
+
+export function subscribeStoreRefresh(
+  listener: (detail: StoreRefreshDetail) => void
+): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<StoreRefreshDetail>;
+    if (custom?.detail) {
+      listener(custom.detail);
+    } else {
+      listener({ reason: 'manual', timestamp: Date.now() });
+    }
+  };
+  window.addEventListener(STORE_REFRESH_EVENT, handler);
+  return () => window.removeEventListener(STORE_REFRESH_EVENT, handler);
+}
+
 export function clearLegacyStoreLocalCache(): void {
   if (typeof window === 'undefined') return;
   try {

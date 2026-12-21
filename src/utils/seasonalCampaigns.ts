@@ -152,27 +152,129 @@ export function buildDefaultAutoCampaign(
   };
 }
 
-export function resolveActiveSeasonalCampaign(
+export function resolveActiveSeasonalCampaigns(
   campaigns: SeasonalCampaign[],
   now: Date = new Date()
-): SeasonalCampaign | null {
+): SeasonalCampaign[] {
   const nowMs = now.getTime();
-  const activeScheduled = campaigns.find((c) => {
+  const activeScheduled = campaigns.filter((c) => {
     if (!c.isActive) return false;
     const startOk = !c.startDate || new Date(c.startDate).getTime() <= nowMs;
     const endOk = !c.endDate || new Date(c.endDate).getTime() >= nowMs;
     return startOk && endOk;
   });
 
-  if (activeScheduled) return activeScheduled;
+  if (activeScheduled.length > 0) return activeScheduled;
 
   const preset = detectSeasonalPeriodPreset(now);
   const explicitlyDisabled = campaigns.some(
     (c) => c.seasonType === preset.seasonType && !c.isActive
   );
-  if (explicitlyDisabled) return null;
+  if (explicitlyDisabled) return [];
 
-  return campaigns.length === 0 ? buildDefaultAutoCampaign(now) : null;
+  return campaigns.length === 0 ? [buildDefaultAutoCampaign(now)] : [];
+}
+
+export function resolveActiveSeasonalCampaign(
+  campaigns: SeasonalCampaign[],
+  now: Date = new Date()
+): SeasonalCampaign | null {
+  return resolveActiveSeasonalCampaigns(campaigns, now)[0] ?? null;
+}
+
+export interface CampaignVisualTheme {
+  gradientFrom: string;
+  gradientTo: string;
+  borderColor: string;
+  accentBg: string;
+  badgeTextColor: string;
+  glowColor: string;
+}
+
+export function getCampaignTheme(
+  seasonType?: string,
+  fallbackFrom?: string,
+  fallbackTo?: string
+): CampaignVisualTheme {
+  const key = (seasonType || '').toLowerCase();
+  if (key.includes('noel') || key.includes('fete') || key.includes('christmas')) {
+    return {
+      gradientFrom: fallbackFrom || '#064e3b',
+      gradientTo: fallbackTo || '#7f1d1d',
+      borderColor: 'rgba(253, 224, 71, 0.35)',
+      accentBg: '#b91c1c',
+      badgeTextColor: '#fef08a',
+      glowColor: 'rgba(250, 204, 21, 0.16)',
+    };
+  }
+  if (key.includes('black') || key.includes('cyber')) {
+    return {
+      gradientFrom: fallbackFrom || '#0f172a',
+      gradientTo: fallbackTo || '#1e293b',
+      borderColor: 'rgba(52, 211, 153, 0.45)',
+      accentBg: '#059669',
+      badgeTextColor: '#6ee7b7',
+      glowColor: 'rgba(16, 185, 129, 0.18)',
+    };
+  }
+  if (key.includes('hiver') || key.includes('winter')) {
+    return {
+      gradientFrom: fallbackFrom || '#0f172a',
+      gradientTo: fallbackTo || '#0f766e',
+      borderColor: 'rgba(125, 211, 252, 0.35)',
+      accentBg: '#0284c7',
+      badgeTextColor: '#bae6fd',
+      glowColor: 'rgba(56, 189, 248, 0.16)',
+    };
+  }
+  if (key.includes('ete') || key.includes('soleil') || key.includes('summer')) {
+    return {
+      gradientFrom: fallbackFrom || '#065f46',
+      gradientTo: fallbackTo || '#b45309',
+      borderColor: 'rgba(253, 230, 138, 0.4)',
+      accentBg: '#d97706',
+      badgeTextColor: '#fef3c7',
+      glowColor: 'rgba(251, 191, 36, 0.16)',
+    };
+  }
+  if (key.includes('printemps') || key.includes('spring')) {
+    return {
+      gradientFrom: fallbackFrom || '#003314',
+      gradientTo: fallbackTo || '#047857',
+      borderColor: 'rgba(110, 231, 183, 0.38)',
+      accentBg: '#059669',
+      badgeTextColor: '#a7f3d0',
+      glowColor: 'rgba(16, 185, 129, 0.18)',
+    };
+  }
+  if (key.includes('essai') || key.includes('test') || key.includes('lancement') || key.includes('launch')) {
+    return {
+      gradientFrom: fallbackFrom || '#1e3a8a',
+      gradientTo: fallbackTo || '#065f46',
+      borderColor: 'rgba(147, 197, 253, 0.4)',
+      accentBg: '#2563eb',
+      badgeTextColor: '#bfdbfe',
+      glowColor: 'rgba(59, 130, 246, 0.18)',
+    };
+  }
+  if (key.includes('rentree') || key.includes('back')) {
+    return {
+      gradientFrom: fallbackFrom || '#0f172a',
+      gradientTo: fallbackTo || '#047857',
+      borderColor: 'rgba(110, 231, 183, 0.35)',
+      accentBg: '#047857',
+      badgeTextColor: '#d1fae5',
+      glowColor: 'rgba(16, 185, 129, 0.15)',
+    };
+  }
+  return {
+    gradientFrom: fallbackFrom || '#064e3b',
+    gradientTo: fallbackTo || '#047857',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    accentBg: '#059669',
+    badgeTextColor: '#d1fae5',
+    glowColor: 'rgba(16, 185, 129, 0.14)',
+  };
 }
 
 export interface PromoValidationResult {

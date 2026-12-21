@@ -244,6 +244,180 @@ export function getParentCategoryForEditorial(
   return getEditorialCategoryDef(id).parentCategory;
 }
 
+export function resolveEditorialCategoryFromAlias(
+  raw: string
+): EditorialCategoryId | null {
+  const cleaned = (raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!cleaned) return null;
+
+  // Exact ID match
+  if (isEditorialCategoryId(cleaned)) return cleaned;
+
+  // Exact label match (FR/DE/EN)
+  const byLabel = EDITORIAL_TAXONOMY.find((c) =>
+    [c.label.fr, c.label.de, c.label.en].some(
+      (lbl) =>
+        lbl
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '') === cleaned
+    )
+  );
+  if (byLabel) return byLabel.id;
+
+  // Canonical FR / DE / EN alias rules (order matters: specific before general)
+  if (cleaned.includes('l7e') || cleaned.includes('schwermobil') || cleaned.includes('quadricycle lourd') || cleaned.includes('heavy quadricycle')) {
+    return 'quad_l7e';
+  }
+  if (cleaned.includes('l6e') || cleaned.includes('vsp') || cleaned.includes('sans permis') || cleaned.includes('leichtmobil') || cleaned.includes('quadricycle') || cleaned.includes('voiturette') || cleaned.includes('licence-free')) {
+    return 'quad_l6e';
+  }
+  if (cleaned.includes('moto') || cleaned.includes('emoto') || cleaned.includes('e-moto') || cleaned.includes('motorrad')) {
+    return 'emoto';
+  }
+  if (cleaned.includes('125') || cleaned.includes('l3e') || cleaned.includes('maxi-scooter') || cleaned.includes('a1')) {
+    return 'escooter_125';
+  }
+  if (cleaned.includes('50cc') || cleaned.includes('50 cm') || cleaned.includes('l1e') || cleaned.includes('scooter electrique') || cleaned.includes('e-scooter') || cleaned.includes('escooter') || cleaned.includes('e-roller') || cleaned.includes('mobylette') || cleaned.includes('cyclomoteur')) {
+    if (cleaned.includes('trottinette') || cleaned.includes('kick') || cleaned.includes('tretroller')) {
+      return 'kick_scooter';
+    }
+    return 'escooter_50';
+  }
+  if (cleaned.includes('trottinette') || cleaned.includes('kick') || cleaned.includes('tretroller') || cleaned.includes('en 17128') || cleaned.includes('ekfv')) {
+    return 'kick_scooter';
+  }
+  if (cleaned.includes('cargo') || cleaned.includes('biporteur') || cleaned.includes('triporteur') || cleaned.includes('longtail')) {
+    return 'ebike_cargo';
+  }
+  if (cleaned.includes('vtt') || cleaned.includes('vtc') || cleaned.includes('tout-terrain') || cleaned.includes('tout-chemin') || cleaned.includes('allroad') || cleaned.includes('all-terrain') || cleaned.includes('trekking') || cleaned.includes('fatbike') || cleaned.includes('gravel') || cleaned.includes('mountain')) {
+    return 'ebike_allroad';
+  }
+  if (cleaned.includes('velo') || cleaned.includes('ebike') || cleaned.includes('e-bike') || cleaned.includes('vae') || cleaned.includes('city-e-bike') || cleaned.includes('fahrrad') || cleaned.includes('bicycle') || cleaned.includes('pedelec')) {
+    return 'ebike_urban';
+  }
+  if (cleaned.includes('wallbox') || cleaned.includes('chargeur') || cleaned.includes('charger') || cleaned.includes('ladegerat') || cleaned.includes('borne') || cleaned.includes('recharge')) {
+    return 'fast_charger';
+  }
+  if (cleaned.includes('batterie') || cleaned.includes('battery') || cleaned.includes('akku') || cleaned.includes('powerpack') || cleaned.includes('cellule')) {
+    return 'battery_pack';
+  }
+  if (cleaned.includes('casque') || cleaned.includes('helmet') || cleaned.includes('helm') || cleaned.includes('antivol') || cleaned.includes('lock') || cleaned.includes('schloss') || cleaned.includes('securite') || cleaned.includes('sicherheit') || cleaned.includes('safety') || cleaned.includes('eclairage') || cleaned.includes('light') || cleaned.includes('beleuchtung') || cleaned.includes('gilet') || cleaned.includes('gant')) {
+    return 'safety_gear';
+  }
+  if (cleaned.includes('accessoire') || cleaned.includes('accessor') || cleaned.includes('zubehor') || cleaned.includes('piece') || cleaned.includes('spare') || cleaned.includes('ersatzteil') || cleaned.includes('evolutif') || cleaned.includes('evolutive') || cleaned.includes('draisienne') || cleaned.includes('tricycle') || cleaned.includes('trike') || cleaned.includes('kit') || cleaned.includes('sacoche') || cleaned.includes('gps') || cleaned.includes('support') || cleaned.includes('outil') || cleaned.includes('pompe')) {
+    return 'accessories_parts';
+  }
+
+  return null;
+}
+
+export const PARENT_CATEGORY_ORDER: readonly ProductCategory[] = [
+  'ebikes',
+  'electric_scooters',
+  'scooters',
+  'quadricycles',
+  'accessories',
+  'evolutive',
+] as const;
+
+export const PARENT_CATEGORY_LABELS: Record<
+  ProductCategory,
+  { fr: string; de: string; en: string }
+> = {
+  ebikes: {
+    fr: 'Vélos électriques',
+    de: 'E-Bikes',
+    en: 'Electric Bikes',
+  },
+  electric_scooters: {
+    fr: 'Scooters & motos électriques',
+    de: 'E-Roller & E-Motorräder',
+    en: 'E-Scooters & E-Motorcycles',
+  },
+  scooters: {
+    fr: 'Trottinettes homologuées',
+    de: 'E-Tretroller',
+    en: 'Homologated Kick Scooters',
+  },
+  quadricycles: {
+    fr: 'Quadricycles L6e & L7e',
+    de: 'Leicht- & Schwermobile',
+    en: 'Quadricycles (L6e / L7e)',
+  },
+  accessories: {
+    fr: 'Batteries, charge & accessoires',
+    de: 'Akkus, Laden & Zubehör',
+    en: 'Batteries, Charging & Gear',
+  },
+  evolutive: {
+    fr: 'Mobilité évolutive',
+    de: 'Mitwachsende Mobilität',
+    en: 'Evolutive Mobility',
+  },
+};
+
+export function getParentCategoryLabel(
+  category: ProductCategory,
+  language: Language
+): string {
+  return PARENT_CATEGORY_LABELS[category]?.[language] ?? category;
+}
+
+export function getEditorialCategoryOrderIndex(id: EditorialCategoryId): number {
+  const idx = EDITORIAL_TAXONOMY.findIndex((c) => c.id === id);
+  return idx >= 0 ? idx : EDITORIAL_TAXONOMY.length;
+}
+
+export function getEditorialCategoryOptions(language: Language): Array<{
+  id: EditorialCategoryId;
+  parentCategory: ProductCategory;
+  label: string;
+  homologationHint: string;
+}> {
+  return EDITORIAL_TAXONOMY.map((def) => ({
+    id: def.id,
+    parentCategory: def.parentCategory,
+    label: def.label[language],
+    homologationHint: def.homologationHint,
+  }));
+}
+
+export function sortProductsByTaxonomy(products: Product[]): Product[] {
+  return products
+    .map((product, index) => ({
+      product,
+      index,
+      rank: getEditorialCategoryOrderIndex(resolveProductEditorialCategory(product)),
+    }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index))
+    .map((entry) => entry.product);
+}
+
+export function groupProductsByTaxonomy(
+  products: Product[]
+): Array<{ categoryId: EditorialCategoryId; items: Product[] }> {
+  const buckets = new Map<EditorialCategoryId, Product[]>();
+  for (const product of products) {
+    const id = resolveProductEditorialCategory(product);
+    const list = buckets.get(id);
+    if (list) list.push(product);
+    else buckets.set(id, [product]);
+  }
+  const ordered: Array<{ categoryId: EditorialCategoryId; items: Product[] }> = [];
+  for (const def of EDITORIAL_TAXONOMY) {
+    const items = buckets.get(def.id);
+    if (items && items.length > 0) {
+      ordered.push({ categoryId: def.id, items });
+    }
+  }
+  return ordered;
+}
+
 export function resolveProductEditorialCategory(
   product: Product
 ): EditorialCategoryId {
@@ -253,14 +427,8 @@ export function resolveProductEditorialCategory(
     return rawSub;
   }
   if (rawSub) {
-    const subLower = rawSub.toLowerCase();
-    const byLabel = EDITORIAL_TAXONOMY.find(
-      (c) =>
-        c.label.fr.toLowerCase() === subLower ||
-        c.label.de.toLowerCase() === subLower ||
-        c.label.en.toLowerCase() === subLower
-    );
-    if (byLabel) return byLabel.id;
+    const byAlias = resolveEditorialCategoryFromAlias(rawSub);
+    if (byAlias) return byAlias;
   }
 
   // 2. Deterministic default map for existing SKUs

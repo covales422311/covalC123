@@ -15,6 +15,8 @@ import type { Product, SeasonalCampaign } from '../../types/store';
 import { safeParseJson } from '../../services/localAdminFallback';
 import { uploadAdminMediaFile } from '../../services/mediaUploadService';
 import { detectSeasonalPeriodPreset } from '../../utils/seasonalCampaigns';
+import { emitStoreRefresh } from '../../services/storeRepository';
+import { AiProviderSelector } from './AiProviderSelector';
 
 interface CampaignsManagerPanelProps {
   token: string;
@@ -120,6 +122,22 @@ export function CampaignsManagerPanel({
       onError('Le titre de la campagne est obligatoire.');
       return;
     }
+    if (draft.startDate && draft.endDate) {
+      const sMs = Date.parse(draft.startDate);
+      const eMs = Date.parse(draft.endDate);
+      if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs < sMs) {
+        onError('La date de fin doit être postérieure à la date de début.');
+        return;
+      }
+    }
+    if (
+      draft.discountPercent < 0 ||
+      draft.discountPercent > 70 ||
+      Number.isNaN(Number(draft.discountPercent))
+    ) {
+      onError('La remise de campagne doit être comprise entre 0 % et 70 %.');
+      return;
+    }
     setSaving(true);
     try {
       const isUpdate = Boolean(editingId && campaigns.some((c) => c.id === editingId));
@@ -148,7 +166,8 @@ export function CampaignsManagerPanel({
         setEditingId(parsed.data.campaign.id);
         setDraft(structuredClone(parsed.data.campaign));
       }
-      onNotify('Campagne saisonnière enregistrée et publiée sur la boutique.');
+      emitStoreRefresh('campaigns_update');
+      onNotify('Campagne saisonnière enregistrée et publiée immédiatement sur la boutique.');
     } catch {
       onError('Erreur réseau lors de la sauvegarde de la campagne.');
     } finally {
@@ -173,7 +192,8 @@ export function CampaignsManagerPanel({
       if (res.ok && parsed.data?.campaigns) {
         setCampaigns(parsed.data.campaigns);
         if (editingId === id) handleCreateNew();
-        onNotify('Campagne supprimée de Supabase.');
+        emitStoreRefresh('campaigns_update');
+        onNotify('Campagne supprimée et retirée de la boutique.');
       } else {
         onError(
           parsed.data?.error ||
@@ -219,9 +239,14 @@ export function CampaignsManagerPanel({
           bannerGradientFrom: s.bannerGradientFrom || prev.bannerGradientFrom,
           bannerGradientTo: s.bannerGradientTo || prev.bannerGradientTo,
         }));
+        const src = parsed.data.source || 'calendar-preset';
         onNotify(
-          parsed.data.source === 'gemini-ai'
-            ? 'Texte et code promo générés par Gemini IA !'
+          src === 'openrouter-ai'
+            ? 'Texte et code promo générés via OpenRouter (modèle gratuit).'
+            : src === 'groq-ai'
+            ? 'Texte et code promo générés via Groq (modèle gratuit).'
+            : src === 'gemini-ai'
+            ? 'Texte et code promo générés via Gemini.'
             : 'Proposition générée depuis le calendrier saisonnier.'
         );
       }
@@ -364,6 +389,8 @@ export function CampaignsManagerPanel({
           <span>Nouvelle campagne</span>
         </button>
       </div>
+
+      <AiProviderSelector adminToken={token} onNotify={onNotify} onError={onError} />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left List */}

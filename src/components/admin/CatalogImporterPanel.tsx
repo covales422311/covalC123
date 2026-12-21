@@ -33,6 +33,11 @@ import { parseSafeJsonResponse } from '../../services/sourcingProvider';
 import { migrateProductMediaToCloud } from '../../services/mediaUploadService';
 import { MediaUploadProgress } from './MediaUploadProgress';
 import { ProductImage } from '../ProductImage';
+import {
+  PARENT_CATEGORY_ORDER,
+  getParentCategoryLabel,
+} from '../../data/taxonomy';
+import { emitStoreRefresh } from '../../services/storeRepository';
 
 interface CatalogImporterPanelProps {
   adminToken: string;
@@ -86,23 +91,28 @@ interface ScrapeStatusResponse {
 
 const SCRAPER_CONFIG_LS_KEY = 'liberty_scraper_api_config_v1';
 
-const CATEGORY_OPTIONS: Array<{ value: ProductCategory; label: string }> = [
-  { value: 'ebikes', label: 'Vélos Électriques (VAE / VTT / Cargo)' },
-  { value: 'quadricycles', label: 'Voitures Sans Permis (VSP L6e)' },
-  { value: 'electric_scooters', label: 'Scooters Électriques (50cc / 125cc)' },
-  { value: 'scooters', label: 'Trottinettes Électriques' },
-  { value: 'evolutive', label: 'Mobilité Évolutive & Poussettes' },
-  { value: 'accessories', label: 'Accessoires & Batteries' },
-];
+const CATEGORY_OPTIONS: Array<{ value: ProductCategory; label: string }> =
+  PARENT_CATEGORY_ORDER.map((cat) => ({
+    value: cat,
+    label: getParentCategoryLabel(cat, 'fr'),
+  }));
 
 function loadSavedScraperConfig(): ScraperConfig {
   try {
     const raw = window.localStorage.getItem(SCRAPER_CONFIG_LS_KEY);
     if (!raw) return { apiUrl: '', apiKey: '' };
     const parsed = JSON.parse(raw) as Partial<ScraperConfig>;
+    const cleanUrl = typeof parsed.apiUrl === 'string' ? parsed.apiUrl : '';
+    // Scrub any legacy apiKey previously stored in browser storage
+    if ('apiKey' in parsed && parsed.apiKey) {
+      window.localStorage.setItem(
+        SCRAPER_CONFIG_LS_KEY,
+        JSON.stringify({ apiUrl: cleanUrl })
+      );
+    }
     return {
-      apiUrl: typeof parsed.apiUrl === 'string' ? parsed.apiUrl : '',
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      apiUrl: cleanUrl,
+      apiKey: '',
     };
   } catch {
     return { apiUrl: '', apiKey: '' };
@@ -258,15 +268,15 @@ export function CatalogImporterPanel({
       return;
     }
     try {
+      // Only persist the server URL; the API key stays strictly in memory for the current session
       window.localStorage.setItem(
         SCRAPER_CONFIG_LS_KEY,
         JSON.stringify({
           apiUrl: cleanUrl || apiUrlInput.trim(),
-          apiKey: apiKeyInput.trim(),
         })
       );
       setApiUrlInput(cleanUrl || apiUrlInput.trim());
-      onNotify('Configuration du serveur d’extraction enregistrée.');
+      onNotify("URL du serveur enregistrée (la clé API reste en mémoire uniquement pour cette session).");
     } catch {
       onError('Impossible de sauvegarder la configuration dans le navigateur.');
     }
@@ -756,6 +766,7 @@ export function CatalogImporterPanel({
 
       setImportedIds((prev) => ({ ...prev, [item.id]: true }));
       onProductImported(parsed.data.products);
+      emitStoreRefresh('catalog_import', parsed.data.products);
       if (!silent) {
         setCloudImportProgress({ percent: 100, label: 'Import terminé !' });
         onNotify(

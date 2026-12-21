@@ -11,16 +11,22 @@ import {
   Home,
   ArrowLeftRight,
 } from 'lucide-react';
-import {
-  ELECTRIC_SCOOTER_SUBCATEGORIES,
-  type Currency,
-  type Language,
-  type Product,
-  type ProductCategory,
-  type SortOption,
+import type {
+  Currency,
+  Language,
+  Product,
+  ProductCategory,
+  SortOption,
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
+import {
+  EDITORIAL_TAXONOMY,
+  PARENT_CATEGORY_ORDER,
+  getEditorialCategoryLabel,
+  getParentCategoryLabel,
+  resolveProductEditorialCategory,
+} from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { computeDiscountBadgePercent } from '../utils/seasonalCampaigns';
 import { ProductImage } from './ProductImage';
@@ -419,25 +425,23 @@ export function CatalogSection({
 
   const sliderMax = Math.max(12000, catalogMaxPriceEur);
   const categoryLabels: Record<ProductCategory, string> = {
-    ebikes: t.catalog.ebikes,
-    quadricycles: t.catalog.quadricycles,
-    scooters: t.catalog.scooters,
-    electric_scooters: t.catalog.electricScooters,
-    evolutive: t.catalog.evolutive,
-    accessories: t.catalog.accessories,
+    ebikes: getParentCategoryLabel('ebikes', language),
+    electric_scooters: getParentCategoryLabel('electric_scooters', language),
+    scooters: getParentCategoryLabel('scooters', language),
+    quadricycles: getParentCategoryLabel('quadricycles', language),
+    accessories: getParentCategoryLabel('accessories', language),
+    evolutive: getParentCategoryLabel('evolutive', language),
   };
 
   const tabs: { id: ProductCategory | 'all'; label: string }[] = [
     { id: 'all', label: t.catalog.all },
-    { id: 'quadricycles', label: t.catalog.quadricycles },
-    { id: 'ebikes', label: t.catalog.ebikes },
-    { id: 'electric_scooters', label: t.catalog.electricScooters },
-    { id: 'scooters', label: t.catalog.scooters },
-    { id: 'evolutive', label: t.catalog.evolutive },
-    { id: 'accessories', label: t.catalog.accessories },
+    ...PARENT_CATEGORY_ORDER.map((id) => ({
+      id,
+      label: getParentCategoryLabel(id, language),
+    })),
   ];
 
-  // Extract clickable sub-categories dynamically from real base products
+  // Extract clickable sub-categories strictly from src/data/taxonomy.ts order & labels
   const dynamicSubCategories = useMemo(() => {
     const baseCatalog = allProducts && allProducts.length > 0 ? allProducts : products;
     const sourceList = baseCatalog.filter(
@@ -446,88 +450,25 @@ export function CatalogSection({
         p.category === selectedCategory ||
         Boolean(p.extraCategories?.includes(selectedCategory))
     );
-    const countsMap = new Map<string, number>();
+    const countsByEditorial = new Map<string, number>();
     for (const p of sourceList) {
-      if (p.subCategory && p.subCategory.trim()) {
-        const key = p.subCategory.trim();
-        countsMap.set(key, (countsMap.get(key) || 0) + 1);
-      }
+      const edId = resolveProductEditorialCategory(p);
+      countsByEditorial.set(edId, (countsByEditorial.get(edId) || 0) + 1);
     }
 
-    if (selectedCategory === 'electric_scooters') {
-      const merged = new Map<string, number>();
-      for (const preset of ELECTRIC_SCOOTER_SUBCATEGORIES) {
-        const lowerPreset = preset.toLowerCase();
-        const directCount = countsMap.get(preset) || 0;
-        const inferredCount = sourceList.filter((p) => {
-          const corpus = `${p.subCategory || ''} ${p.name.fr} ${p.subtitle.fr} ${p.homologation.fr}`.toLowerCase();
-          if (lowerPreset.includes('50cc')) {
-            return (
-              p.subCategory === preset ||
-              corpus.includes('50cc') ||
-              corpus.includes('50 cc') ||
-              corpus.includes('l1e')
-            );
-          }
-          if (lowerPreset.includes('125cc')) {
-            return (
-              p.subCategory === preset ||
-              corpus.includes('125cc') ||
-              corpus.includes('125 cc') ||
-              corpus.includes('l3e') ||
-              corpus.includes('maxi')
-            );
-          }
-          return (
-            p.subCategory === preset ||
-            corpus.includes('batterie') ||
-            corpus.includes('accessoire') ||
-            corpus.includes('chargeur')
-          );
-        }).length;
-        merged.set(preset, Math.max(directCount, inferredCount));
-      }
-      for (const [k, v] of countsMap.entries()) {
-        if (!merged.has(k)) merged.set(k, v);
-      }
-      return Array.from(merged.entries()).map(([name, count]) => ({
-        id: name,
-        label: name,
-        count,
-      }));
-    }
-
-    const fromDb = Array.from(countsMap.entries())
-      .map(([name, count]) => ({ id: name, label: name, count }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
-
-    if (fromDb.length > 0) return fromDb;
-
-    // Smart fallback segments when subCategory is not yet filled in DB
-    const segmentCounts: Array<{ id: string; label: string; count: number }> = [
-      {
-        id: 'vtt',
-        label: 'VTT Électriques',
-        count: sourceList.filter((p) =>
-          `${p.name.fr} ${p.subtitle.fr}`.toLowerCase().includes('vtt')
-        ).length,
-      },
-      {
-        id: 'cargo',
-        label: 'Vélos-Cargo & Famille',
-        count: sourceList.filter((p) =>
-          `${p.name.fr} ${p.subtitle.fr}`.toLowerCase().includes('cargo')
-        ).length,
-      },
-      {
-        id: 'vsp',
-        label: 'Quadricycles L6e',
-        count: sourceList.filter((p) => p.category === 'quadricycles').length,
-      },
-    ].filter((s) => s.count > 0);
-
-    return segmentCounts;
-  }, [allProducts, products, selectedCategory]);
+    return EDITORIAL_TAXONOMY.filter(
+      (def) =>
+        selectedCategory === 'all' ||
+        def.parentCategory === selectedCategory ||
+        (countsByEditorial.get(def.id) || 0) > 0
+    )
+      .map((def) => ({
+        id: def.id,
+        label: getEditorialCategoryLabel(def.id, language),
+        count: countsByEditorial.get(def.id) || 0,
+      }))
+      .filter((entry) => entry.count > 0);
+  }, [allProducts, products, selectedCategory, language]);
 
   const hasActiveSidebarFilters =
     selectedCategory !== 'all' ||

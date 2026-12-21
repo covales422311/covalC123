@@ -26,6 +26,14 @@ import type {
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
+import {
+  PARENT_CATEGORY_ORDER,
+  getEditorialCategoryLabel,
+  getParentCategoryLabel,
+  groupProductsByTaxonomy,
+  resolveProductEditorialCategory,
+  sortProductsByTaxonomy,
+} from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { ProductImage } from './ProductImage';
 
@@ -125,20 +133,19 @@ export function Header({
   }, []);
 
   const trimmed = searchQuery.trim().toLowerCase();
-  const allSearchMatches = trimmed
+  const baseSearchMatches = trimmed
     ? products.filter((p) => {
-        const matchesScope =
-          searchScope === 'all' ||
-          p.category === searchScope ||
-          Boolean(p.extraCategories?.includes(searchScope));
-        if (!matchesScope) return false;
+        const editorialId = resolveProductEditorialCategory(p);
+        const editorialLabel = getEditorialCategoryLabel(editorialId, language);
+        const parentLabel = getParentCategoryLabel(p.category, language);
         const haystack = [
           p.name[language],
           p.subtitle[language],
           p.sku,
           p.ean || '',
           p.brand || '',
-          p.subCategory || '',
+          editorialLabel,
+          parentLabel,
           p.homologation[language],
           ...(p.compatibiliteTags || []),
         ]
@@ -147,7 +154,29 @@ export function Header({
         return haystack.includes(trimmed);
       })
     : [];
+
+  const scopeCountMap = new Map<ProductCategory, number>();
+  for (const p of baseSearchMatches) {
+    scopeCountMap.set(p.category, (scopeCountMap.get(p.category) || 0) + 1);
+  }
+  const quickScopeChips = PARENT_CATEGORY_ORDER.filter(
+    (cat) => (scopeCountMap.get(cat) || 0) > 0
+  ).map((cat) => ({
+    id: cat,
+    label: getParentCategoryLabel(cat, language),
+    count: scopeCountMap.get(cat) || 0,
+  }));
+
+  const allSearchMatches = sortProductsByTaxonomy(
+    baseSearchMatches.filter(
+      (p) =>
+        searchScope === 'all' ||
+        p.category === searchScope ||
+        Boolean(p.extraCategories?.includes(searchScope))
+    )
+  );
   const instantMatches = allSearchMatches.slice(0, 8);
+  const groupedInstantMatches = groupProductsByTaxonomy(instantMatches);
 
   const cartSubtotalEur = cart.reduce((acc, item) => {
     const color = item.product.colorOptions.find((c) => c.id === item.colorId);
@@ -266,12 +295,11 @@ export function Header({
                 className="hidden sm:block bg-slate-100 text-slate-700 text-xs font-medium px-3 py-2 border-r border-slate-200 focus:outline-none cursor-pointer shrink-0"
               >
                 <option value="all">{t.nav.allCategories}</option>
-                <option value="quadricycles">{t.nav.quadricycles}</option>
-                <option value="ebikes">{t.nav.ebikes}</option>
-                <option value="electric_scooters">{t.nav.electricScooters}</option>
-                <option value="scooters">{t.nav.scooters}</option>
-                <option value="evolutive">{t.nav.evolutive}</option>
-                <option value="accessories">{t.nav.accessories}</option>
+                {PARENT_CATEGORY_ORDER.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {getParentCategoryLabel(cat, language)}
+                  </option>
+                ))}
               </select>
 
               <label htmlFor="header-search-input" className="sr-only">
@@ -333,49 +361,90 @@ export function Header({
                     {t.pdp.close}
                   </button>
                 </div>
+                {quickScopeChips.length > 0 && (
+                  <div className="px-3.5 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSearchScopeChange('all')}
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                        searchScope === 'all'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {t.nav.allCategories} ({baseSearchMatches.length})
+                    </button>
+                    {quickScopeChips.map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => onSearchScopeChange(chip.id)}
+                        className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                          searchScope === chip.id
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {chip.label} ({chip.count})
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {instantMatches.length === 0 ? (
                   <div className="px-4 py-5 text-sm text-slate-500">
                     {t.catalog.noResultsTitle}
                   </div>
                 ) : (
                   <>
-                    <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                      {instantMatches.map((product) => (
-                        <li key={product.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowDropdown(false);
-                              onSelectProduct(product);
-                            }}
-                            className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-slate-50 text-left transition-colors cursor-pointer"
-                          >
-                            <ProductImage
-                              src={product.image}
-                              alt={product.name[language]}
-                              className="w-12 h-9 object-cover rounded border border-slate-200 shrink-0 bg-slate-50"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-slate-900 truncate">
-                                {product.name[language]}
-                              </p>
-                              <p className="text-xs text-slate-500 truncate">
-                                {product.sku}
-                                {product.brand ? ` · ${product.brand}` : ''}
-                                {product.subCategory ? ` · ${product.subCategory}` : ''} ·{' '}
-                                {product.highlights.range[language]}
-                              </p>
-                            </div>
-                            <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
-                              {formatPrice(product.priceEur, currency, language)}{' '}
-                              <span className="text-[11px] font-semibold text-slate-500">
-                                {t.nav.ttcLabel}
-                              </span>
-                            </span>
-                          </button>
-                        </li>
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      {groupedInstantMatches.map((group) => (
+                        <div key={group.categoryId}>
+                          <div className="px-3.5 py-1 bg-slate-50/90 text-[10px] font-semibold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+                            <span>{getEditorialCategoryLabel(group.categoryId, language)}</span>
+                            <span className="tabular-nums">{group.items.length}</span>
+                          </div>
+                          <ul className="divide-y divide-slate-100">
+                            {group.items.map((product) => (
+                              <li key={product.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowDropdown(false);
+                                    onSelectProduct(product);
+                                  }}
+                                  className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-slate-50 text-left transition-colors cursor-pointer"
+                                >
+                                  <ProductImage
+                                    src={product.image}
+                                    alt={product.name[language]}
+                                    className="w-12 h-9 object-cover rounded border border-slate-200 shrink-0 bg-slate-50"
+                                  />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-medium text-slate-900 truncate">
+                                      {product.name[language]}
+                                    </p>
+                                    <p className="text-xs text-slate-500 truncate">
+                                      {product.brand ? `${product.brand} · ` : ''}
+                                      {getEditorialCategoryLabel(
+                                        resolveProductEditorialCategory(product),
+                                        language
+                                      )}{' '}
+                                      · {product.highlights.range[language]}
+                                    </p>
+                                  </div>
+                                  <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                                    {formatPrice(product.priceEur, currency, language)}{' '}
+                                    <span className="text-[11px] font-semibold text-slate-500">
+                                      {t.nav.ttcLabel}
+                                    </span>
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                     {allSearchMatches.length > 0 && (
                       <button
                         type="button"

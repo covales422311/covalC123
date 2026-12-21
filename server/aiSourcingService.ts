@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Product } from '../src/types/store.ts';
 import { resolveServerDataDir } from './dataDir.ts';
+import { generateJsonWithFallback } from './aiProvider.ts';
+import { assertSafeExternalHttpUrl } from './networkGuard.ts';
 import {
   buildAlgorithmicMockCategory,
   buildAlgorithmicMockOpportunities,
@@ -138,7 +140,17 @@ async function callExternalConnector<T>(
       'Aucune URL de connecteur API externe valide configurée. Passez en "Mode Aperçu Algorithmique (2 exemples)" ou renseignez une URL HTTPS (Google Search / API Fournisseurs).'
     );
   }
-  const res = await fetch(cleanUrl, {
+  let safeUrl: URL;
+  try {
+    safeUrl = assertSafeExternalHttpUrl(cleanUrl);
+  } catch (err) {
+    throw new Error(
+      err instanceof Error
+        ? err.message
+        : 'Aucune URL de connecteur API externe valide configurée.'
+    );
+  }
+  const res = await fetch(safeUrl.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -174,6 +186,9 @@ export async function analyzeCategorySourcing(
 
   let models: SourcingModelSuggestion[];
 
+  let providerUsed = 'fallback';
+  let modelUsed = 'deterministic-local';
+
   if (activeConfig.mode === 'external_api') {
     const extRes = await callExternalConnector<{
       models?: SourcingModelSuggestion[];
@@ -193,15 +208,57 @@ export async function analyzeCategorySourcing(
       );
     }
     models = extRes.models;
+    providerUsed = 'external_api';
+    modelUsed = activeConfig.providerLabel;
   } else {
-    // Mode algorithmique sans timeout : 2 exemples complets prêts à importer
+    // Routeur IA gratuit multi-fournisseurs (OpenRouter / Groq / Gemini) avec repli déterministe local
     const existingSkus = new Set(existingProducts.map((p) => p.sku));
-    models = buildAlgorithmicMockCategory(category).map((item, idx) => {
+    const baseModels = buildAlgorithmicMockCategory(category).map((item, idx) => {
       const uniqueSku = existingSkus.has(item.sku)
         ? `${item.sku}-V${idx + 2}`
         : item.sku;
       return { ...item, sku: uniqueSku };
     });
+
+    const aiRes = await generateJsonWithFallback<SourcingModelSuggestion[]>({
+      taskLabel: `Sourcing:${category}`,
+      systemInstruction:
+        'Tu es analyste sourcing mobilité électrique européenne. Enrichis les arguments commerciaux et descriptions FR/DE/EN des modèles fournis sans modifier les SKU, prix ni homologations réels et sans inventer de certificat COC ni de stock. Retourne strictement un tableau JSON de la même structure.',
+      prompt: `Entreprise : ${companyName}. Catégorie : ${category}. Optimise uniquement les textes marketing (subtitle, description) en gardant strictement les SKU, prix, poids, galeries et homologations de cette liste JSON : ${JSON.stringify(
+        baseModels
+      )}.`,
+      fallbackData: () => baseModels,
+      timeoutMs: activeConfig.timeoutMs,
+      validate: (raw) => {
+        if (!Array.isArray(raw) || raw.length === 0) return null;
+        return baseModels.map((base, idx) => {
+          const cand = raw[idx] as Partial<SourcingModelSuggestion> | undefined;
+          if (!cand || typeof cand !== 'object') return base;
+          return {
+            ...base,
+            subtitle:
+              cand.subtitle && typeof cand.subtitle === 'object'
+                ? {
+                    fr: String(cand.subtitle.fr || base.subtitle.fr),
+                    de: String(cand.subtitle.de || base.subtitle.de),
+                    en: String(cand.subtitle.en || base.subtitle.en),
+                  }
+                : base.subtitle,
+            description:
+              cand.description && typeof cand.description === 'object'
+                ? {
+                    fr: String(cand.description.fr || base.description.fr),
+                    de: String(cand.description.de || base.description.de),
+                    en: String(cand.description.en || base.description.en),
+                  }
+                : base.description,
+          };
+        });
+      },
+    });
+    models = aiRes.data;
+    providerUsed = aiRes.providerUsed;
+    modelUsed = aiRes.modelUsed;
   }
 
   const updatedAt = new Date().toISOString();
@@ -209,7 +266,13 @@ export async function analyzeCategorySourcing(
   cacheState.categoryUpdatedAt[category] = updatedAt;
   await persistSourcingCache();
 
-  return { category, models, updatedAt };
+  return { category, models, updatedAt, providerUsed, modelUsed } as {
+    category: SourcingVehicleCategory;
+    models: SourcingModelSuggestion[];
+    updatedAt: string;
+    providerUsed: string;
+    modelUsed: string;
+  };
 }
 
 export async function scanMarketOpportunities(
@@ -229,6 +292,9 @@ export async function scanMarketOpportunities(
 
   let opportunities: MarketOpportunityItem[];
   let sources: { title: string; uri: string }[] = [];
+
+  let providerUsed = 'fallback';
+  let modelUsed = 'deterministic-local';
 
   if (activeConfig.mode === 'external_api') {
     const extRes = await callExternalConnector<{
@@ -251,10 +317,50 @@ export async function scanMarketOpportunities(
     }
     opportunities = extRes.opportunities;
     sources = Array.isArray(extRes.sources) ? extRes.sources : [];
+    providerUsed = 'external_api';
+    modelUsed = activeConfig.providerLabel;
   } else {
     const mock = buildAlgorithmicMockOpportunities(focusPrompt);
-    opportunities = mock.opportunities;
+    const aiRes = await generateJsonWithFallback<MarketOpportunityItem[]>({
+      taskLabel: 'MarketOpportunities',
+      systemInstruction:
+        'Tu es analyste marché mobilité électrique UE. Améliore les résumés commerciaux (subtitle, description) des opportunités fournies sans modifier les prix, SKU, stocks ni homologations. Retourne strictement un tableau JSON.',
+      prompt: `Entreprise : ${companyName}. Focus : ${focusPrompt || 'tendances mobilité électrique UE'}. Liste de base : ${JSON.stringify(
+        mock.opportunities
+      )}.`,
+      fallbackData: () => mock.opportunities,
+      timeoutMs: activeConfig.timeoutMs,
+      validate: (raw) => {
+        if (!Array.isArray(raw) || raw.length === 0) return null;
+        return mock.opportunities.map((base, idx) => {
+          const cand = raw[idx] as Partial<MarketOpportunityItem> | undefined;
+          if (!cand || typeof cand !== 'object') return base;
+          return {
+            ...base,
+            subtitle:
+              cand.subtitle && typeof cand.subtitle === 'object'
+                ? {
+                    fr: String(cand.subtitle.fr || base.subtitle.fr),
+                    de: String(cand.subtitle.de || base.subtitle.de),
+                    en: String(cand.subtitle.en || base.subtitle.en),
+                  }
+                : base.subtitle,
+            description:
+              cand.description && typeof cand.description === 'object'
+                ? {
+                    fr: String(cand.description.fr || base.description.fr),
+                    de: String(cand.description.de || base.description.de),
+                    en: String(cand.description.en || base.description.en),
+                  }
+                : base.description,
+          };
+        });
+      },
+    });
+    opportunities = aiRes.data;
     sources = mock.sources;
+    providerUsed = aiRes.providerUsed;
+    modelUsed = aiRes.modelUsed;
   }
 
   const updatedAt = new Date().toISOString();
@@ -267,5 +373,13 @@ export async function scanMarketOpportunities(
     opportunities,
     sources: cacheState.opportunitySources,
     updatedAt,
+    providerUsed,
+    modelUsed,
+  } as {
+    opportunities: MarketOpportunityItem[];
+    sources: { title: string; uri: string }[];
+    updatedAt: string;
+    providerUsed: string;
+    modelUsed: string;
   };
 }

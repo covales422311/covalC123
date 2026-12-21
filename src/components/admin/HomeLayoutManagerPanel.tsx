@@ -25,6 +25,7 @@ import {
   normalizeHomeLayoutSettings,
 } from '../../utils/homeLayout';
 import { safeParseJson } from '../../services/localAdminFallback';
+import { emitStoreRefresh } from '../../services/storeRepository';
 
 interface HomeLayoutManagerPanelProps {
   token: string;
@@ -151,8 +152,9 @@ export function HomeLayoutManagerPanel({
         ? { ...settings, ...parsed.data.settings, homeLayout: parsed.data.homeLayout }
         : { ...settings, homeLayout: parsed.data.homeLayout };
       onSettingsUpdated(nextSettings);
+      emitStoreRefresh('settings_update');
       onNotify(
-        'Mise en page de l’accueil enregistrée dans Supabase et appliquée immédiatement.'
+        'Mise en page de l’accueil enregistrée et appliquée immédiatement.'
       );
     } catch (err) {
       onError(

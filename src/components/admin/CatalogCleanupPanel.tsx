@@ -18,6 +18,13 @@ import type {
 } from '../../types/store';
 import { formatPrice } from '../../utils/currency';
 import { safeParseJson } from '../../services/localAdminFallback';
+import { emitStoreRefresh } from '../../services/storeRepository';
+import {
+  PARENT_CATEGORY_ORDER,
+  getEditorialCategoryLabel,
+  getParentCategoryLabel,
+  resolveProductEditorialCategory,
+} from '../../data/taxonomy';
 import { ProductImage } from '../ProductImage';
 
 interface CatalogCleanupPanelProps {
@@ -27,15 +34,6 @@ interface CatalogCleanupPanelProps {
   onNotify: (msg: string) => void;
   onError: (msg: string) => void;
 }
-
-const CATEGORY_LABELS: Record<ProductCategory, string> = {
-  ebikes: 'Vélos électriques (VAE)',
-  quadricycles: 'Quadricycles L6e (VSP)',
-  scooters: 'Trottinettes électriques',
-  electric_scooters: 'Scooters électriques (50cc / 125cc)',
-  evolutive: 'Engins évolutifs',
-  accessories: 'Accessoires & Pièces',
-};
 
 type ConfirmActionState =
   | { kind: 'delete_products'; productIds: string[] }
@@ -203,6 +201,7 @@ export function CatalogCleanupPanel({
           );
         }
         onProductsUpdated(parsed.data.products);
+        emitStoreRefresh('cleanup', parsed.data.products);
         setSelectedProductIds([]);
         setSelectedImagesByProduct((prev) => {
           const next = { ...prev };
@@ -210,7 +209,7 @@ export function CatalogCleanupPanel({
           return next;
         });
         onNotify(
-          `${parsed.data.deletedCount ?? confirmAction.productIds.length} produit(s) supprimé(s) définitivement de Supabase.`
+          `${parsed.data.deletedCount ?? confirmAction.productIds.length} produit(s) supprimé(s) définitivement.`
         );
       } else if (confirmAction.kind === 'delete_images') {
         const res = await fetch('/api/admin/products/cleanup-images', {
@@ -233,6 +232,7 @@ export function CatalogCleanupPanel({
           );
         }
         onProductsUpdated(parsed.data.products);
+        emitStoreRefresh('cleanup', parsed.data.products);
         setSelectedImagesByProduct({});
         onNotify(
           `${parsed.data.removedImagesCount ?? confirmAction.totalImages} photo(s) retirée(s) sur ${parsed.data.updatedProductsCount ?? confirmAction.items.length} fiche(s) produit.`
@@ -302,9 +302,9 @@ export function CatalogCleanupPanel({
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm bg-white"
             >
               <option value="all">Toutes les catégories ({products.length})</option>
-              {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((cat) => (
+              {PARENT_CATEGORY_ORDER.map((cat) => (
                 <option key={cat} value={cat}>
-                  {CATEGORY_LABELS[cat]}
+                  {getParentCategoryLabel(cat, 'fr')}
                 </option>
               ))}
             </select>
@@ -450,7 +450,12 @@ export function CatalogCleanupPanel({
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5 tabular-nums">
                         <span className="font-mono">{product.sku}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{CATEGORY_LABELS[product.category]}</span>
+                        <span>
+                          {getEditorialCategoryLabel(
+                            resolveProductEditorialCategory(product),
+                            'fr'
+                          )}
+                        </span>
                         <span aria-hidden="true">·</span>
                         <span>
                           {mode === 'dropshipping'

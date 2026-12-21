@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
-import { GoogleGenAI, Type } from '@google/genai';
+import { generateJsonWithFallback } from './aiProvider.ts';
 import type { Product, StoreSettings } from '../src/types/store.ts';
 import type { ErpPaymentChannel } from './erpTypes.ts';
 import {
@@ -256,91 +256,54 @@ export function mountErpAndComplianceRoutes(ctx: MountErpRoutesContext): void {
         .sort((a, b) => Number(b.tagMatch) - Number(a.tagMatch))
         .slice(0, 6);
 
-      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      const modelName = (
-        process.env.GEMINI_DEFAULT_MODEL || 'gemini-2.5-flash'
-      ).trim();
+      const deterministicFallback = () =>
+        candidates.map((c) => ({
+          ...c,
+          rationale: c.tagMatch
+            ? `Compatibilité vérifiée par tag technique · Stock réel : ${c.realStock} u.`
+            : `Accessoire universel en stock réel (${c.realStock} u.).`,
+        }));
 
-      if (!apiKey || apiKey.startsWith('MY_GEMINI_')) {
-        res.json({
-          source: 'deterministic-fallback',
-          requiresHumanValidation: true,
-          targetSku: target.sku,
-          recommendations: candidates.map((c) => ({
-            ...c,
-            rationale: c.tagMatch
-              ? `Compatibilité vérifiée par tag technique · Stock réel : ${c.realStock} u.`
-              : `Accessoire universel en stock réel (${c.realStock} u.).`,
-          })),
-        });
-        return;
-      }
+      const result = await generateJsonWithFallback({
+        taskLabel: 'CompatibleRecommendations',
+        systemInstruction:
+          'Tu es un conseiller technique mobilité électrique. Sélectionne STRICTEMENT parmi les SKU fournis. Ne jamais inventer de prix, de stock ni de certificat COC. Retourne un tableau JSON d’objets { sku, rationale }.',
+        prompt: `Pour le véhicule ${target.name.fr} (${target.sku}, homologation : ${target.homologation.fr}, puissance : ${target.highlights.power.fr}), sélectionne et justifie brièvement les accessoires compatibles STRICTEMENT parmi cette liste JSON réelle : ${JSON.stringify(
+          candidates
+        )}.`,
+        fallbackData: deterministicFallback,
+        timeoutMs: 14000,
+        validate: (raw) => {
+          if (!Array.isArray(raw)) return null;
+          const verified = raw
+            .filter((item): item is { sku: string; rationale: string } =>
+              Boolean(item && typeof item === 'object' && 'sku' in item)
+            )
+            .map((item) => {
+              const match = candidates.find((c) => c.sku === String(item.sku));
+              if (!match) return null;
+              return {
+                ...match,
+                rationale: String(item.rationale || `Compatible · stock réel ${match.realStock} u.`),
+              };
+            })
+            .filter((x): x is NonNullable<typeof x> => Boolean(x));
+          return verified.length > 0 ? verified : null;
+        },
+      });
 
-      try {
-        const ai = new GoogleGenAI({
-          apiKey,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-        });
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: `Pour le véhicule ${target.name.fr} (${target.sku}, homologation : ${target.homologation.fr}, tension/puissance : ${target.highlights.power.fr}), sélectionne et justifie brièvement les accessoires compatibles STRICTEMENT parmi cette liste JSON réelle (ne jamais inventer de prix, de stock ni de certificat COC) : ${JSON.stringify(
-            candidates
-          )}.`,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  sku: { type: Type.STRING },
-                  rationale: { type: Type.STRING },
-                },
-                required: ['sku', 'rationale'],
-              },
-            },
-          },
-        });
-        const raw = JSON.parse((response.text || '[]').trim()) as Array<{
-          sku: string;
-          rationale: string;
-        }>;
-        const verified = raw
-          .map((item) => {
-            const match = candidates.find((c) => c.sku === item.sku);
-            if (!match) return null;
-            return { ...match, rationale: item.rationale };
-          })
-          .filter((x): x is NonNullable<typeof x> => Boolean(x));
-
-        res.json({
-          source: 'gemini-grounded',
-          model: modelName,
-          requiresHumanValidation: true,
-          targetSku: target.sku,
-          recommendations:
-            verified.length > 0
-              ? verified
-              : candidates.map((c) => ({
-                  ...c,
-                  rationale: `Compatible · stock réel ${c.realStock} u.`,
-                })),
-        });
-      } catch (err) {
-        console.warn(
-          '[AI Compat] Indisponibilité Gemini — repli déterministe:',
-          err instanceof Error ? err.message : String(err)
-        );
-        res.json({
-          source: 'deterministic-fallback',
-          requiresHumanValidation: true,
-          targetSku: target.sku,
-          recommendations: candidates.map((c) => ({
-            ...c,
-            rationale: `Repli déterministe vérifié · stock réel ${c.realStock} u.`,
-          })),
-        });
-      }
+      res.json({
+        source:
+          result.providerUsed === 'fallback'
+            ? 'deterministic-fallback'
+            : `${result.providerUsed}-grounded`,
+        provider: result.providerUsed,
+        model: result.modelUsed,
+        fallbackReason: result.fallbackReason,
+        requiresHumanValidation: true,
+        targetSku: target.sku,
+        recommendations: result.data,
+      });
     }
   );
 }

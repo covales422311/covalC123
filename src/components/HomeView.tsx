@@ -200,20 +200,20 @@ export function HomeView({
         pillars: [
           {
             num: '01',
-            title: 'Serielles ERP & BOM-Bestand',
-            desc: 'Echtzeit-Synchronisation von Fahrzeugen, Batterien und Ladegeräten ab den Lagern Sélestat (FR-SEL) und München (DE-MUN).',
+            title: 'Geprüfte Echtzeit-Verfügbarkeit',
+            desc: 'Echtzeit-Verfügbarkeit von Fahrzeugen, Akkus und Ladegeräten ab Sélestat (Frankreich) und München (Deutschland).',
             accent: 'text-[#2563EB]',
           },
           {
             num: '02',
-            title: 'EU-Batteriepass 2023/1542',
-            desc: 'QR-Pass gemäß Art. 77 mit Zellchemie, Recyclinganteil, CO₂-Fußabdruck und ADR-Recyclinghinweisen.',
+            title: 'EU-Batteriepass inklusive',
+            desc: 'Digitaler QR-Pass mit Zellchemie, Recyclinganteil, CO₂-Fußabdruck und zugelassener Rücknahme.',
             accent: 'text-[#10B981]',
           },
           {
             num: '03',
-            title: 'Automatisierte OSS-USt.',
-            desc: 'Rechtskonforme Berechnung für FR, DE, BE, ES, IT und NL mit 10-jähriger Rechnungsarchivierung.',
+            title: 'Transparente EU-Mehrwertsteuer',
+            desc: 'Rechtskonforme Berechnung für FR, DE, BE, ES, IT und NL mit 10-jähriger Rechnungsaufbewahrung.',
             accent: 'text-[#0F172A] dark:text-slate-200',
           },
         ],
@@ -248,20 +248,20 @@ export function HomeView({
         pillars: [
           {
             num: '01',
-            title: 'Serialized BOM ERP',
-            desc: 'Real-time synchronization across vehicles, shared batteries, and chargers from Sélestat (FR-SEL) and Munich (DE-MUN).',
+            title: 'Live Verified Availability',
+            desc: 'Real-time stock synchronization across vehicles, batteries, and chargers from Sélestat (France) and Munich (Germany).',
             accent: 'text-[#2563EB]',
           },
           {
             num: '02',
-            title: 'EU 2023/1542 Passport',
-            desc: 'Scannable Art. 77 QR battery passport covering chemistry, recycled content, carbon footprint, and ADR recycling.',
+            title: 'Digital Battery Passport',
+            desc: 'Scannable QR battery passport covering chemistry, recycled content, carbon footprint, and certified recycling.',
             accent: 'text-[#10B981]',
           },
           {
             num: '03',
-            title: 'Automated OSS VAT',
-            desc: 'Compliant EU VAT rules across FR, DE, BE, ES, IT, and NL with 10-year invoice archiving.',
+            title: 'Transparent EU VAT',
+            desc: 'Accurate VAT calculation across FR, DE, BE, ES, IT, and NL with 10-year invoice archiving.',
             accent: 'text-[#0F172A] dark:text-slate-200',
           },
         ],
@@ -295,20 +295,20 @@ export function HomeView({
       pillars: [
         {
           num: '01',
-          title: 'ERP sérialisé & stock BOM',
-          desc: 'Synchronisation temps réel des véhicules, batteries partagées et chargeurs depuis Sélestat (FR-SEL) et Munich (DE-MUN).',
+          title: 'Stock vérifié en temps réel',
+          desc: 'Suivi direct des véhicules, batteries et chargeurs disponibles à Sélestat (France) et Munich (Allemagne).',
           accent: 'text-[#2563EB]',
         },
         {
           num: '02',
-          title: 'Passeport Batterie UE 2023/1542',
-          desc: 'QR code Art. 77 détaillant chimie, contenu recyclé, empreinte carbone et filière de recyclage ADR.',
+          title: 'Passeport numérique de batterie',
+          desc: 'QR code dédié détaillant la chimie, la part recyclée, l’empreinte carbone et la filière de recyclage agréée.',
           accent: 'text-[#10B981]',
         },
         {
           num: '03',
-          title: 'TVA automatisée OSS',
-          desc: 'Calcul transparent FR 20 %, DE 19 %, BE/ES/NL 21 %, IT 22 % et archivage légal des factures 10 ans.',
+          title: 'TVA européenne transparente',
+          desc: 'Calcul automatique selon votre pays (FR 20 %, DE 19 %, BE/ES/NL 21 %, IT 22 %) et factures archivées 10 ans.',
           accent: 'text-[#0F172A] dark:text-slate-200',
         },
       ],
@@ -320,16 +320,20 @@ export function HomeView({
 
   const ribbonStatements = [
     language === 'de'
-      ? 'Direktversand ab Lager Sélestat (FR-SEL) & München (DE-MUN)'
+      ? 'Direktversand ab Sélestat (Frankreich) & München (Deutschland)'
       : language === 'en'
-      ? 'Direct dispatch from Sélestat (FR-SEL) & Munich (DE-MUN) hubs'
-      : 'Expédition directe depuis Sélestat (FR-SEL) & Munich (DE-MUN)',
+      ? 'Direct dispatch from Sélestat (France) & Munich (Germany)'
+      : 'Expédition directe depuis Sélestat (France) & Munich (Allemagne)',
     language === 'de'
-      ? 'EU-Batteriepass 2023/1542 Art. 77 ab 18. Feb. 2027'
+      ? 'Digitaler EU-Batteriepass & COC-Zertifikat inklusive'
       : language === 'en'
-      ? 'EU 2023/1542 Art. 77 Battery Passport ready (18 Feb 2027)'
-      : 'Passeport Batterie UE 2023/1542 Art. 77 (18 fév. 2027)',
-    'FR 20% · DE 19% · BE/ES/NL 21% · IT 22%',
+      ? 'Digital EU battery passport & COC certificate included'
+      : 'Passeport numérique de batterie & certificat COC inclus',
+    language === 'de'
+      ? 'Transparente MwSt.: FR 20 % · DE 19 % · BE/ES/NL 21 % · IT 22 %'
+      : language === 'en'
+      ? 'VAT included: FR 20% · DE 19% · BE/ES/NL 21% · IT 22%'
+      : 'TVA incluse : FR 20 % · DE 19 % · BE/ES/NL 21 % · IT 22 %',
     language === 'de'
       ? '14 Tage gesetzliches EU-Widerrufsrecht'
       : language === 'en'
@@ -407,6 +411,23 @@ export function HomeView({
           </div>
         </div>
 
+        {/* Animated Seasonal Campaign Overlay integrated directly inside the Hero */}
+        <div className="relative z-20 max-w-[1280px] mx-auto px-5 md:px-8 pb-5">
+          <SeasonalCampaignBanner
+            displayMode="hero_overlay"
+            campaigns={campaigns}
+            products={products}
+            language={language}
+            currency={currency}
+            appliedPromoCode={appliedPromoCode}
+            externalPaused={motionPaused}
+            onToggleExternalPause={() => setMotionPaused((p) => !p)}
+            onApplyPromoCode={onApplyPromoCode}
+            onSelectProduct={onSelectProduct}
+            onAddToCart={onAddToCart}
+          />
+        </div>
+
         {/* Smooth promotional marquee ribbon honoring reduced-motion & pause control */}
         <div className="border-t border-white/15 bg-[#0B1120] py-3 overflow-hidden">
           <div
@@ -428,23 +449,6 @@ export function HomeView({
           </div>
         </div>
       </section>
-
-      {/* Optional Seasonal Campaign Video / Promo Showcase */}
-      {campaigns.length > 0 && (
-        <div className="max-w-[1280px] mx-auto px-5 md:px-8">
-          <SeasonalCampaignBanner
-            displayMode="banner_only"
-            campaigns={campaigns}
-            products={products}
-            language={language}
-            currency={currency}
-            appliedPromoCode={appliedPromoCode}
-            onApplyPromoCode={onApplyPromoCode}
-            onSelectProduct={onSelectProduct}
-            onAddToCart={onAddToCart}
-          />
-        </div>
-      )}
 
       {/* 2. Featured Collection Grid (3-column uniform editorial aspect ratio) */}
       <section className="max-w-[1280px] mx-auto px-5 md:px-8 space-y-8">

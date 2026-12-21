@@ -6,8 +6,15 @@ import compression from 'compression';
 import type { NextFunction, Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, Type } from '@google/genai';
 import { resolveServerDataDir } from './server/dataDir.ts';
+import { assertSafeExternalHttpUrl } from './server/networkGuard.ts';
+import {
+  generateJsonWithFallback,
+  getPublicAiConfigStatus,
+  loadAiConfig,
+  saveAiConfig,
+  type AiProviderId,
+} from './server/aiProvider.ts';
 import {
   DEFAULT_STORE_SETTINGS,
   sanitizePublicSettings,
@@ -1014,6 +1021,7 @@ export async function createApp(): Promise<express.Express> {
   }
   try {
     await loadStockAlerts();
+    await loadAiConfig();
     await loadSourcingCache();
     await loadVideoFlowProjects();
     if (ensureReserveStockDefaults(liveProducts)) {
@@ -1317,9 +1325,15 @@ export async function createApp(): Promise<express.Express> {
           res.status(400).json({ error: 'Données de commande manquantes.' });
           return;
         }
-        const storedOrder =
-          liveOrders.find((o) => o.orderNumber === body.order?.orderNumber) ||
-          body.order;
+        const storedOrder = liveOrders.find(
+          (o) => o.orderNumber === body.order?.orderNumber
+        );
+        if (!storedOrder) {
+          res.status(404).json({
+            error: 'Commande introuvable pour l’envoi de confirmation.',
+          });
+          return;
+        }
         const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
         const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
         const appBaseUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
@@ -1439,6 +1453,119 @@ export async function createApp(): Promise<express.Express> {
     });
   });
 
+  // Persistent Free-Tier AI Provider Configuration (Admin — never returns secret keys)
+  app.get('/api/admin/ai/config', requireAdmin, (_req: Request, res: Response) => {
+    res.json(getPublicAiConfigStatus());
+  });
+
+  app.put('/api/admin/ai/config', requireAdmin, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      preferredProvider?: AiProviderId;
+      openrouterModel?: string;
+      groqModel?: string;
+      geminiModel?: string;
+    };
+    const allowed: readonly AiProviderId[] = ['openrouter', 'groq', 'gemini', 'fallback'];
+    if (body.preferredProvider && !allowed.includes(body.preferredProvider)) {
+      res.status(400).json({ error: 'Fournisseur IA invalide.' });
+      return;
+    }
+    await saveAiConfig({
+      preferredProvider: body.preferredProvider,
+      openrouterModel: body.openrouterModel,
+      groqModel: body.groqModel,
+      geminiModel: body.geminiModel,
+    });
+    res.json(getPublicAiConfigStatus());
+  });
+
+  // Executive Admin Overview KPI Snapshot (RBAC-aware: hides revenue/catalog per staff permissions)
+  app.get('/api/admin/overview', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as AdminRequest).adminSession!;
+    const isRoot = session.role === 'root';
+    const perms = session.permissions;
+    const hideRevenue = !isRoot && Boolean(perms.hideRevenue);
+    const hideCatalog = !isRoot && Boolean(perms.hideCatalog);
+    const canViewOrders = isRoot || Boolean(perms.viewOrders);
+
+    const nowMs = Date.now();
+    const allCampaigns = listCampaigns();
+    const activeCampaignsCount = allCampaigns.filter((c) => {
+      if (!c.isActive) return false;
+      const start = c.startDate ? Date.parse(c.startDate) : 0;
+      const end = c.endDate ? Date.parse(c.endDate) : Infinity;
+      return (Number.isNaN(start) || nowMs >= start) && (Number.isNaN(end) || nowMs <= end);
+    }).length;
+
+    const alerts = listStockAlerts();
+    const unreadAlertsCount = alerts.filter((a) => !a.acknowledged).length;
+
+    const subscribers = listNewsletterSubscribers();
+    const confirmedSubscribers = subscribers.filter((s) => s.status === 'confirmed').length;
+
+    const comms = listCommunicationJobs();
+    const pendingCommsCount = comms.filter((j) => j.status === 'scheduled').length;
+
+    const totalRevenueEur = liveOrders.reduce(
+      (sum, o) => sum + (Number(o.grandTotalEur) || 0),
+      0
+    );
+    const avgOrderEur =
+      liveOrders.length > 0 ? Math.round(totalRevenueEur / liveOrders.length) : 0;
+
+    const categoryCounts: Record<string, number> = {};
+    let lowStockCount = 0;
+    let outOfStockCount = 0;
+    for (const p of liveProducts) {
+      categoryCounts[p.category] = (categoryCounts[p.category] || 0) + 1;
+      const reserve = Number(p.reserveStockCount ?? p.stockCount ?? 0);
+      if (reserve <= 0) outOfStockCount += 1;
+      else if (reserve <= 3) lowStockCount += 1;
+    }
+
+    res.json({
+      orders: canViewOrders
+        ? {
+            count: liveOrders.length,
+            revenueEur: hideRevenue ? null : Math.round(totalRevenueEur),
+            avgOrderEur: hideRevenue ? null : avgOrderEur,
+            revenueHidden: hideRevenue,
+            pendingCount: liveOrders.filter(
+              (o) =>
+                o.fulfillmentStatus === 'En préparation' ||
+                o.paymentStatus.toLowerCase().includes('attente')
+            ).length,
+          }
+        : null,
+      catalog: hideCatalog
+        ? null
+        : {
+            totalProducts: liveProducts.length,
+            lowStockCount,
+            outOfStockCount,
+            categoryCounts,
+          },
+      alerts: {
+        total: alerts.length,
+        unread: unreadAlertsCount,
+      },
+      campaigns: {
+        total: allCampaigns.length,
+        active: activeCampaignsCount,
+      },
+      communications: {
+        total: comms.length,
+        pending: pendingCommsCount,
+      },
+      newsletter: {
+        total: subscribers.length,
+        confirmed: confirmedSubscribers,
+      },
+      ai: getPublicAiConfigStatus(),
+      supabaseConnected: Boolean(getSupabaseConnectionInfo().storeClientConnected),
+    });
+  });
+
   app.post('/api/admin/campaigns/generate-ai', requireAdmin, async (req: Request, res: Response) => {
     const { promptHint, seasonType } = (req.body || {}) as {
       promptHint?: string;
@@ -1456,51 +1583,17 @@ export async function createApp(): Promise<express.Express> {
       bannerGradientTo: preset.bannerGradientTo,
     };
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!isConfiguredSecret(apiKey, ['MY_GEMINI_'])) {
-      res.json({ suggestion: fallback, source: 'calendar-preset' });
-      return;
-    }
-
-    try {
-      const ai = new GoogleGenAI({
-        apiKey: apiKey!.trim(),
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      const aiModel = (
-        process.env.GEMINI_DEFAULT_MODEL || 'gemini-2.5-flash'
-      ).trim();
-      const response = await ai.models.generateContent({
-        model: aiModel,
-        contents: `Génère une campagne promotionnelle saisonnière e-commerce en français pour ${liveSettings.legal.companyName} (vélos électriques, trottinettes, quadricycles). Période demandée : ${seasonType || preset.label}. Consigne admin : ${promptHint || 'Offre saisonnière harmonisée vert forêt & dynamisme'}.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              subtitle: { type: Type.STRING },
-              badgeText: { type: Type.STRING },
-              promoCode: { type: Type.STRING },
-              discountPercent: { type: Type.NUMBER },
-              bannerGradientFrom: { type: Type.STRING },
-              bannerGradientTo: { type: Type.STRING },
-            },
-            required: [
-              'title',
-              'subtitle',
-              'badgeText',
-              'promoCode',
-              'discountPercent',
-              'bannerGradientFrom',
-              'bannerGradientTo',
-            ],
-          },
-        },
-      });
-      const parsed = JSON.parse((response.text || '{}').trim()) as Record<string, unknown>;
-      res.json({
-        suggestion: {
+    const result = await generateJsonWithFallback({
+      taskLabel: 'CampaignSuggestion',
+      systemInstruction:
+        'Tu génères des campagnes promotionnelles saisonnières e-commerce en français. Réponds uniquement en JSON valide avec les clés title, subtitle, badgeText, promoCode, discountPercent, bannerGradientFrom, bannerGradientTo.',
+      prompt: `Génère une campagne promotionnelle saisonnière pour ${liveSettings.legal.companyName} (vélos électriques, trottinettes, quadricycles). Période demandée : ${seasonType || preset.label}. Consigne admin : ${promptHint || 'Offre saisonnière harmonisée et lisible'}.`,
+      fallbackData: () => fallback,
+      timeoutMs: 14000,
+      validate: (raw) => {
+        if (!raw || typeof raw !== 'object') return null;
+        const parsed = raw as Record<string, unknown>;
+        return {
           title: String(parsed.title || fallback.title),
           subtitle: String(parsed.subtitle || fallback.subtitle),
           badgeText: String(parsed.badgeText || fallback.badgeText).toUpperCase(),
@@ -1508,16 +1601,23 @@ export async function createApp(): Promise<express.Express> {
             .toUpperCase()
             .replace(/[^A-Z0-9]/g, '')
             .slice(0, 16),
-          discountPercent: Math.max(5, Math.min(50, Number(parsed.discountPercent || fallback.discountPercent))),
+          discountPercent: Math.max(
+            5,
+            Math.min(50, Number(parsed.discountPercent || fallback.discountPercent))
+          ),
           seasonType: seasonType || preset.seasonType,
-          bannerGradientFrom: String(parsed.bannerGradientFrom || '#064e3b'),
-          bannerGradientTo: String(parsed.bannerGradientTo || '#047857'),
-        },
-        source: 'gemini-ai',
-      });
-    } catch {
-      res.json({ suggestion: fallback, source: 'calendar-preset' });
-    }
+          bannerGradientFrom: String(parsed.bannerGradientFrom || preset.bannerGradientFrom),
+          bannerGradientTo: String(parsed.bannerGradientTo || preset.bannerGradientTo),
+        };
+      },
+    });
+
+    res.json({
+      suggestion: result.data,
+      source: result.providerUsed === 'fallback' ? 'calendar-preset' : `${result.providerUsed}-ai`,
+      provider: result.providerUsed,
+      model: result.modelUsed,
+    });
   });
 
   // Editable Transactional Email Templates (Admin)
@@ -1605,10 +1705,18 @@ export async function createApp(): Promise<express.Express> {
   // Public Order Persistence API
   app.post('/api/orders', async (req: Request, res: Response) => {
     const order = req.body as OrderRecord;
-    if (!order || !order.orderNumber || !Array.isArray(order.items)) {
+    if (!order || !order.orderNumber || !Array.isArray(order.items) || order.items.length === 0) {
       res.status(400).json({ error: 'Invalid order payload' });
       return;
     }
+    if (!order.customer?.email || !isValidEmail(order.customer.email)) {
+      res.status(400).json({ error: 'Adresse e-mail client invalide.' });
+      return;
+    }
+    order.items = order.items.slice(0, 50).map((it) => ({
+      ...it,
+      quantity: Math.max(1, Math.min(99, Math.round(Number(it.quantity) || 1))),
+    }));
 
     const exists = liveOrders.find((o) => o.orderNumber === order.orderNumber);
     if (!exists) {
@@ -2305,13 +2413,25 @@ export async function createApp(): Promise<express.Express> {
           buffer = await fs.readFile(resolvedPath);
           filenameHint = fname;
         } else if (/^https?:\/\//i.test(cleanUrl)) {
+          let safeRemoteUrl: URL;
+          try {
+            safeRemoteUrl = assertSafeExternalHttpUrl(cleanUrl);
+          } catch (err) {
+            res.status(400).json({
+              error:
+                err instanceof Error
+                  ? err.message
+                  : 'URL distante non autorisée.',
+            });
+            return;
+          }
           const headers: Record<string, string> = {
             'User-Agent': 'LibertySport-MediaMigrator/1.0',
           };
           if (typeof scraperApiKey === 'string' && scraperApiKey.trim()) {
             headers['X-API-Key'] = scraperApiKey.trim();
           }
-          const remoteRes = await fetch(cleanUrl, {
+          const remoteRes = await fetch(safeRemoteUrl.toString(), {
             method: 'GET',
             headers,
             signal: AbortSignal.timeout(20000),
@@ -3746,17 +3866,10 @@ export async function createApp(): Promise<express.Express> {
         return;
       }
 
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!isConfiguredSecret(apiKey, ['MY_GEMINI_'])) {
-        // Never fail with 503 when Gemini key is absent: use native XP AKONTCHE structured analyzer
-        res.json({ result: buildSmartFallbackAnalysis() });
-        return;
-      }
-
       const promptText = [
         `Tu es le module expert XP AKONTCHE pour le site e-commerce français ${liveSettings.legal.companyName} (basé à ${liveSettings.legal.hqAddress}, spécialisé en vélos électriques EN 15194, quadricycles légers L6e, trottinettes électriques EN 17128, scooters électriques homologués 50cc/125cc L1e/L3e, engins évolutifs sans outil 4-en-1/6-en-1 et accessoires compatibles).`,
-        'Analyse attentivement la photo fournie et/ou les informations textuelles afin d’identifier le produit exact ou le modèle équivalent le plus proche et générer une fiche technique complète et réaliste.',
-        'Note tarifaire : applique directement la remise catalogue de -26 % sur le prix public conseillé pour fournir un priceEur réaliste en euros TTC.',
+        'Analyse attentivement les informations textuelles (et la photo le cas échéant) afin d’identifier le produit exact ou le modèle équivalent le plus proche et générer une fiche technique complète et réaliste.',
+        'Note tarifaire : applique directement la remise catalogue de -26 % sur le prix public conseillé pour fournir un priceEur réaliste en euros TTC. Ne jamais inventer de certificat COC.',
         nameHint ? `Indice nom : ${nameHint}` : '',
         description ? `Description fournie : ${description}` : '',
         priceHintEur ? `Indice prix fourni : ${priceHintEur} EUR` : '',
@@ -3764,120 +3877,50 @@ export async function createApp(): Promise<express.Express> {
         imageUrl && !imageUrl.startsWith('/src/') && !imageUrl.startsWith('/uploads/')
           ? `URL photo : ${imageUrl}`
           : '',
-        'Fournis des textes naturels en français (fr), allemand (de) et anglais (en).',
+        'Fournis des textes naturels en français (fr), allemand (de) et anglais (en) avec les clés name, subtitle, description, category (ebikes|quadricycles|scooters|electric_scooters|evolutive|accessories), priceEur, weightKg, homologation, highlights ({range, maxSpeed, power, weight, chargingTime}), specs ([{label, value}]), colorLabelFr, colorHex, batteryLabelFr.',
       ]
         .filter(Boolean)
         .join('\n');
 
-      parts.push({ text: promptText });
+      const geminiParts = [...parts, { text: promptText }];
+      const fallbackResult = buildSmartFallbackAnalysis();
 
-      const localizedSchema = {
-        type: Type.OBJECT,
-        properties: {
-          fr: { type: Type.STRING },
-          de: { type: Type.STRING },
-          en: { type: Type.STRING },
+      const result = await generateJsonWithFallback<Record<string, unknown>>({
+        taskLabel: 'XpAkontcheAnalyze',
+        systemInstruction:
+          'Réponds uniquement en JSON valide respectant strictement la structure demandée pour une fiche produit e-commerce de mobilité électrique.',
+        prompt: promptText,
+        geminiParts,
+        fallbackData: () => fallbackResult as unknown as Record<string, unknown>,
+        timeoutMs: 18000,
+        validate: (raw) => {
+          if (!raw || typeof raw !== 'object') return null;
+          const obj = raw as Record<string, unknown>;
+          if (!obj.name || !obj.description) return null;
+          return obj;
         },
-        required: ['fr', 'de', 'en'],
-      };
+      });
 
-      try {
-        const ai = new GoogleGenAI({
-          apiKey: apiKey!.trim(),
-          httpOptions: {
-            headers: {
-              'User-Agent': 'aistudio-build',
-            },
-          },
-        });
-
-        const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: { parts },
-          config: {
-            systemInstruction:
-              'Réponds uniquement en JSON valide respectant strictement le schéma demandé pour une fiche produit e-commerce de mobilité électrique.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                name: localizedSchema,
-                subtitle: localizedSchema,
-                description: localizedSchema,
-                category: {
-                  type: Type.STRING,
-                  description:
-                    'Must be one of: ebikes, quadricycles, scooters, electric_scooters, evolutive, accessories',
-                },
-                priceEur: { type: Type.NUMBER },
-                weightKg: { type: Type.NUMBER },
-                homologation: localizedSchema,
-                highlights: {
-                  type: Type.OBJECT,
-                  properties: {
-                    range: localizedSchema,
-                    maxSpeed: localizedSchema,
-                    power: localizedSchema,
-                    weight: localizedSchema,
-                    chargingTime: localizedSchema,
-                  },
-                  required: ['range', 'maxSpeed', 'power', 'weight', 'chargingTime'],
-                },
-                specs: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      label: localizedSchema,
-                      value: localizedSchema,
-                    },
-                    required: ['label', 'value'],
-                  },
-                },
-                colorLabelFr: { type: Type.STRING },
-                colorHex: { type: Type.STRING },
-                batteryLabelFr: { type: Type.STRING },
-              },
-              required: [
-                'name',
-                'subtitle',
-                'description',
-                'category',
-                'priceEur',
-                'weightKg',
-                'homologation',
-                'highlights',
-                'specs',
-                'colorLabelFr',
-                'colorHex',
-                'batteryLabelFr',
-              ],
-            },
-          },
-        });
-
-        const rawJson = (response.text ?? '').trim();
-        if (!rawJson) {
-          res.json({ result: buildSmartFallbackAnalysis() });
-          return;
-        }
-        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-        const rawCat = String(parsed.category || categoryHint || 'ebikes');
-        const safeCategory: ProductCategory = validCategories.has(rawCat)
-          ? (rawCat as ProductCategory)
-          : 'ebikes';
-
-        res.json({
-          result: {
-            ...parsed,
-            category: safeCategory,
-            analysisMode: 'gemini-vision',
-          },
-        });
-      } catch {
-        // Resilient local fallback if external AI rate-limits or errors
-        res.json({ result: buildSmartFallbackAnalysis() });
+      if (result.providerUsed === 'fallback') {
+        res.json({ result: { ...fallbackResult, providerUsed: 'fallback', modelUsed: result.modelUsed } });
+        return;
       }
+
+      const parsed = result.data;
+      const rawCat = String(parsed.category || categoryHint || 'ebikes');
+      const safeCategory: ProductCategory = validCategories.has(rawCat)
+        ? (rawCat as ProductCategory)
+        : 'ebikes';
+
+      res.json({
+        result: {
+          ...parsed,
+          category: safeCategory,
+          analysisMode: `${result.providerUsed}-ai`,
+          providerUsed: result.providerUsed,
+          modelUsed: result.modelUsed,
+        },
+      });
     }
   );
 

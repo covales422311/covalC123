@@ -182,9 +182,17 @@ const RBAC_ROLE_PRESETS: Array<{
 
 function generateTempPassword(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#';
+  const buf = new Uint32Array(10);
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(buf);
+  } else {
+    for (let i = 0; i < buf.length; i++) {
+      buf[i] = Math.floor(Math.random() * chars.length);
+    }
+  }
   let out = 'LS-';
-  for (let i = 0; i < 10; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < buf.length; i++) {
+    out += chars[buf[i] % chars.length];
   }
   return out;
 }

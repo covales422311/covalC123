@@ -135,7 +135,7 @@ export function CatalogView({
     () =>
       allProducts
         .filter((p) => p.category !== 'accessories')
-        .map((p) => ({ sku: p.sku, label: `${p.name[language]} (${p.sku})` })),
+        .map((p) => ({ sku: p.sku, label: p.name[language] })),
     [allProducts, language]
   );
 
@@ -153,7 +153,7 @@ export function CatalogView({
         title: 'Katalog & Homologationen',
         subtitle:
           'Filtern Sie nach Kategorie, EU-Zulassung (EN 15194, AM/L1e, A1/L3e, L6e, L7e), Reichweite, Kompatibilität und Lagerbestand.',
-        searchPlaceholder: 'Modell, SKU, Marke, Homologation suchen…',
+        searchPlaceholder: 'Modell, Artikelnummer, Marke, Zulassung suchen…',
         allHomolog: 'Alle Zulassungen',
         sortFeatured: 'Empfohlen',
         sortAsc: 'Preis ↑',
@@ -183,7 +183,7 @@ export function CatalogView({
         title: 'Catalog & Homologations',
         subtitle:
           'Filter by category, EU homologation (EN 15194, AM/L1e, A1/L3e, L6e, L7e), range, vehicle compatibility, and live stock.',
-        searchPlaceholder: 'Search model, SKU, brand, homologation…',
+        searchPlaceholder: 'Search model, reference, brand, homologation…',
         allHomolog: 'All homologations',
         sortFeatured: 'Featured',
         sortAsc: 'Price ↑',
@@ -212,7 +212,7 @@ export function CatalogView({
       title: 'Catalogue & homologations',
       subtitle:
         'Filtrez par catégorie, homologation UE (EN 15194, AM/L1e, A1/L3e, L6e, L7e), autonomie, compatibilité et disponibilité réelle.',
-      searchPlaceholder: 'Rechercher un modèle, SKU, marque, homologation…',
+      searchPlaceholder: 'Rechercher un modèle, une référence, une marque…',
       allHomolog: 'Toutes homologations',
       sortFeatured: 'En vedette',
       sortAsc: 'Prix croissant',

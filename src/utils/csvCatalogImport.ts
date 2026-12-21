@@ -3,6 +3,11 @@ import type {
   ProductCategory,
   ProductSpec,
 } from '../types/store.ts';
+import {
+  EDITORIAL_TAXONOMY,
+  getParentCategoryForEditorial,
+  resolveEditorialCategoryFromAlias,
+} from '../data/taxonomy.ts';
 
 export type CsvMappingFieldKey =
   | 'sku'
@@ -289,14 +294,8 @@ export function parseFrenchDecimal(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export const WEB_SCRAPER_DEFAULT_CATEGORIES = [
-  'Vélo électrique',
-  'Scooter électrique',
-  'Trottinette électrique',
-  'Voiture sans permis',
-  'KiddyMove 6-en-1',
-  'Accessoires',
-] as const;
+export const WEB_SCRAPER_DEFAULT_CATEGORIES: readonly string[] =
+  EDITORIAL_TAXONOMY.map((c) => c.label.fr);
 
 export function isWebScraperRawCsvHeaders(headers: string[]): boolean {
   if (!Array.isArray(headers) || headers.length === 0) return false;
@@ -1453,78 +1452,29 @@ export function resolveCategoryAndSegment(rawCat: string): {
   isDropship: boolean;
 } {
   const norm = normalizeHeaderToken(rawCat);
-  if (
-    norm.includes('quadricycle') ||
-    norm.includes('vsp') ||
-    norm.includes('sans permis') ||
-    norm.includes('l6e')
-  ) {
-    return { category: 'quadricycles', subCategory: 'vsp-l6e', isDropship: true };
-  }
-  const isElectricScooterMatch =
-    !norm.includes('trottinette') &&
-    (norm.includes('electric_scooter') ||
-      norm.includes('scooter electrique') ||
-      norm.includes('scooters electriques') ||
-      norm.includes('scooter urbain') ||
-      norm.includes('50cc') ||
-      norm.includes('125cc') ||
-      norm.includes('l1e') ||
-      norm.includes('l3e') ||
-      norm.includes('elektroroller') ||
-      norm.includes('moped'));
-
-  if (isElectricScooterMatch) {
-    const subCategory =
-      norm.includes('125cc') || norm.includes('l3e')
-        ? 'Scooters 125cc équiv.'
-        : norm.includes('accessoire') || norm.includes('batterie')
-        ? 'Accessoires & Batteries Scooters'
-        : 'Scooters Urbains 50cc équiv.';
+  const canonicalId = resolveEditorialCategoryFromAlias(rawCat);
+  if (canonicalId) {
+    const parent = getParentCategoryForEditorial(canonicalId);
+    // Keep evolutive parent when explicitly labelled as evolutive/kiddymove/4-en-1/6-en-1
+    if (
+      norm.includes('evolutif') ||
+      norm.includes('kiddymove') ||
+      norm.includes('4-en-1') ||
+      norm.includes('6-en-1')
+    ) {
+      return {
+        category: 'evolutive',
+        subCategory: 'accessories_parts',
+        isDropship: false,
+      };
+    }
     return {
-      category: 'electric_scooters',
-      subCategory,
-      isDropship: false,
+      category: parent,
+      subCategory: canonicalId,
+      isDropship: parent === 'quadricycles',
     };
   }
-  if (norm.includes('trottinette') || norm.includes('scooter')) {
-    return { category: 'scooters', subCategory: 'trottinettes', isDropship: false };
-  }
-  if (
-    norm.includes('evolutif') ||
-    norm.includes('kiddymove') ||
-    norm.includes('4-en-1') ||
-    norm.includes('6-en-1')
-  ) {
-    return { category: 'evolutive', subCategory: 'evolutifs', isDropship: false };
-  }
-  if (
-    norm.includes('accessoire') ||
-    norm.includes('batterie') ||
-    norm.includes('casque') ||
-    norm.includes('piece')
-  ) {
-    return { category: 'accessories', subCategory: 'accessoires', isDropship: false };
-  }
-  if (norm.includes('vtt')) {
-    return { category: 'ebikes', subCategory: 'vtt', isDropship: false };
-  }
-  if (norm.includes('biporteur')) {
-    return { category: 'ebikes', subCategory: 'biporteurs', isDropship: false };
-  }
-  if (norm.includes('triporteur')) {
-    return { category: 'ebikes', subCategory: 'triporteurs', isDropship: false };
-  }
-  if (norm.includes('poussette')) {
-    return { category: 'ebikes', subCategory: 'poussettes', isDropship: false };
-  }
-  if (norm.includes('remorque')) {
-    return { category: 'ebikes', subCategory: 'remorques', isDropship: false };
-  }
-  if (norm.includes('cargo')) {
-    return { category: 'ebikes', subCategory: 'cargo', isDropship: false };
-  }
-  return { category: 'ebikes', isDropship: false };
+  return { category: 'ebikes', subCategory: 'ebike_urban', isDropship: false };
 }
 
 export interface NormalizedImportRow {

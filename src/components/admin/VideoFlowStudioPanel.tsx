@@ -17,7 +17,9 @@ import {
 import type { Product, StoreSettings } from '../../types/store';
 import { uploadAdminMediaFile } from '../../services/mediaUploadService';
 import { MediaUploadProgress } from './MediaUploadProgress';
+import { AiProviderSelector } from './AiProviderSelector';
 import { parseSafeVideoSource } from '../../utils/videoUrl';
+import { emitStoreRefresh } from '../../services/storeRepository';
 
 interface StoryboardScene {
   timecode: string;
@@ -133,6 +135,10 @@ export function VideoFlowStudioPanel({
         voiceover?: string;
         prompt?: string;
         storyboardScenes?: StoryboardScene[];
+        provider?: string;
+        providerUsed?: string;
+        model?: string;
+        modelUsed?: string;
         error?: string;
       };
       if (!res.ok) {
@@ -149,7 +155,13 @@ export function VideoFlowStudioPanel({
       if (Array.isArray(data.storyboardScenes)) {
         setStoryboardScenes(data.storyboardScenes);
       }
-      onNotify('Script & storyboard publicitaires générés avec succès.');
+      const prov = data.providerUsed || data.provider;
+      const mdl = data.modelUsed || data.model;
+      onNotify(
+        prov && prov !== 'fallback'
+          ? `Script & storyboard générés via ${prov}${mdl ? ` (${mdl})` : ''}.`
+          : 'Script & storyboard générés avec le moteur éditorial local.'
+      );
     } catch (err) {
       onError(
         err instanceof Error
@@ -278,9 +290,11 @@ export function VideoFlowStudioPanel({
       }
       if (Array.isArray(data.products)) {
         onProductVideoAttached(data.products);
+        emitStoreRefresh('product_update', data.products);
       }
       if (data.settings) {
         onHeroVideoAttached(data.settings);
+        emitStoreRefresh('settings_update');
       }
       if (Array.isArray(data.projects)) {
         setProjects(data.projects);
@@ -337,6 +351,11 @@ export function VideoFlowStudioPanel({
             </div>
           </div>
         </div>
+        <AiProviderSelector
+          adminToken={token}
+          onNotify={onNotify}
+          onError={onError}
+        />
 
         <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <Info className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { X, ArrowLeftRight } from 'lucide-react';
 import type { Currency, Language, Product } from '../types/store';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
@@ -23,6 +24,15 @@ export function CompareView({
   onRemove,
   onAddToCart,
 }: CompareViewProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
   const copy = V2_TRANSLATIONS[language].compare;
 

@@ -25,9 +25,11 @@ import {
 import { supabase } from './lib/supabase';
 import {
   clearLegacyStoreLocalCache,
+  emitStoreRefresh,
   fetchCatalogProducts,
   fetchStoreSettings,
   submitProductReview,
+  subscribeStoreRefresh,
 } from './services/storeRepository';
 import { verifyOrderPaymentStatus } from './services/paymentHubService';
 import { TRANSLATIONS } from './i18n/translations';
@@ -287,6 +289,28 @@ export default function App() {
 
   useEffect(() => {
     void refreshStoreData();
+  }, [refreshStoreData]);
+
+  // Global cross-module refresh listener (imports, reclassifications, cleanups, bulk pricing, campaigns)
+  useEffect(() => {
+    return subscribeStoreRefresh((detail) => {
+      if (detail.reason === 'campaigns_update') {
+        void fetch('/api/campaigns')
+          .then((r) => safeParseJson<{ campaigns?: SeasonalCampaign[] }>(r))
+          .then((p) => {
+            if (Array.isArray(p.data?.campaigns)) {
+              setCampaigns(p.data.campaigns);
+            }
+          })
+          .catch(() => undefined);
+        return;
+      }
+      if (Array.isArray(detail.products) && detail.products.length > 0) {
+        setProducts(detail.products);
+      } else {
+        void refreshStoreData();
+      }
+    });
   }, [refreshStoreData]);
 
   const catalogMaxPriceEur = useMemo(
@@ -1016,6 +1040,7 @@ export default function App() {
                 return latest ? { ...item, product: latest } : item;
               })
             );
+            emitStoreRefresh('product_update', updated);
           }}
           onSettingsUpdated={(updated) => setSettings(updated)}
         />

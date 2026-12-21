@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Search, ShieldCheck, X } from 'lucide-react';
+import { Search, ShieldCheck, X } from 'lucide-react';
 import type { Language, StoreSettings } from '../types/store';
 import type { LegalDocId } from './LegalPagesModal';
 import { V2_TRANSLATIONS } from '../i18n/v2Translations';
@@ -55,10 +55,21 @@ export function ComplianceView({
       .then((d) => {
         const list = Array.isArray(d.passports) ? d.passports : [];
         setPassports(list);
-        if (list.length > 0 && !selected) setSelected(list[0]);
+        if (list.length > 0) {
+          setSelected((prev) => prev || list[0]);
+        }
       })
       .catch(() => {});
-  }, [isOpen, selected]);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -335,8 +346,11 @@ export function ComplianceView({
               {copy.withdrawalTitle}
             </h4>
             <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              14 jours calendaires après réception. Retour batteries lithium en
-              emballage ADR Classe 9.
+              {language === 'de'
+                ? '14 Kalendertage ab Erhalt. Rücksendung von Lithium-Akkus in sicherer, zugelassener Transportverpackung.'
+                : language === 'en'
+                ? '14 calendar days from receipt. Lithium battery returns use certified protective transport packaging.'
+                : '14 jours calendaires après réception. Les retours de batteries lithium s’effectuent dans un emballage de transport sécurisé homologué.'}
             </p>
             <button
               type="button"
@@ -354,18 +368,22 @@ export function ComplianceView({
               {copy.privacyTitle}
             </h4>
             <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              Paiements délégués à des prestataires PCI-DSS ; aucune donnée
-              carte en clair stockée.
+              {language === 'de'
+                ? 'Verschlüsselte Zahlungsabwicklung über zertifizierte Zahlungsdienstleister; keine Klartext-Kartendaten gespeichert.'
+                : language === 'en'
+                ? 'Encrypted payment processing via certified providers; no raw card details are ever stored.'
+                : 'Paiements chiffrés traités par des prestataires certifiés ; aucune donnée bancaire sensible n’est conservée.'}
             </p>
-            <a
-              href="/api/feeds/google-merchant.xml"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#10B981] hover:underline font-medium"
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenLegal('privacy');
+              }}
+              className="text-[#2563EB] hover:underline font-medium cursor-pointer"
             >
-              <span>{copy.merchantFeedLabel}</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
+              {copy.openLegal}
+            </button>
           </div>
         </div>
       </div>
