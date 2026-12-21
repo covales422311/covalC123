@@ -243,7 +243,7 @@ export function ProductDetailModal({
           },
           {
             q: 'Are spare parts and compatible batteries available?',
-            a: `Contact our support team (${settings.legal.email}) with SKU ${product.sku}.`,
+            a: `Contact our support team (${settings.legal.email}) with reference ${product.sku}.`,
           },
         ]
       : [

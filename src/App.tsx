@@ -1223,7 +1223,7 @@ export default function App() {
                           }. Votre commande est en cours de préparation.`)
                     : paymentReturnNotice.status === 'pending'
                     ? paymentReturnNotice.message ||
-                      `Paiement en attente de confirmation serveur (${paymentReturnNotice.orderNumber}).`
+                      `Paiement en cours de confirmation (${paymentReturnNotice.orderNumber}).`
                     : language === 'de'
                     ? 'Zahlung abgebrochen. Ihr Warenkorb bleibt gespeichert.'
                     : language === 'en'

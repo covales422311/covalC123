@@ -312,7 +312,7 @@ export function CustomerAccountPortal({
       const parsed = await safeParseJson<{ portal: CustomerPortalData; error?: string }>(res);
       if (!parsed.apiUnavailable && !parsed.ok) {
         flashFeedback(
-          parsed.error || "Impossible d'enregistrer cette adresse sur le serveur."
+          parsed.error || "Impossible d'enregistrer cette adresse pour le moment. Veuillez réessayer."
         );
         return;
       }

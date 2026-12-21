@@ -420,7 +420,7 @@ export function CheckoutModal({
     paymentOptions.push({
       key: 'stripe',
       label: c.stripeCardAppleGoogle,
-      subtitle: `${c.stripeGroupTitle} · Paiement chiffré TLS`,
+      subtitle: `${c.stripeGroupTitle} · Paiement sécurisé`,
       choice: { kind: 'stripe' },
       iconType: 'card',
     });
@@ -1120,7 +1120,7 @@ export function CheckoutModal({
       setErrorMsg(
         err instanceof Error && err.message
           ? err.message
-          : 'Erreur réseau lors de la communication avec le serveur de paiement.'
+          : 'Impossible de joindre le service de paiement. Veuillez réessayer dans quelques instants.'
       );
     } finally {
       setIsSubmitting(false);

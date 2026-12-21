@@ -593,7 +593,7 @@ export function HomeView({
             },
             {
               q: 'Comment vérifier la compatibilité d’une batterie ou pièce détachée ?',
-              a: 'Chaque fiche précise la tension (36V/48V/52V/60V/72V) et les modèles compatibles. Utilisez le filtre « Compatible avec le véhicule » dans le catalogue ou contactez notre équipe avec votre référence SKU avant commande.',
+              a: 'Chaque fiche précise la tension (36V/48V/52V/60V/72V) et les modèles compatibles. Utilisez le filtre « Compatible avec le véhicule » dans le catalogue ou contactez notre équipe avec votre référence produit avant commande.',
             },
           ],
     [language]
@@ -676,7 +676,7 @@ export function HomeView({
               {item.name[language]}
             </button>
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
-              <span className="truncate">SKU {item.sku}</span>
+              <span className="truncate">Réf. {item.sku}</span>
               {item.reviewCount > 0 && (
                 <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold shrink-0">
                   <Star className="w-3 h-3 fill-amber-500 text-amber-500" />

@@ -372,7 +372,7 @@ export function ComplianceView({
                 ? 'Verschlüsselte Zahlungsabwicklung über zertifizierte Zahlungsdienstleister; keine Klartext-Kartendaten gespeichert.'
                 : language === 'en'
                 ? 'Encrypted payment processing via certified providers; no raw card details are ever stored.'
-                : 'Paiements chiffrés traités par des prestataires certifiés ; aucune donnée bancaire sensible n’est conservée.'}
+                : 'Paiements sécurisés traités par des prestataires certifiés ; aucune donnée bancaire sensible n’est conservée.'}
             </p>
             <button
               type="button"

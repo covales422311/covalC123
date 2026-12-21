@@ -218,7 +218,7 @@ export function ProductModal({
           },
           {
             q: 'Are spare parts and compatible batteries available?',
-            a: `Contact our support team (${settings.legal.email}) with SKU ${product.sku} to verify spare parts, chargers, and battery compatibility.`,
+            a: `Contact our support team (${settings.legal.email}) with reference ${product.sku} to verify spare parts, chargers, and battery compatibility.`,
           },
         ]
       : [
