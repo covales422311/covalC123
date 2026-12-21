@@ -54,6 +54,16 @@ class ScrapedProduct(BaseModel):
     images: List[str] = Field(default_factory=list)
     video_url: Optional[str] = None
     specs: Dict[str, str] = Field(default_factory=dict)
+    # Canonical FREIHEITSSPORT / LIBERTY SPORT storefront mapping
+    category: str = "ebikes"
+    editorial_category: str = "ebike_urban"
+    brand: str = ""
+    ean: str = ""
+    homologation: str = ""
+    compatibility_tags: List[str] = Field(default_factory=list)
+    private_property_only: bool = False
+    is_flagship_candidate: bool = False
+    reserve_stock: bool = False
 
 
 @dataclass
@@ -178,6 +188,87 @@ def _strip_html_text(raw_text: str) -> str:
     if "<" in txt and ">" in txt:
         return BeautifulSoup(txt, "lxml").get_text(" ", strip=True)
     return txt
+
+
+def _normalize_ascii(text: str) -> str:
+    import unicodedata
+    return (
+        unicodedata.normalize("NFD", (text or "").lower())
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+
+
+def _classify_for_storefront(
+    title: str,
+    description: str,
+    source_url: str,
+    specs: Dict[str, str],
+) -> Dict[str, Any]:
+    """Map an extracted product to the exact FREIHEITSSPORT / LIBERTY SPORT canonical taxonomy."""
+    hay = _normalize_ascii(f"{title} {source_url} {description} {' '.join(f'{k} {v}' for k, v in specs.items())}")
+
+    # Default
+    parent = "ebikes"
+    editorial = "ebike_urban"
+    homologation = "EN 15194 · 25 km/h"
+    compat_tags: List[str] = []
+
+    if any(k in hay for k in ("l7e", "schwermobil", "quadricycle lourd", "heavy quadricycle")):
+        parent, editorial, homologation = "quadricycles", "quad_l7e", "CE L7e · 80 km/h"
+    elif any(k in hay for k in ("l6e", "vsp", "sans permis", "leichtmobil", "quadricycle", "voiturette", "buggy", "quad electrique")):
+        parent, editorial, homologation = "quadricycles", "quad_l6e", "CE L6e-BP · 45 km/h"
+    elif any(k in hay for k in ("monocycle", "gyroroue", "unicycle", "einrad")) or re.search(r"\beuc\b", hay):
+        parent, editorial, homologation = "scooters", "e_monocycle", "EDPM · Gyroroue EUC"
+    elif any(k in hay for k in ("moto", "emoto", "e-moto", "motorrad", "enduro", "motocross", "trial")):
+        parent, editorial, homologation = "electric_scooters", "emoto", "CE L3e · A1/A2"
+    elif any(k in hay for k in ("125cc", "125 cm", "l3e", "maxi-scooter")):
+        parent, editorial, homologation = "electric_scooters", "escooter_125", "CE L3e · 125 cm³ équiv."
+    elif any(k in hay for k in ("50cc", "50 cm", "l1e", "scooter electrique", "e-roller", "cyclomoteur", "mobylette", "moped")) and not any(t in hay for t in ("trottinette", "kick", "tretroller")):
+        parent, editorial, homologation = "electric_scooters", "escooter_50", "CE L1e-B · 45 km/h"
+    elif any(k in hay for k in ("trottinette", "kick scooter", "tretroller", "en 17128", "ekfv", "edpm")):
+        parent, editorial, homologation = "scooters", "kick_scooter", "EN 17128 · 25 km/h"
+    elif any(k in hay for k in ("cargo", "biporteur", "triporteur", "longtail")):
+        parent, editorial, homologation = "ebikes", "ebike_cargo", "EN 15194 · Cargo"
+    elif any(k in hay for k in ("vtt", "vtc", "tout-terrain", "tout-chemin", "allroad", "trekking", "fatbike", "gravel", "mountain")):
+        parent, editorial, homologation = "ebikes", "ebike_allroad", "EN 15194 · 25 km/h"
+    elif any(k in hay for k in ("velo", "ebike", "e-bike", "vae", "pedelec", "fahrrad", "pliant")):
+        parent, editorial, homologation = "ebikes", "ebike_urban", "EN 15194 · 25 km/h"
+    elif any(k in hay for k in ("wallbox", "chargeur", "charger", "ladegerat", "borne de recharge")):
+        parent, editorial, homologation = "accessories", "fast_charger", "IEC 61851-1 · CE"
+    elif any(k in hay for k in ("batterie", "battery", "akku", "bms", "powerpack")):
+        parent, editorial, homologation = "accessories", "battery_pack", "UN38.3 · UE 2023/1542"
+    elif any(k in hay for k in ("casque", "helmet", "antivol", "u-lock", "alarme", "phare", "eclairage", "clignotant", "gant", "genouillere", "protection")):
+        parent, editorial, homologation = "accessories", "safety_gear", "EN 1078 · SRA · CE"
+    elif any(k in hay for k in ("piece", "rechange", "detachee", "spare", "ersatzteil", "moteur", "controleur", "controller", "display", "ecran", "lcd", "frein", "plaquette", "disque", "pneu", "chambre a air", "roue", "jante", "chaine", "courroie", "amortisseur", "fourche", "suspension", "garde-boue", "carrosserie", "faisceau")):
+        parent, editorial, homologation = "accessories", "spare_parts", "Pièce OEM / compatible · CE"
+    elif any(k in hay for k in ("accessoire", "sacoche", "panier", "gps", "support", "retroviseur", "outil", "pompe", "entretien", "draisienne", "tricycle", "trike", "evolutif")):
+        parent, editorial, homologation = "accessories", "accessories_parts", "CE · Accessoire certifié"
+
+    # Extract compatibility tags
+    for tag in ("48v", "36v", "52v", "60v", "72v", "250w", "500w", "1000w", "l6e", "l7e", "l1e", "l3e", "en 15194", "en 17128", "universel"):
+        if tag in hay:
+            compat_tags.append(tag.upper())
+
+    # Detect >25 km/h non-homologated speed warning for kick scooters / EUCs / e-bikes
+    private_property_only = False
+    speed_match = re.search(r"(\d{2,3})\s*km\s*/?\s*h", hay)
+    if speed_match:
+        speed_val = int(speed_match.group(1))
+        if editorial in ("kick_scooter", "e_monocycle") and speed_val > 25:
+            private_property_only = True
+            homologation = f"Non homologué route ({speed_val} km/h) · Terrain privé uniquement"
+        elif parent == "ebikes" and speed_val > 25 and "l1e" not in hay:
+            private_property_only = True
+            homologation = f"Hors EN 15194 ({speed_val} km/h) · Terrain privé ou L1e-B"
+
+    return {
+        "category": parent,
+        "editorial_category": editorial,
+        "homologation": homologation,
+        "compatibility_tags": compat_tags[:8],
+        "private_property_only": private_property_only,
+    }
 
 
 def _extract_video_from_soup(
@@ -464,6 +555,26 @@ def _parse_product_html(
             if k and v and len(k) <= 60:
                 specs[k] = v
 
+    brand = ""
+    if isinstance(brand_node, dict) and brand_node.get("name"):
+        brand = str(brand_node["name"]).strip()
+    elif isinstance(brand_node, str) and brand_node.strip():
+        brand = brand_node.strip()
+
+    ean = str(ld.get("gtin13") or ld.get("gtin") or ld.get("ean") or "").strip()
+    if not ean:
+        for k, v in specs.items():
+            if any(token in k.lower() for token in ("ean", "gtin")):
+                ean = v.strip()
+                break
+
+    classified = _classify_for_storefront(
+        title or "",
+        description or "",
+        page_url,
+        specs,
+    )
+
     return {
         "title": title or "Produit sans titre",
         "price_eur": price_eur,
@@ -472,6 +583,13 @@ def _parse_product_html(
         "images": clean_images[:12],
         "video_url": video_url,
         "specs": specs,
+        "category": classified["category"],
+        "editorial_category": classified["editorial_category"],
+        "brand": brand,
+        "ean": ean,
+        "homologation": classified["homologation"],
+        "compatibility_tags": classified["compatibility_tags"],
+        "private_property_only": classified["private_property_only"],
     }
 
 
@@ -652,11 +770,21 @@ class ScraperEngine:
                                 images=resolved_images,
                                 video_url=resolved_video,
                                 specs=parsed["specs"],
+                                category=parsed.get("category", "ebikes"),
+                                editorial_category=parsed.get("editorial_category", "ebike_urban"),
+                                brand=parsed.get("brand", ""),
+                                ean=parsed.get("ean", ""),
+                                homologation=parsed.get("homologation", ""),
+                                compatibility_tags=parsed.get("compatibility_tags", []),
+                                private_property_only=bool(parsed.get("private_property_only", False)),
+                                is_flagship_candidate=bool(index <= 5 and len(resolved_images) > 0),
+                                reserve_stock=bool(index > 28),
                             )
                             job.products.append(item)
                             job.add_log(
-                                f"[{index}/{total}] {item.title[:45]} · {item.price_eur:.2f} € · {len(item.images)} photo(s)"
+                                f"[{index}/{total}] [{item.editorial_category}] {item.title[:40]} · {item.price_eur:.2f} € · {len(item.images)} photo(s)"
                                 + (" · Vidéo OK" if item.video_url else "")
+                                + (" · Terrain privé" if item.private_property_only else "")
                             )
                         except Exception as item_err:
                             job.add_log(f"[{index}/{total}] Ignoré ({prod_url}) : {item_err}")
@@ -708,12 +836,32 @@ class ScraperEngine:
 
             with csv_path.open("w", newline="", encoding="utf-8") as fh:
                 writer = csv.writer(fh)
-                writer.writerow(["sku", "title", "price_eur", "source_url", "images", "video_url", "description"])
+                writer.writerow([
+                    "sku",
+                    "title",
+                    "price_eur",
+                    "category",
+                    "editorial_category",
+                    "brand",
+                    "ean",
+                    "homologation",
+                    "reserve_stock",
+                    "source_url",
+                    "images",
+                    "video_url",
+                    "description",
+                ])
                 for p in job.products:
                     writer.writerow([
                         p.sku,
                         p.title,
                         p.price_eur,
+                        p.category,
+                        p.editorial_category,
+                        p.brand,
+                        p.ean,
+                        p.homologation,
+                        "1" if p.reserve_stock else "0",
                         p.source_url,
                         " | ".join(p.images),
                         p.video_url or "",

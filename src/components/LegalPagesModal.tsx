@@ -14,7 +14,13 @@ import {
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
 import type { Language, StoreSettings } from '../types/store';
 
-export type LegalDocId = 'mentions' | 'cgv' | 'shipping_returns' | 'privacy';
+export type LegalDocId =
+  | 'mentions'
+  | 'cgv'
+  | 'delivery'
+  | 'returns'
+  | 'shipping_returns'
+  | 'privacy';
 
 interface LegalPagesModalProps {
   activeDoc: LegalDocId | null;
@@ -82,18 +88,27 @@ export function LegalPagesModal({
       icon: FileText,
     },
     {
-      id: 'shipping_returns',
+      id: 'delivery',
       label: {
-        fr: 'Livraison & Rétractation 14 j.',
-        de: 'Versand & 14 Tage Widerrufsbelehrung',
-        en: 'Delivery & 14-Day Withdrawal',
+        fr: 'Politique de livraison',
+        de: 'Versandbedingungen',
+        en: 'Delivery Policy',
       },
       icon: Truck,
     },
     {
+      id: 'returns',
+      label: {
+        fr: 'Politique de retour & remboursement',
+        de: 'Widerruf & Rückgaberecht (14 Tage)',
+        en: 'Returns & Refunds (14 Days)',
+      },
+      icon: RotateCcw,
+    },
+    {
       id: 'privacy',
       label: {
-        fr: 'Confidentialité & RGPD / DSGVO',
+        fr: 'Politique de confidentialité (RGPD)',
         de: 'Datenschutz (DSGVO & CNIL)',
         en: 'Privacy Policy (GDPR / DSGVO)',
       },
@@ -163,7 +178,9 @@ Je vous notifie par la présente ma rétractation du contrat portant sur la vent
         <div className="px-4 sm:px-7 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2">
           {tabs.map((tab) => {
             const Icon = tab.icon;
-            const active = activeDoc === tab.id;
+            const active =
+              activeDoc === tab.id ||
+              (activeDoc === 'shipping_returns' && tab.id === 'returns');
             return (
               <button
                 key={tab.id}
@@ -296,12 +313,93 @@ Je vous notifie par la présente ma rétractation du contrat portant sur la vent
             </>
           )}
 
-          {activeDoc === 'shipping_returns' && (
+          {activeDoc === 'delivery' && (
             <>
               <h2 className="text-xl font-bold text-[var(--brand-primary,#1E293B)]">
                 {isDe
-                  ? 'Versandbedingungen & 14 Tage Widerrufsbelehrung (DE / FR)'
-                  : 'Livraison, Droit de rétractation 14 jours & Widerrufsbelehrung'}
+                  ? 'Versand- und Lieferbedingungen (Frankreich, Deutschland & EU)'
+                  : language === 'en'
+                  ? 'Delivery & Shipping Policy (France, Germany & EU)'
+                  : 'Politique de livraison (France, Allemagne & UE)'}
+              </h2>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="border border-slate-200 bg-slate-50 rounded-xl p-4 space-y-1.5">
+                  <h3 className="text-xs font-bold text-[var(--brand-primary,#1E293B)]">
+                    {isDe
+                      ? 'Kostenlose Abholung'
+                      : language === 'en'
+                      ? 'Free Store Pickup'
+                      : 'Retrait gratuit en point de vente'}
+                  </h3>
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    <strong>{settings.logistics.pickupAddress}</strong>
+                  </p>
+                </div>
+
+                <div className="border border-emerald-200 bg-emerald-50/60 rounded-xl p-4 space-y-1.5">
+                  <h3 className="text-xs font-bold text-[#065F46]">
+                    {isDe
+                      ? 'Versandkostenfrei'
+                      : language === 'en'
+                      ? 'Free Shipping Threshold'
+                      : 'Livraison offerte'}
+                  </h3>
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    {isDe
+                      ? `Kostenloser Versand ab ${settings.logistics.freeShippingThresholdEur} EUR Bestellwert.`
+                      : language === 'en'
+                      ? `Free shipping from ${settings.logistics.freeShippingThresholdEur} EUR.`
+                      : `Livraison gratuite dès ${settings.logistics.freeShippingThresholdEur} EUR d’achat.`}
+                  </p>
+                </div>
+              </div>
+
+              <section className="space-y-2 text-sm text-slate-700">
+                <h3 className="font-bold text-[var(--brand-primary,#1E293B)]">
+                  {isDe
+                    ? 'Versandarten & Lieferzeiten'
+                    : language === 'en'
+                    ? 'Carriers & Delivery Windows'
+                    : 'Modes d’expédition & délais'}
+                </h3>
+                <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm">
+                  <li>
+                    <strong>Accessoires, pièces détachées et chargeurs :</strong>{' '}
+                    expédition suivie en France, Allemagne et Union européenne (délai indiqué sur
+                    chaque fiche produit).
+                  </li>
+                  <li>
+                    <strong>Vélos, trottinettes, motos &amp; monocycles électriques :</strong>{' '}
+                    emballage renforcé avec numéro de suivi transporteur communiqué dès le départ.
+                  </li>
+                  <li>
+                    <strong>Véhicules volumineux / quadricycles (L6e/L7e) :</strong>{' '}
+                    livraison sur palette ou transporteur spécialisé sur rendez-vous (vérification de
+                    l’état à réception recommandée).
+                  </li>
+                  <li>
+                    <strong>Expédition directe usine partenaire :</strong> {legal.companyName} reste
+                    votre seul vendeur et interlocuteur SAV, sans frais de douane cachés en UE.
+                  </li>
+                </ul>
+              </section>
+
+              <p className="text-xs text-slate-600 pt-2 border-t border-slate-200">
+                Pour toute question sur un délai ou un suivi de colis, contactez-nous à{' '}
+                <strong>{legal.email}</strong> ou au <strong>{legal.phone}</strong>.
+              </p>
+            </>
+          )}
+
+          {(activeDoc === 'returns' || activeDoc === 'shipping_returns') && (
+            <>
+              <h2 className="text-xl font-bold text-[var(--brand-primary,#1E293B)]">
+                {isDe
+                  ? 'Widerrufsrecht & Rückgaberecht (14 Tage)'
+                  : language === 'en'
+                  ? 'Returns, Refunds & 14-Day Withdrawal Policy'
+                  : 'Politique de retour, remboursement & rétractation 14 jours'}
               </h2>
               <p className="whitespace-pre-line">{legal.legalTexts.returns}</p>
 

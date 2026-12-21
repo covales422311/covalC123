@@ -1,10 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Check,
+  ChevronDown,
   FileDown,
+  Heart,
+  HelpCircle,
+  MessageCircle,
+  RotateCcw,
   ShieldCheck,
   Star,
   Truck,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
@@ -15,6 +22,7 @@ import type {
   StoreSettings,
 } from '../types/store';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
+import { getHomologationLegalNotice } from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { downloadProductSpecSheetPdf } from '../utils/invoicePdf';
 import { injectProductJsonLd } from '../utils/seoJsonLd';
@@ -31,6 +39,8 @@ interface ProductModalProps {
   currency: Currency;
   settings?: StoreSettings;
   allProducts: Product[];
+  isFavorite?: boolean;
+  onToggleFavorite?: (productId: string) => void;
   onSelectProduct: (product: Product) => void;
   onClose: () => void;
   onAddToCart: (
@@ -56,6 +66,8 @@ export function ProductModal({
   currency,
   settings = DEFAULT_STORE_SETTINGS,
   allProducts,
+  isFavorite = false,
+  onToggleFavorite,
   onSelectProduct,
   onClose,
   onAddToCart,
@@ -71,6 +83,7 @@ export function ProductModal({
   const [reviewHeadline, setReviewHeadline] = useState('');
   const [reviewBody, setReviewBody] = useState('');
   const [reviewSaved, setReviewSaved] = useState(false);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   const productId = product?.id ?? null;
 
@@ -158,6 +171,74 @@ export function ProductModal({
     (activeBattery?.inStock ?? true);
 
   const homBadge = formatHomologationBadge(product.homologation[language]);
+  const homNotice = getHomologationLegalNotice(product, language);
+  const whatsappClean = (settings.legal.whatsappNumber || '').replace(/[^\d]/g, '');
+  const whatsappUrl = whatsappClean
+    ? `https://wa.me/${whatsappClean}?text=${encodeURIComponent(
+        language === 'de'
+          ? `Hallo, ich habe eine Frage zu ${product.name.de} (${product.sku}).`
+          : language === 'en'
+          ? `Hello, I have a question about ${product.name.en} (${product.sku}).`
+          : `Bonjour, j'ai une question concernant ${product.name.fr} (Réf. ${product.sku}).`
+      )}`
+    : '';
+  const faqItems =
+    language === 'de'
+      ? [
+          {
+            q: 'Ist dieses Modell in Frankreich und Deutschland straßenzugelassen?',
+            a: `${homNotice.text}${homNotice.warning ? ` ${homNotice.warning}` : ''}`,
+          },
+          {
+            q: 'Wie erfolgt die Lieferung und Sendungsverfolgung?',
+            a: `Voraussichtliche Lieferzeit: ${product.deliveryWindow.de}. Sendungsnummer per E-Mail nach Versand. Größere Fahrzeuge werden per Spedition mit Terminabsprache geliefert.`,
+          },
+          {
+            q: 'Welche Garantie und Rückgabebedingungen gelten?',
+            a: `Garantie: ${product.warranty.de}. Gesetzliches Widerrufsrecht von 14 Kalendertagen ab Erhalt.`,
+          },
+          {
+            q: 'Sind Ersatzteile und Akkus kompatibel verfügbar?',
+            a: `Original- oder kompatible Ersatzteile und Ladegeräte erhalten Sie über unser Team (${settings.legal.email}). Geben Sie die Referenz ${product.sku} an.`,
+          },
+        ]
+      : language === 'en'
+      ? [
+          {
+            q: 'Is this model road-legal in France and Germany?',
+            a: `${homNotice.text}${homNotice.warning ? ` ${homNotice.warning}` : ''}`,
+          },
+          {
+            q: 'How are delivery and tracking handled?',
+            a: `Estimated window: ${product.deliveryWindow.en}. Carrier tracking is emailed on dispatch. Bulky vehicles ship via scheduled freight delivery.`,
+          },
+          {
+            q: 'What warranty and return policy apply?',
+            a: `Warranty: ${product.warranty.en}. Statutory 14-day withdrawal right applies from receipt.`,
+          },
+          {
+            q: 'Are spare parts and compatible batteries available?',
+            a: `Contact our support team (${settings.legal.email}) with SKU ${product.sku} to verify spare parts, chargers, and battery compatibility.`,
+          },
+        ]
+      : [
+          {
+            q: 'Ce modèle est-il homologué pour la route en France et en Allemagne ?',
+            a: `${homNotice.text}${homNotice.warning ? ` ${homNotice.warning}` : ''}`,
+          },
+          {
+            q: 'Comment se déroule la livraison et le suivi ?',
+            a: `Délai indicatif : ${product.deliveryWindow.fr}. Le suivi transporteur est transmis par e-mail dès l’expédition ; les véhicules volumineux sont livrés sur rendez-vous.`,
+          },
+          {
+            q: 'Quelles sont la garantie et les conditions de retour ?',
+            a: `Garantie : ${product.warranty.fr}. Droit légal de rétractation de 14 jours calendaires à réception de votre commande.`,
+          },
+          {
+            q: 'Les pièces détachées et batteries compatibles sont-elles disponibles ?',
+            a: `Notre équipe (${settings.legal.email}) vous confirme la compatibilité des batteries, chargeurs et pièces détachées pour la référence ${product.sku}.`,
+          },
+        ];
 
   const compatibleAccessories = allProducts
     .filter(
@@ -429,22 +510,94 @@ export function ProductModal({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                void downloadProductSpecSheetPdf(product, settings, language)
-              }
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadProductSpecSheetPdf(product, settings, language)
+                }
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+              >
+                <FileDown className="w-4 h-4 text-[#10B981] shrink-0" />
+                <span>
+                  {language === 'de'
+                    ? 'Datenblatt (PDF)'
+                    : language === 'en'
+                    ? 'Spec Sheet (PDF)'
+                    : 'Fiche technique (PDF)'}
+                </span>
+              </button>
+
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(product.id)}
+                  aria-label={isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+                  className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium border rounded-md transition-colors cursor-pointer ${
+                    isFavorite
+                      ? 'border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
+                  <span>
+                    {isFavorite
+                      ? language === 'de'
+                        ? 'Gespeichert'
+                        : language === 'en'
+                        ? 'Saved'
+                        : 'Favori'
+                      : language === 'de'
+                      ? 'Merken'
+                      : language === 'en'
+                      ? 'Save'
+                      : 'Favoris'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-xs font-semibold text-[#065F46] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 text-[#059669] shrink-0" />
+                <span>
+                  {language === 'de'
+                    ? 'Frage zu diesem Modell per WhatsApp'
+                    : language === 'en'
+                    ? 'Ask a question on WhatsApp'
+                    : 'Poser une question sur WhatsApp'}
+                </span>
+              </a>
+            )}
+
+            {/* Homologation Notice & >25 km/h Warning */}
+            <div
+              className={`rounded-md border p-3 text-xs space-y-1 ${
+                homNotice.warning
+                  ? 'border-amber-300 bg-amber-50 text-amber-950 dark:bg-amber-950/35 dark:border-amber-800 dark:text-amber-100'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-300'
+              }`}
             >
-              <FileDown className="w-4 h-4 text-[#10B981]" />
-              <span>
-                {language === 'de'
-                  ? 'Technisches Datenblatt (PDF)'
-                  : language === 'en'
-                  ? 'Download Spec Sheet (PDF)'
-                  : 'Télécharger la fiche technique (PDF)'}
-              </span>
-            </button>
+              <div className="flex items-center gap-1.5 font-semibold">
+                {homNotice.warning ? (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-[#059669] shrink-0" />
+                )}
+                <span>{homNotice.badge}</span>
+              </div>
+              <p className="leading-relaxed">{homNotice.text}</p>
+              {homNotice.warning && (
+                <p className="font-semibold leading-relaxed pt-0.5">
+                  {homNotice.warning}
+                </p>
+              )}
+            </div>
 
             {/* Key Technical Specs Grid */}
             <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2 text-xs">
@@ -502,7 +655,83 @@ export function ProductModal({
           </div>
         </div>
 
-        {/* Bottom Sections: Compatible Accessories & Reviews */}
+        {/* 4-Column Reassurance Strip directly under the Buy Box */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 px-6 md:px-8 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+            <div className="text-xs leading-snug">
+              <div className="font-semibold text-[#0F172A] dark:text-white">
+                {homNotice.badge}
+              </div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {language === 'de'
+                  ? 'EU-Konformität / Norm'
+                  : language === 'en'
+                  ? 'CE / EU Compliance'
+                  : 'Conformité CE / norme'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5">
+            <Check className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+            <div className="text-xs leading-snug">
+              <div className="font-semibold text-[#0F172A] dark:text-white">
+                {language === 'de'
+                  ? '2 Jahre Garantie'
+                  : language === 'en'
+                  ? '2-Year Warranty'
+                  : 'Garantie 2 ans'}
+              </div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {language === 'de'
+                  ? 'Gesetzlich & Kundendienst'
+                  : language === 'en'
+                  ? 'Statutory & support'
+                  : 'Légale & suivi SAV'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5">
+            <Wrench className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+            <div className="text-xs leading-snug">
+              <div className="font-semibold text-[#0F172A] dark:text-white">
+                {language === 'de'
+                  ? 'Ersatzteile verfügbar'
+                  : language === 'en'
+                  ? 'Spare parts available'
+                  : 'Pièces détachées'}
+              </div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {language === 'de'
+                  ? 'Akkus, Ladegeräte & Teile'
+                  : language === 'en'
+                  ? 'Batteries, chargers & parts'
+                  : 'Batteries, chargeurs & SAV'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5">
+            <RotateCcw className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+            <div className="text-xs leading-snug">
+              <div className="font-semibold text-[#0F172A] dark:text-white">
+                {language === 'de'
+                  ? '14 Tage Widerruf'
+                  : language === 'en'
+                  ? '14-Day Withdrawal'
+                  : 'Rétractation 14 jours'}
+              </div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {language === 'de'
+                  ? 'Gesetzliches Rückgaberecht'
+                  : language === 'en'
+                  ? 'EU statutory right'
+                  : 'Droit légal UE'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Sections: Compatible Accessories, FAQ & Reviews */}
         <div className="border-t border-slate-200 dark:border-slate-800 p-6 md:p-8 space-y-10">
           {product.category !== 'accessories' &&
             compatibleAccessories.length > 0 && (
@@ -548,6 +777,46 @@ export function ProductModal({
                 </div>
               </div>
             )}
+
+          {/* Integrated 4-Question Product FAQ Accordion */}
+          <div className="space-y-3">
+            <h3 className="text-lg font-semibold text-[#0F172A] dark:text-white flex items-center gap-2">
+              <HelpCircle className="w-4 h-4 text-[#059669] shrink-0" />
+              <span>
+                {language === 'de'
+                  ? 'Häufige Fragen zu diesem Modell'
+                  : language === 'en'
+                  ? 'Frequently Asked Questions'
+                  : 'Questions fréquentes sur ce modèle'}
+              </span>
+            </h3>
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+              {faqItems.map((item, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <div key={item.q} className="bg-white dark:bg-slate-900">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                      className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+                    >
+                      <span>{item.q}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-4 pb-3.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-7 space-y-4">

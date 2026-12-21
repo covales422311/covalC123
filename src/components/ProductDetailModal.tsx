@@ -16,6 +16,11 @@ import {
   Lock,
   FileDown,
   Film,
+  MessageCircle,
+  AlertTriangle,
+  ChevronDown,
+  HelpCircle,
+  RotateCcw,
 } from 'lucide-react';
 import type {
   Currency,
@@ -26,6 +31,7 @@ import type {
 } from '../types/store';
 import type { TranslationDictionary } from '../i18n/translations';
 import { DEFAULT_STORE_SETTINGS } from '../data/defaultSettings';
+import { getHomologationLegalNotice } from '../data/taxonomy';
 import { formatPrice } from '../utils/currency';
 import { estimateProductMaxBonusEur } from '../utils/ecoBonus';
 import { downloadProductSpecSheetPdf } from '../utils/invoicePdf';
@@ -111,6 +117,7 @@ export function ProductDetailModal({
   const [reviewHeadline, setReviewHeadline] = useState('');
   const [reviewBody, setReviewBody] = useState('');
   const [reviewSaved, setReviewSaved] = useState(false);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -189,6 +196,74 @@ export function ProductDetailModal({
       : [product.image];
   const activePhotoSrc = galleryPhotos[activePhotoIndex] || product.image;
   const parsedProductVideo = parseSafeVideoSource(product.videoUrl);
+  const homNotice = getHomologationLegalNotice(product, language);
+  const whatsappClean = (settings.legal.whatsappNumber || '').replace(/[^\d]/g, '');
+  const whatsappUrl = whatsappClean
+    ? `https://wa.me/${whatsappClean}?text=${encodeURIComponent(
+        language === 'de'
+          ? `Hallo, ich habe eine Frage zu ${product.name.de} (${product.sku}).`
+          : language === 'en'
+          ? `Hello, I have a question about ${product.name.en} (${product.sku}).`
+          : `Bonjour, j'ai une question concernant ${product.name.fr} (Réf. ${product.sku}).`
+      )}`
+    : '';
+  const faqItems =
+    language === 'de'
+      ? [
+          {
+            q: 'Ist dieses Modell in Frankreich und Deutschland straßenzugelassen?',
+            a: `${homNotice.text}${homNotice.warning ? ` ${homNotice.warning}` : ''}`,
+          },
+          {
+            q: 'Wie erfolgt die Lieferung und Sendungsverfolgung?',
+            a: `Voraussichtliche Lieferzeit: ${product.deliveryWindow.de}. Sendungsnummer per E-Mail nach Versand.`,
+          },
+          {
+            q: 'Welche Garantie und Rückgabebedingungen gelten?',
+            a: `Garantie: ${product.warranty.de}. Gesetzliches Widerrufsrecht von 14 Kalendertagen ab Erhalt.`,
+          },
+          {
+            q: 'Sind Ersatzteile und Akkus kompatibel verfügbar?',
+            a: `Kontaktieren Sie unser Team (${settings.legal.email}) mit Referenz ${product.sku}.`,
+          },
+        ]
+      : language === 'en'
+      ? [
+          {
+            q: 'Is this model road-legal in France and Germany?',
+            a: `${homNotice.text}${homNotice.warning ? ` ${homNotice.warning}` : ''}`,
+          },
+          {
+            q: 'How are delivery and tracking handled?',
+            a: `Estimated window: ${product.deliveryWindow.en}. Carrier tracking is emailed on dispatch.`,
+          },
+          {
+            q: 'What warranty and return policy apply?',
+            a: `Warranty: ${product.warranty.en}. Statutory 14-day withdrawal right applies from receipt.`,
+          },
+          {
+            q: 'Are spare parts and compatible batteries available?',
+            a: `Contact our support team (${settings.legal.email}) with SKU ${product.sku}.`,
+          },
+        ]
+      : [
+          {
+            q: 'Ce modèle est-il homologué pour la route en France et en Allemagne ?',
+            a: `${homNotice.text}${homNotice.warning ? ` ${homNotice.warning}` : ''}`,
+          },
+          {
+            q: 'Comment se déroule la livraison et le suivi ?',
+            a: `Délai indicatif : ${product.deliveryWindow.fr}. Le suivi transporteur est transmis par e-mail dès l’expédition.`,
+          },
+          {
+            q: 'Quelles sont la garantie et les conditions de retour ?',
+            a: `Garantie : ${product.warranty.fr}. Droit légal de rétractation de 14 jours calendaires à réception.`,
+          },
+          {
+            q: 'Les pièces détachées et batteries compatibles sont-elles disponibles ?',
+            a: `Contactez notre équipe (${settings.legal.email}) avec la référence ${product.sku}.`,
+          },
+        ];
 
   const activeColor =
     product.colorOptions.find((c) => c.id === selectedColorId) ??
@@ -563,12 +638,14 @@ export function ProductDetailModal({
                 </p>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-                  <StarRating
-                    rating={product.rating}
-                    reviewCount={product.reviewCount}
-                    reviewsLabel={t.pdp.verifiedReviews}
-                    size="md"
-                  />
+                  {product.reviewCount > 0 && (
+                    <StarRating
+                      rating={product.rating}
+                      reviewCount={product.reviewCount}
+                      reviewsLabel={t.pdp.verifiedReviews}
+                      size="md"
+                    />
+                  )}
                   {product.brand && (
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
                       {product.brand}
@@ -915,6 +992,24 @@ export function ProductDetailModal({
                         : 'Télécharger la Fiche Technique (PDF)'}
                     </span>
                   </button>
+
+                  {whatsappUrl && (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#065F46] text-xs font-semibold rounded-lg transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#059669] shrink-0" />
+                      <span>
+                        {language === 'de'
+                          ? 'Frage per WhatsApp'
+                          : language === 'en'
+                          ? 'Ask on WhatsApp'
+                          : 'Poser une question sur WhatsApp'}
+                      </span>
+                    </a>
+                  )}
                 </div>
 
                 {/* Delivery, Warranty & Homologation Trust Details */}
@@ -961,6 +1056,51 @@ export function ProductDetailModal({
                 </div>
               </div>
             </aside>
+          </div>
+
+          {/* 4-Column Reassurance Bar & Homologation Notice */}
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                <div className="text-xs leading-snug">
+                  <div className="font-semibold text-[#1E293B]">{homNotice.badge}</div>
+                  <div className="text-slate-500">Conformité CE / norme</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                <div className="text-xs leading-snug">
+                  <div className="font-semibold text-[#1E293B]">Garantie 2 ans</div>
+                  <div className="text-slate-500">Légale &amp; suivi SAV</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Wrench className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                <div className="text-xs leading-snug">
+                  <div className="font-semibold text-[#1E293B]">Pièces détachées</div>
+                  <div className="text-slate-500">Batteries &amp; chargeurs</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <RotateCcw className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                <div className="text-xs leading-snug">
+                  <div className="font-semibold text-[#1E293B]">Rétractation 14 jours</div>
+                  <div className="text-slate-500">Droit légal UE</div>
+                </div>
+              </div>
+            </div>
+
+            {homNotice.warning && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold">{homNotice.badge}</div>
+                  <p>{homNotice.text}</p>
+                  <p className="font-semibold">{homNotice.warning}</p>
+                </div>
+              </div>
+            )}
           </div>
 
           {product.category !== 'accessories' && allProducts.length > 0 && (() => {
@@ -1092,6 +1232,46 @@ export function ProductDetailModal({
             </div>
           </div>
 
+          {/* Integrated 4-Question Product FAQ Accordion */}
+          <div className="pt-6 border-t border-slate-200 space-y-3">
+            <h3 className="text-xl font-bold text-[#1E293B] flex items-center gap-2">
+              <HelpCircle className="w-5 h-5 text-[#059669] shrink-0" />
+              <span>
+                {language === 'de'
+                  ? 'Häufige Fragen zu diesem Modell'
+                  : language === 'en'
+                  ? 'Frequently Asked Questions'
+                  : 'Questions fréquentes sur ce modèle'}
+              </span>
+            </h3>
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+              {faqItems.map((item, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <div key={item.q} className="bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                      className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#1E293B] hover:bg-slate-50 cursor-pointer"
+                    >
+                      <span>{item.q}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-4 pb-3.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Customer Reviews & Rating Distribution */}
           <div className="pt-6 border-t border-slate-200">
             <h3 className="text-xl font-bold text-[#1E293B] mb-6">
@@ -1101,46 +1281,56 @@ export function ProductDetailModal({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               {/* Left Rating Breakdown */}
               <div className="lg:col-span-4 min-w-0 space-y-4">
-                <div className="border border-slate-200 rounded-xl p-5 bg-slate-50">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-4xl font-bold text-[#1E293B] font-mono tabular-nums">
-                      {product.rating.toFixed(1)}
-                    </span>
-                    <span className="text-sm text-slate-600">{t.pdp.outOf5}</span>
-                  </div>
-                  <div className="mt-2">
-                    <StarRating
-                      rating={product.rating}
-                      reviewCount={product.reviewCount}
-                      reviewsLabel={t.pdp.verifiedReviews}
-                    />
-                  </div>
-                  <p className="text-xs text-slate-500 mt-2">
-                    {t.pdp.basedOn} {product.reviewCount} {t.pdp.verifiedReviews}
-                  </p>
+                {product.reviewCount > 0 ? (
+                  <div className="border border-slate-200 rounded-xl p-5 bg-slate-50">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-4xl font-bold text-[#1E293B] font-mono tabular-nums">
+                        {product.rating.toFixed(1)}
+                      </span>
+                      <span className="text-sm text-slate-600">{t.pdp.outOf5}</span>
+                    </div>
+                    <div className="mt-2">
+                      <StarRating
+                        rating={product.rating}
+                        reviewCount={product.reviewCount}
+                        reviewsLabel={t.pdp.verifiedReviews}
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 mt-2">
+                      {t.pdp.basedOn} {product.reviewCount} {t.pdp.verifiedReviews}
+                    </p>
 
-                  <div className="mt-5 space-y-2">
-                    {ratingCounts.map((row) => (
-                      <div
-                        key={row.stars}
-                        className="flex items-center gap-2.5 text-xs"
-                      >
-                        <span className="w-8 font-mono text-slate-700 tabular-nums">
-                          {row.stars} ★
-                        </span>
-                        <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-[#10B981] rounded-full"
-                            style={{ width: `${row.pct}%` }}
-                          />
+                    <div className="mt-5 space-y-2">
+                      {ratingCounts.map((row) => (
+                        <div
+                          key={row.stars}
+                          className="flex items-center gap-2.5 text-xs"
+                        >
+                          <span className="w-8 font-mono text-slate-700 tabular-nums">
+                            {row.stars} ★
+                          </span>
+                          <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-[#10B981] rounded-full"
+                              style={{ width: `${row.pct}%` }}
+                            />
+                          </div>
+                          <span className="w-9 text-right font-mono text-slate-600 tabular-nums">
+                            {row.pct}%
+                          </span>
                         </div>
-                        <span className="w-9 text-right font-mono text-slate-600 tabular-nums">
-                          {row.pct}%
-                        </span>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="border border-slate-200 rounded-xl p-5 bg-slate-50 text-xs text-slate-600 leading-relaxed">
+                    {language === 'de'
+                      ? 'Noch keine Bewertungen für dieses Modell. Teilen Sie als Erster Ihre Erfahrung.'
+                      : language === 'en'
+                      ? 'No reviews yet for this model. Be the first to share your experience.'
+                      : 'Aucun avis pour le moment — soyez le premier à partager votre retour sur ce modèle.'}
+                  </div>
+                )}
 
                 {/* Write a Review Form */}
                 <form

@@ -34,8 +34,13 @@ import { migrateProductMediaToCloud } from '../../services/mediaUploadService';
 import { MediaUploadProgress } from './MediaUploadProgress';
 import { ProductImage } from '../ProductImage';
 import {
+  DEFAULT_CATALOG_DISPLAY_CONFIG,
   PARENT_CATEGORY_ORDER,
+  getEditorialCategoryLabel,
+  getParentCategoryForEditorial,
   getParentCategoryLabel,
+  isEditorialCategoryId,
+  resolveEditorialCategoryFromAlias,
 } from '../../data/taxonomy';
 import { emitStoreRefresh } from '../../services/storeRepository';
 
@@ -75,6 +80,15 @@ interface ScrapedProductItem {
   images: string[];
   video_url?: string | null;
   specs?: Record<string, string>;
+  category?: ProductCategory;
+  editorial_category?: string;
+  brand?: string;
+  ean?: string;
+  homologation?: string;
+  compatibility_tags?: string[];
+  private_property_only?: boolean;
+  is_flagship_candidate?: boolean;
+  reserve_stock?: boolean;
 }
 
 interface ScrapeStatusResponse {
@@ -170,7 +184,7 @@ function toSafeHttpHref(rawUrl: string): string | null {
 export function CatalogImporterPanel({
   adminToken,
   companyName,
-  existingProducts: _existingProducts,
+  existingProducts,
   onProductImported,
   onNotify,
   onError,
@@ -526,14 +540,34 @@ export function CatalogImporterPanel({
     }
   };
 
+  const resolveScrapedCategories = (item: ScrapedProductItem): ProductCategory[] => {
+    if (categoryOverrides[item.id]) return categoryOverrides[item.id];
+    const ed = item.editorial_category
+      ? isEditorialCategoryId(item.editorial_category)
+        ? item.editorial_category
+        : resolveEditorialCategoryFromAlias(item.editorial_category)
+      : null;
+    if (ed) return [getParentCategoryForEditorial(ed)];
+    if (item.category && PARENT_CATEGORY_ORDER.includes(item.category)) {
+      return [item.category];
+    }
+    return defaultCategories;
+  };
+
   const buildStoreProductPayload = (
     item: ScrapedProductItem,
     categories: ProductCategory[],
     effectiveMode: ExpeditionMode,
-    effectiveFabricantEmail: string
+    effectiveFabricantEmail: string,
+    activeVisibleCount: number
   ): Product => {
     const category = categories[0] || 'ebikes';
     const extraCategories = categories.slice(1);
+    const detectedEditorial = item.editorial_category
+      ? isEditorialCategoryId(item.editorial_category)
+        ? item.editorial_category
+        : resolveEditorialCategoryFromAlias(item.editorial_category)
+      : resolveEditorialCategoryFromAlias(`${item.title} ${item.description}`);
     const resolvedImagesRaw = item.images
       .map((u) => resolveScrapedMediaUrl(u, normalizedApiUrl))
       .filter(Boolean);
@@ -566,17 +600,31 @@ export function CatalogImporterPanel({
     const isAcc = category === 'accessories';
     const isElecScooter = category === 'electric_scooters';
     const inferredWeight = isQuad ? 410 : isAcc ? 4.5 : isElecScooter ? 82 : 23;
-    const subCategory = isElecScooter
-      ? /125|l3e/i.test(`${cleanTitle} ${cleanDesc}`)
-        ? 'Scooters 125cc équiv.'
-        : 'Scooters Urbains 50cc équiv.'
-      : undefined;
+    const subCategory =
+      detectedEditorial ||
+      (isElecScooter
+        ? /125|l3e/i.test(`${cleanTitle} ${cleanDesc}`)
+          ? 'escooter_125'
+          : 'escooter_50'
+        : undefined);
+    const homText =
+      (item.homologation || '').trim() ||
+      (isQuad
+        ? 'CE L6e-BP · Sans permis'
+        : isElecScooter
+          ? 'CE L1e-B / L3e · Équivalent 50cc / 125cc'
+          : 'CE EN 15194 · Garantie 2 ans');
+    const shouldPlaceInReserve =
+      Boolean(item.reserve_stock) ||
+      activeVisibleCount >= DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal;
 
     return {
       id: `imp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       sku:
         (item.sku || '').trim() ||
         `IMP-${category.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      ean: (item.ean || '').trim() || undefined,
+      brand: (item.brand || '').trim() || undefined,
       category,
       subCategory,
       extraCategories: extraCategories.length > 0 ? extraCategories : undefined,
@@ -600,19 +648,22 @@ export function CatalogImporterPanel({
       gallery,
       videoUrl: resolvedVideo || undefined,
       inStock: true,
-      stockCount: 5,
-      reserveStockCount: 10,
-      rating: 4.8,
+      stockCount: shouldPlaceInReserve ? 0 : 5,
+      reserveStockCount: shouldPlaceInReserve ? 15 : 10,
+      isFlagship: Boolean(item.is_flagship_candidate && !shouldPlaceInReserve),
+      isReserveCatalog: shouldPlaceInReserve,
+      createdAt: new Date().toISOString(),
+      rating: 0,
       reviewCount: 0,
       homologation: {
-        fr: isQuad
-          ? 'CE L6e-BP · Sans permis'
-          : isElecScooter
-            ? 'CE L1e-B / L3e · Équivalent 50cc / 125cc'
-            : 'CE EN 15194 · Garantie 2 ans',
-        de: isQuad ? 'CE L6e-BP' : isElecScooter ? 'CE L1e / L3e' : 'CE EN 15194',
-        en: isQuad ? 'CE L6e-BP' : isElecScooter ? 'CE L1e / L3e' : 'CE EN 15194',
+        fr: homText,
+        de: homText,
+        en: homText,
       },
+      compatibiliteTags:
+        Array.isArray(item.compatibility_tags) && item.compatibility_tags.length > 0
+          ? item.compatibility_tags
+          : undefined,
       deliveryWindow: {
         fr:
           effectiveMode === 'dropshipping'
@@ -679,9 +730,10 @@ export function CatalogImporterPanel({
 
   const importSingleProduct = async (
     item: ScrapedProductItem,
-    silent = false
-  ): Promise<{ products: Product[]; migratedCount: number; failedCount: number } | null> => {
-    const categories = categoryOverrides[item.id] || defaultCategories;
+    silent = false,
+    visibleOffset = 0
+  ): Promise<{ products: Product[]; migratedCount: number; failedCount: number; inReserve: boolean } | null> => {
+    const categories = resolveScrapedCategories(item);
     const effectiveMode = modeOverrides[item.id] || modeExpedition;
     const effectiveEmail =
       fabricantEmailOverrides[item.id] ?? emailFabricant;
@@ -702,11 +754,14 @@ export function CatalogImporterPanel({
       return null;
     }
 
+    const activeVisibleCount =
+      existingProducts.filter((p) => !p.isReserveCatalog).length + visibleOffset;
     const payload = buildStoreProductPayload(
       item,
       categories,
       effectiveMode,
-      effectiveEmail
+      effectiveEmail,
+      activeVisibleCount
     );
     setImportingIds((prev) => ({ ...prev, [item.id]: true }));
     if (!silent) {
@@ -770,15 +825,14 @@ export function CatalogImporterPanel({
       if (!silent) {
         setCloudImportProgress({ percent: 100, label: 'Import terminé !' });
         onNotify(
-          `"${finalPayload.name.fr}" importé dans Supabase (${migrated.migratedCount} média(s) hébergé(s) sur le cloud${
-            migrated.failedCount > 0 ? `, ${migrated.failedCount} non migré(s)` : ''
-          }).`
+          `"${finalPayload.name.fr}" importé (${finalPayload.isReserveCatalog ? 'placé en stock de réserve — vitrine limitée à 28 articles' : 'publié en vitrine'} · ${migrated.migratedCount} média(s) hébergé(s)).`
         );
       }
       return {
         products: parsed.data.products,
         migratedCount: migrated.migratedCount,
         failedCount: migrated.failedCount,
+        inReserve: Boolean(finalPayload.isReserveCatalog),
       };
     } catch {
       if (!silent) {
@@ -812,6 +866,8 @@ export function CatalogImporterPanel({
     let successCount = 0;
     let totalMigrated = 0;
     let totalFailed = 0;
+    let reserveCount = 0;
+    let visibleAdded = 0;
     try {
       for (let i = 0; i < candidates.length; i += 1) {
         const item = candidates[i];
@@ -819,18 +875,20 @@ export function CatalogImporterPanel({
           percent: Math.round(((i + 0.15) / candidates.length) * 95),
           label: `Import cloud + Supabase (${i + 1}/${candidates.length}) : ${item.title.slice(0, 32)}…`,
         });
-        const result = await importSingleProduct(item, true);
+        const result = await importSingleProduct(item, true, visibleAdded);
         if (result) {
           successCount += 1;
           totalMigrated += result.migratedCount;
           totalFailed += result.failedCount;
+          if (result.inReserve) reserveCount += 1;
+          else visibleAdded += 1;
         }
       }
       setCloudImportProgress({ percent: 100, label: 'Import groupé terminé !' });
       if (successCount > 0) {
         onNotify(
-          `${successCount} produit(s) importé(s) dans Supabase · ${totalMigrated} média(s) hébergé(s) sur le cloud${
-            totalFailed > 0 ? ` (${totalFailed} lien(s) non migré(s))` : ''
+          `${successCount} produit(s) importé(s) (${visibleAdded} en vitrine, ${reserveCount} en stock de réserve) · ${totalMigrated} média(s) hébergé(s)${
+            totalFailed > 0 ? ` (${totalFailed} non migré(s))` : ''
           }.`
         );
       } else {
@@ -1403,10 +1461,14 @@ export function CatalogImporterPanel({
                 resolvedImages[0] ||
                 '/src/assets/images/bike_urban_pro_1795076866358.jpg';
               const safeSource = toSafeHttpHref(item.source_url);
-              const selectedCats = categoryOverrides[item.id] || defaultCategories;
+              const selectedCats = resolveScrapedCategories(item);
               const itemMode = modeOverrides[item.id] || modeExpedition;
               const itemFabricantEmail =
                 fabricantEmailOverrides[item.id] ?? emailFabricant;
+              const detectedLabel =
+                item.editorial_category && isEditorialCategoryId(item.editorial_category)
+                  ? getEditorialCategoryLabel(item.editorial_category, 'fr')
+                  : null;
 
               return (
                 <article
@@ -1436,6 +1498,11 @@ export function CatalogImporterPanel({
                           Vidéo
                         </span>
                       )}
+                      {item.private_property_only && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-semibold">
+                          Terrain privé (&gt;25 km/h)
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -1450,6 +1517,26 @@ export function CatalogImporterPanel({
                           : 'Prix à définir'}
                       </span>
                     </div>
+
+                    {(detectedLabel || item.brand || item.homologation) && (
+                      <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                        {detectedLabel && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            {detectedLabel}
+                          </span>
+                        )}
+                        {item.brand && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                            {item.brand}
+                          </span>
+                        )}
+                        {item.homologation && (
+                          <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                            {item.homologation}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                       <span className="font-mono">SKU: {item.sku}</span>

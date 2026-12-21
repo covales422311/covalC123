@@ -8,11 +8,13 @@ export type EditorialCategoryId =
   | 'escooter_125'
   | 'emoto'
   | 'kick_scooter'
+  | 'e_monocycle'
   | 'quad_l6e'
   | 'quad_l7e'
   | 'battery_pack'
   | 'fast_charger'
   | 'safety_gear'
+  | 'spare_parts'
   | 'accessories_parts';
 
 export type CatalogCategorySelection =
@@ -28,8 +30,8 @@ export interface EditorialCategoryDef {
 }
 
 /**
- * Ordered 13-category European e-mobility taxonomy.
- * Order is strictly preserved in catalog tabs, dropdowns, URL filters, and admin reclassification.
+ * Ordered 15-category European e-mobility taxonomy (covering the full 23-family catalog spectrum).
+ * Order is strictly preserved in catalog tabs, dropdowns, URL filters, search, scraper mapping, and admin.
  */
 export const EDITORIAL_TAXONOMY: readonly EditorialCategoryDef[] = [
   {
@@ -103,6 +105,16 @@ export const EDITORIAL_TAXONOMY: readonly EditorialCategoryDef[] = [
     },
   },
   {
+    id: 'e_monocycle',
+    parentCategory: 'scooters',
+    homologationHint: 'EUC · Gyroroue',
+    label: {
+      fr: 'Monocycle électrique (EUC)',
+      de: 'Elektrisches Einrad (EUC)',
+      en: 'Electric Unicycle (EUC)',
+    },
+  },
+  {
     id: 'quad_l6e',
     parentCategory: 'quadricycles',
     homologationHint: 'L6e · 45 km/h',
@@ -127,9 +139,9 @@ export const EDITORIAL_TAXONOMY: readonly EditorialCategoryDef[] = [
     parentCategory: 'accessories',
     homologationHint: 'UN38.3 · UE 2023/1542',
     label: {
-      fr: 'Batteries additionnelles',
-      de: 'Zusatzakkus',
-      en: 'Additional Batteries',
+      fr: 'Batteries & BMS',
+      de: 'Zusatzakkus & BMS',
+      en: 'Batteries & BMS',
     },
   },
   {
@@ -137,9 +149,9 @@ export const EDITORIAL_TAXONOMY: readonly EditorialCategoryDef[] = [
     parentCategory: 'accessories',
     homologationHint: 'IEC 61851-1 · CE',
     label: {
-      fr: 'Chargeur rapide',
-      de: 'Schnellladegerät',
-      en: 'Fast Charger',
+      fr: 'Chargeurs & bornes',
+      de: 'Ladegeräte & Wallboxen',
+      en: 'Chargers & Wallboxes',
     },
   },
   {
@@ -147,9 +159,19 @@ export const EDITORIAL_TAXONOMY: readonly EditorialCategoryDef[] = [
     parentCategory: 'accessories',
     homologationHint: 'EN 1078 · SRA · StVZO',
     label: {
-      fr: 'Équipements de sécurité',
-      de: 'Sicherheitsausrüstung',
-      en: 'Safety Gear',
+      fr: 'Sécurité, éclairage & protection',
+      de: 'Sicherheit, Licht & Schutz',
+      en: 'Safety, Lighting & Protection',
+    },
+  },
+  {
+    id: 'spare_parts',
+    parentCategory: 'accessories',
+    homologationHint: 'OEM · Moteur, freins, roues',
+    label: {
+      fr: 'Pièces de rechange (OEM)',
+      de: 'Ersatzteile (OEM)',
+      en: 'Spare Parts (OEM)',
     },
   },
   {
@@ -157,9 +179,9 @@ export const EDITORIAL_TAXONOMY: readonly EditorialCategoryDef[] = [
     parentCategory: 'accessories',
     homologationHint: 'CE · ISO 4210',
     label: {
-      fr: 'Accessoires et pièces détachées',
-      de: 'Zubehör & Ersatzteile',
-      en: 'Accessories & Spare Parts',
+      fr: 'Accessoires, confort & entretien',
+      de: 'Zubehör, Komfort & Pflege',
+      en: 'Accessories, Comfort & Care',
     },
   },
 ] as const;
@@ -204,10 +226,11 @@ const DEFAULT_SKU_TO_TAXONOMY: Record<string, EditorialCategoryId> = {
   'CEC-AC-SEC1': 'safety_gear',
   'CEC-AC-ULOCK': 'safety_gear',
   'CEC-AC-LUX12': 'safety_gear',
-  // Accessories & Spare Parts (incl. evolutive items)
+  // Spare Parts & Upgrade Kits
+  'CEC-AC-UPG48': 'spare_parts',
+  // Accessories, Comfort, Maintenance & Evolutive
   'CEC-AC-BAG25': 'accessories_parts',
   'CEC-AC-TOOL8': 'accessories_parts',
-  'CEC-AC-UPG48': 'accessories_parts',
   'CEC-AC-GPS5': 'accessories_parts',
   'CEC-AC-SPT3': 'accessories_parts',
   'CEC-EV-6IN1': 'accessories_parts',
@@ -244,6 +267,10 @@ export function getParentCategoryForEditorial(
   return getEditorialCategoryDef(id).parentCategory;
 }
 
+/**
+ * Maps arbitrary FR / DE / EN category strings across the full 23-family electric mobility catalog
+ * to canonical EditorialCategoryId values.
+ */
 export function resolveEditorialCategoryFromAlias(
   raw: string
 ): EditorialCategoryId | null {
@@ -269,47 +296,248 @@ export function resolveEditorialCategoryFromAlias(
   );
   if (byLabel) return byLabel.id;
 
-  // Canonical FR / DE / EN alias rules (order matters: specific before general)
-  if (cleaned.includes('l7e') || cleaned.includes('schwermobil') || cleaned.includes('quadricycle lourd') || cleaned.includes('heavy quadricycle')) {
+  // 1. Quadricycles & other vehicles (family 6)
+  if (
+    cleaned.includes('l7e') ||
+    cleaned.includes('schwermobil') ||
+    cleaned.includes('quadricycle lourd') ||
+    cleaned.includes('heavy quadricycle')
+  ) {
     return 'quad_l7e';
   }
-  if (cleaned.includes('l6e') || cleaned.includes('vsp') || cleaned.includes('sans permis') || cleaned.includes('leichtmobil') || cleaned.includes('quadricycle') || cleaned.includes('voiturette') || cleaned.includes('licence-free')) {
+  if (
+    cleaned.includes('l6e') ||
+    cleaned.includes('vsp') ||
+    cleaned.includes('sans permis') ||
+    cleaned.includes('leichtmobil') ||
+    cleaned.includes('quadricycle') ||
+    cleaned.includes('voiturette') ||
+    cleaned.includes('licence-free') ||
+    cleaned.includes('quad electrique') ||
+    cleaned.includes('buggy')
+  ) {
     return 'quad_l6e';
   }
-  if (cleaned.includes('moto') || cleaned.includes('emoto') || cleaned.includes('e-moto') || cleaned.includes('motorrad')) {
+
+  // 2. Electric unicycles / EUC (family 3)
+  if (
+    cleaned.includes('monocycle') ||
+    cleaned.includes('gyroroue') ||
+    cleaned.includes('unicycle') ||
+    cleaned.includes('einrad') ||
+    /\beuc\b/.test(cleaned)
+  ) {
+    return 'e_monocycle';
+  }
+
+  // 3. Electric motorcycles (family 4: urbaine, routiere, sportive, enduro, motocross, trial, enfant, pro)
+  if (
+    cleaned.includes('moto') ||
+    cleaned.includes('emoto') ||
+    cleaned.includes('e-moto') ||
+    cleaned.includes('motorrad') ||
+    cleaned.includes('enduro') ||
+    cleaned.includes('motocross') ||
+    cleaned.includes('trial')
+  ) {
     return 'emoto';
   }
-  if (cleaned.includes('125') || cleaned.includes('l3e') || cleaned.includes('maxi-scooter') || cleaned.includes('a1')) {
+
+  // 4. Electric scooters & mopeds (family 5: 50cc / 125cc)
+  if (
+    cleaned.includes('125') ||
+    cleaned.includes('l3e') ||
+    cleaned.includes('maxi-scooter') ||
+    /\ba1\b/.test(cleaned)
+  ) {
     return 'escooter_125';
   }
-  if (cleaned.includes('50cc') || cleaned.includes('50 cm') || cleaned.includes('l1e') || cleaned.includes('scooter electrique') || cleaned.includes('e-scooter') || cleaned.includes('escooter') || cleaned.includes('e-roller') || cleaned.includes('mobylette') || cleaned.includes('cyclomoteur')) {
-    if (cleaned.includes('trottinette') || cleaned.includes('kick') || cleaned.includes('tretroller')) {
+  if (
+    cleaned.includes('50cc') ||
+    cleaned.includes('50 cm') ||
+    cleaned.includes('l1e') ||
+    cleaned.includes('scooter electrique') ||
+    cleaned.includes('e-scooter') ||
+    cleaned.includes('escooter') ||
+    cleaned.includes('e-roller') ||
+    cleaned.includes('mobylette') ||
+    cleaned.includes('cyclomoteur') ||
+    cleaned.includes('moped')
+  ) {
+    if (
+      cleaned.includes('trottinette') ||
+      cleaned.includes('kick') ||
+      cleaned.includes('tretroller')
+    ) {
       return 'kick_scooter';
     }
     return 'escooter_50';
   }
-  if (cleaned.includes('trottinette') || cleaned.includes('kick') || cleaned.includes('tretroller') || cleaned.includes('en 17128') || cleaned.includes('ekfv')) {
+
+  // 5. Kick scooters / EDPM (family 2)
+  if (
+    cleaned.includes('trottinette') ||
+    cleaned.includes('kick') ||
+    cleaned.includes('tretroller') ||
+    cleaned.includes('en 17128') ||
+    cleaned.includes('edpm') ||
+    cleaned.includes('ekfv')
+  ) {
     return 'kick_scooter';
   }
-  if (cleaned.includes('cargo') || cleaned.includes('biporteur') || cleaned.includes('triporteur') || cleaned.includes('longtail')) {
+
+  // 6. Electric bikes (family 1: urbain, VTC, VTT, pliant, cargo, trekking, route, gravel, enfant, PMR)
+  if (
+    cleaned.includes('cargo') ||
+    cleaned.includes('biporteur') ||
+    cleaned.includes('triporteur') ||
+    cleaned.includes('longtail')
+  ) {
     return 'ebike_cargo';
   }
-  if (cleaned.includes('vtt') || cleaned.includes('vtc') || cleaned.includes('tout-terrain') || cleaned.includes('tout-chemin') || cleaned.includes('allroad') || cleaned.includes('all-terrain') || cleaned.includes('trekking') || cleaned.includes('fatbike') || cleaned.includes('gravel') || cleaned.includes('mountain')) {
+  if (
+    cleaned.includes('vtt') ||
+    cleaned.includes('vtc') ||
+    cleaned.includes('tout-terrain') ||
+    cleaned.includes('tout-chemin') ||
+    cleaned.includes('allroad') ||
+    cleaned.includes('all-terrain') ||
+    cleaned.includes('trekking') ||
+    cleaned.includes('fatbike') ||
+    cleaned.includes('gravel') ||
+    cleaned.includes('mountain') ||
+    cleaned.includes('randonnee')
+  ) {
     return 'ebike_allroad';
   }
-  if (cleaned.includes('velo') || cleaned.includes('ebike') || cleaned.includes('e-bike') || cleaned.includes('vae') || cleaned.includes('city-e-bike') || cleaned.includes('fahrrad') || cleaned.includes('bicycle') || cleaned.includes('pedelec')) {
+  if (
+    cleaned.includes('velo') ||
+    cleaned.includes('ebike') ||
+    cleaned.includes('e-bike') ||
+    cleaned.includes('vae') ||
+    cleaned.includes('pliant') ||
+    cleaned.includes('city-e-bike') ||
+    cleaned.includes('fahrrad') ||
+    cleaned.includes('bicycle') ||
+    cleaned.includes('pedelec') ||
+    cleaned.includes('pmr')
+  ) {
     return 'ebike_urban';
   }
-  if (cleaned.includes('wallbox') || cleaned.includes('chargeur') || cleaned.includes('charger') || cleaned.includes('ladegerat') || cleaned.includes('borne') || cleaned.includes('recharge')) {
+
+  // 7. Chargers & wallboxes (family 8)
+  if (
+    cleaned.includes('wallbox') ||
+    cleaned.includes('chargeur') ||
+    cleaned.includes('charger') ||
+    cleaned.includes('ladegerat') ||
+    cleaned.includes('borne') ||
+    cleaned.includes('recharge') ||
+    cleaned.includes('alimentation')
+  ) {
     return 'fast_charger';
   }
-  if (cleaned.includes('batterie') || cleaned.includes('battery') || cleaned.includes('akku') || cleaned.includes('powerpack') || cleaned.includes('cellule')) {
+
+  // 8. Batteries & BMS (family 7)
+  if (
+    cleaned.includes('batterie') ||
+    cleaned.includes('battery') ||
+    cleaned.includes('akku') ||
+    cleaned.includes('bms') ||
+    cleaned.includes('powerpack') ||
+    cleaned.includes('cellule') ||
+    cleaned.includes('lithium')
+  ) {
     return 'battery_pack';
   }
-  if (cleaned.includes('casque') || cleaned.includes('helmet') || cleaned.includes('helm') || cleaned.includes('antivol') || cleaned.includes('lock') || cleaned.includes('schloss') || cleaned.includes('securite') || cleaned.includes('sicherheit') || cleaned.includes('safety') || cleaned.includes('eclairage') || cleaned.includes('light') || cleaned.includes('beleuchtung') || cleaned.includes('gilet') || cleaned.includes('gant')) {
+
+  // 9. Safety, lighting, protection & anti-theft (families 17, 19, 21)
+  if (
+    cleaned.includes('casque') ||
+    cleaned.includes('helmet') ||
+    cleaned.includes('helm') ||
+    cleaned.includes('antivol') ||
+    cleaned.includes('lock') ||
+    cleaned.includes('schloss') ||
+    cleaned.includes('alarme') ||
+    cleaned.includes('securite') ||
+    cleaned.includes('sicherheit') ||
+    cleaned.includes('safety') ||
+    cleaned.includes('eclairage') ||
+    cleaned.includes('phare') ||
+    cleaned.includes('clignotant') ||
+    cleaned.includes('light') ||
+    cleaned.includes('beleuchtung') ||
+    cleaned.includes('gilet') ||
+    cleaned.includes('gant') ||
+    cleaned.includes('genouillere') ||
+    cleaned.includes('protection')
+  ) {
     return 'safety_gear';
   }
-  if (cleaned.includes('accessoire') || cleaned.includes('accessor') || cleaned.includes('zubehor') || cleaned.includes('piece') || cleaned.includes('spare') || cleaned.includes('ersatzteil') || cleaned.includes('evolutif') || cleaned.includes('evolutive') || cleaned.includes('draisienne') || cleaned.includes('tricycle') || cleaned.includes('trike') || cleaned.includes('kit') || cleaned.includes('sacoche') || cleaned.includes('gps') || cleaned.includes('support') || cleaned.includes('outil') || cleaned.includes('pompe')) {
+
+  // 10. OEM & compatible spare parts (families 9–16, 22: moteurs, électronique, affichage, freins, roues, pneus, transmission, suspension, carrosserie)
+  if (
+    cleaned.includes('piece') ||
+    cleaned.includes('rechange') ||
+    cleaned.includes('detachee') ||
+    cleaned.includes('spare') ||
+    cleaned.includes('ersatzteil') ||
+    cleaned.includes('oem') ||
+    cleaned.includes('moteur') ||
+    cleaned.includes('controleur') ||
+    cleaned.includes('controller') ||
+    cleaned.includes('display') ||
+    cleaned.includes('ecran') ||
+    cleaned.includes('lcd') ||
+    cleaned.includes('frein') ||
+    cleaned.includes('plaquette') ||
+    cleaned.includes('disque') ||
+    cleaned.includes('pneu') ||
+    cleaned.includes('chambre a air') ||
+    cleaned.includes('roue') ||
+    cleaned.includes('jante') ||
+    cleaned.includes('chaine') ||
+    cleaned.includes('derailleur') ||
+    cleaned.includes('transmission') ||
+    cleaned.includes('courroie') ||
+    cleaned.includes('amortisseur') ||
+    cleaned.includes('fourche') ||
+    cleaned.includes('suspension') ||
+    cleaned.includes('garde-boue') ||
+    cleaned.includes('carrosserie') ||
+    cleaned.includes('carenage') ||
+    cleaned.includes('faisceau') ||
+    cleaned.includes('connecteur')
+  ) {
+    return 'spare_parts';
+  }
+
+  // 11. Comfort accessories, maintenance, tools, services (families 18, 20, 23)
+  if (
+    cleaned.includes('accessoire') ||
+    cleaned.includes('accessor') ||
+    cleaned.includes('zubehor') ||
+    cleaned.includes('evolutif') ||
+    cleaned.includes('evolutive') ||
+    cleaned.includes('draisienne') ||
+    cleaned.includes('tricycle') ||
+    cleaned.includes('trike') ||
+    cleaned.includes('kit') ||
+    cleaned.includes('sacoche') ||
+    cleaned.includes('panier') ||
+    cleaned.includes('porte-bagage') ||
+    cleaned.includes('gps') ||
+    cleaned.includes('support') ||
+    cleaned.includes('retroviseur') ||
+    cleaned.includes('outil') ||
+    cleaned.includes('pompe') ||
+    cleaned.includes('entretien') ||
+    cleaned.includes('lubrifiant') ||
+    cleaned.includes('extension') ||
+    cleaned.includes('garantie') ||
+    cleaned.includes('service')
+  ) {
     return 'accessories_parts';
   }
 
@@ -340,9 +568,9 @@ export const PARENT_CATEGORY_LABELS: Record<
     en: 'E-Scooters & E-Motorcycles',
   },
   scooters: {
-    fr: 'Trottinettes homologuées',
-    de: 'E-Tretroller',
-    en: 'Homologated Kick Scooters',
+    fr: 'Trottinettes & monocycles',
+    de: 'E-Tretroller & Einräder',
+    en: 'Kick Scooters & EUCs',
   },
   quadricycles: {
     fr: 'Quadricycles L6e & L7e',
@@ -350,9 +578,9 @@ export const PARENT_CATEGORY_LABELS: Record<
     en: 'Quadricycles (L6e / L7e)',
   },
   accessories: {
-    fr: 'Batteries, charge & accessoires',
-    de: 'Akkus, Laden & Zubehör',
-    en: 'Batteries, Charging & Gear',
+    fr: 'Batteries, pièces & accessoires',
+    de: 'Akkus, Ersatzteile & Zubehör',
+    en: 'Batteries, Parts & Gear',
   },
   evolutive: {
     fr: 'Mobilité évolutive',
@@ -453,6 +681,14 @@ export function resolveProductEditorialCategory(
     return 'escooter_50';
   }
   if (product.category === 'scooters') {
+    if (
+      nameLower.includes('monocycle') ||
+      nameLower.includes('gyroroue') ||
+      nameLower.includes('unicycle') ||
+      /\beuc\b/.test(nameLower)
+    ) {
+      return 'e_monocycle';
+    }
     return 'kick_scooter';
   }
   if (product.category === 'ebikes') {
@@ -468,23 +704,9 @@ export function resolveProductEditorialCategory(
     return 'ebike_urban';
   }
   if (product.category === 'accessories') {
-    if (
-      nameLower.includes('borne') ||
-      nameLower.includes('wallbox') ||
-      (nameLower.includes('chargeur') && !nameLower.includes('batterie'))
-    ) {
-      return 'fast_charger';
-    }
-    if (nameLower.includes('batterie')) return 'battery_pack';
-    if (
-      nameLower.includes('casque') ||
-      nameLower.includes('antivol') ||
-      nameLower.includes('u-lock') ||
-      nameLower.includes('éclairage') ||
-      nameLower.includes('securit') ||
-      nameLower.includes('sécurité')
-    ) {
-      return 'safety_gear';
+    const aliasHit = resolveEditorialCategoryFromAlias(nameLower);
+    if (aliasHit && getParentCategoryForEditorial(aliasHit) === 'accessories') {
+      return aliasHit;
     }
     return 'accessories_parts';
   }
@@ -516,11 +738,13 @@ export function countProductsByEditorialCategory(
     escooter_125: 0,
     emoto: 0,
     kick_scooter: 0,
+    e_monocycle: 0,
     quad_l6e: 0,
     quad_l7e: 0,
     battery_pack: 0,
     fast_charger: 0,
     safety_gear: 0,
+    spare_parts: 0,
     accessories_parts: 0,
   };
   for (const product of products) {
@@ -528,4 +752,224 @@ export function countProductsByEditorialCategory(
     counts[id] = (counts[id] || 0) + 1;
   }
   return counts;
+}
+
+export interface CatalogDisplayConfig {
+  maxFlagship: number;
+  maxVisibleTotal: number;
+}
+
+export const DEFAULT_CATALOG_DISPLAY_CONFIG: CatalogDisplayConfig = {
+  maxFlagship: 10,
+  maxVisibleTotal: 28,
+};
+
+export interface StorefrontCatalogPartition {
+  flagshipProducts: Product[];
+  visibleProducts: Product[];
+  reserveProducts: Product[];
+  maxFlagship: number;
+  maxVisibleTotal: number;
+}
+
+/**
+ * Enforces the storefront merchandising policy WITHOUT ever deleting products:
+ * - Flagship products displayed on Home: 5 to 15 (default 10)
+ * - Total active products visible on the storefront: 25 to 30 (default 28)
+ * - All excess or explicitly reserved items go safely into `reserveProducts`.
+ */
+export function partitionCatalogForStorefront(
+  products: Product[],
+  rawConfig?: Partial<CatalogDisplayConfig> | null
+): StorefrontCatalogPartition {
+  const maxFlagship = Math.max(
+    5,
+    Math.min(15, Math.round(Number(rawConfig?.maxFlagship) || DEFAULT_CATALOG_DISPLAY_CONFIG.maxFlagship))
+  );
+  const maxVisibleTotal = Math.max(
+    25,
+    Math.min(30, Math.round(Number(rawConfig?.maxVisibleTotal) || DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal))
+  );
+
+  const explicitlyActive = products.filter((p) => !p.isReserveCatalog);
+  const explicitlyReserved = products.filter((p) => Boolean(p.isReserveCatalog));
+
+  // Score products for flagship selection: explicit flag -> inStock -> has image -> category diversity
+  const scoreProduct = (p: Product): number => {
+    let score = 0;
+    if (p.isFlagship) score += 100;
+    if (p.inStock && p.stockCount > 0) score += 30;
+    if (p.image) score += 15;
+    if (typeof p.originalPriceEur === 'number' && p.originalPriceEur > p.priceEur) score += 10;
+    if (p.category !== 'accessories') score += 5;
+    return score;
+  };
+
+  const ranked = explicitlyActive
+    .map((p, idx) => ({ p, idx, score: scoreProduct(p) }))
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
+    .map((x) => x.p);
+
+  const flagshipProducts: Product[] = [];
+  const usedCats = new Set<EditorialCategoryId>();
+
+  // Pass 1: explicit flagship first
+  for (const p of ranked) {
+    if (flagshipProducts.length >= maxFlagship) break;
+    if (p.isFlagship) {
+      flagshipProducts.push(p);
+      usedCats.add(resolveProductEditorialCategory(p));
+    }
+  }
+  // Pass 2: category diversity across storefront
+  for (const p of ranked) {
+    if (flagshipProducts.length >= maxFlagship) break;
+    if (flagshipProducts.some((x) => x.id === p.id)) continue;
+    const cat = resolveProductEditorialCategory(p);
+    if (!usedCats.has(cat)) {
+      flagshipProducts.push(p);
+      usedCats.add(cat);
+    }
+  }
+  // Pass 3: fill up to maxFlagship
+  for (const p of ranked) {
+    if (flagshipProducts.length >= maxFlagship) break;
+    if (flagshipProducts.some((x) => x.id === p.id)) continue;
+    flagshipProducts.push(p);
+  }
+
+  const flagshipIds = new Set(flagshipProducts.map((p) => p.id));
+  const visibleProducts: Product[] = [...flagshipProducts];
+  const overflowToReserve: Product[] = [];
+
+  for (const p of ranked) {
+    if (flagshipIds.has(p.id)) continue;
+    if (visibleProducts.length < maxVisibleTotal) {
+      visibleProducts.push(p);
+    } else {
+      overflowToReserve.push(p);
+    }
+  }
+
+  return {
+    flagshipProducts,
+    visibleProducts,
+    reserveProducts: [...explicitlyReserved, ...overflowToReserve],
+    maxFlagship,
+    maxVisibleTotal,
+  };
+}
+
+/**
+ * Computes an accurate, legally prudent homologation notice for a product's spec table and PDP.
+ */
+export function getHomologationLegalNotice(
+  product: Product,
+  language: Language
+): { badge: string; warning?: string; text: string } {
+  const editorial = resolveProductEditorialCategory(product);
+  const speedRaw = product.highlights?.maxSpeed?.fr || '';
+  const speedMatch = speedRaw.match(/(\d+(?:[.,]\d+)?)/);
+  const speedKmh = speedMatch ? Number(speedMatch[1].replace(',', '.')) : 0;
+
+  if (editorial === 'ebike_urban' || editorial === 'ebike_allroad' || editorial === 'ebike_cargo') {
+    if (speedKmh > 25) {
+      return {
+        badge: 'Hors EN 15194 (> 25 km/h)',
+        warning:
+          language === 'de'
+            ? 'Über 25 km/h: Nur für Privatgelände oder zulassungspflichtig (Speed-Pedelec L1e-B).'
+            : language === 'en'
+            ? 'Above 25 km/h: Private property only unless L1e-B road-registered.'
+            : 'Plus de 25 km/h : usage réservé à un terrain privé sauf homologation L1e-B (immatriculation & assurance obligatoires).',
+        text: product.homologation[language] || 'CE',
+      };
+    }
+    return {
+      badge: 'EN 15194 · 25 km/h',
+      text:
+        language === 'de'
+          ? 'Pedelec EN 15194 — Tretunterstützung bis 25 km/h (250 W max.), straßenzugelassen.'
+          : language === 'en'
+          ? 'E-bike EN 15194 — Pedal assistance limited to 25 km/h (250 W max.), road legal.'
+          : 'VAE conforme EN 15194 — assistance électrique limitée à 25 km/h (250 W max.), autorisé sur voie publique.',
+    };
+  }
+
+  if (editorial === 'kick_scooter' || editorial === 'e_monocycle') {
+    if (speedKmh > 25) {
+      return {
+        badge: 'Terrain privé (> 25 km/h)',
+        warning:
+          language === 'de'
+            ? 'Achtung: Über 20/25 km/h nicht für den öffentlichen Straßenverkehr (eKFV/EDPM) zugelassen — nur Privatgelände.'
+            : language === 'en'
+            ? 'Warning: Exceeds 25 km/h public road limit — reserved for private property use only.'
+            : 'Attention : vitesse > 25 km/h non autorisée sur voie publique en France (EDPM). Usage strictement réservé à un terrain privé.',
+        text: product.homologation[language] || 'Non homologué route > 25 km/h',
+      };
+    }
+    return {
+      badge: editorial === 'e_monocycle' ? 'EDPM · 25 km/h' : 'EN 17128 · 25 km/h',
+      text:
+        language === 'de'
+          ? 'Begrenzt auf 25 km/h (in Deutschland eKFV 20 km/h beachten). Versicherungspflicht je nach Land prüfen.'
+          : language === 'en'
+          ? 'Speed limited to 25 km/h (check local national rules, e.g. Germany 20 km/h eKFV).'
+          : 'Bridage à 25 km/h conforme EDPM (France). Assurance responsabilité civile obligatoire sur voie publique.',
+    };
+  }
+
+  if (editorial === 'quad_l6e') {
+    return {
+      badge: 'CE L6e · 45 km/h',
+      text:
+        language === 'de'
+          ? 'EU-Zulassung L6e (45 km/h) mit COC-Zertifikat. Führerschein AM/B und Versicherung erforderlich.'
+          : language === 'en'
+          ? 'EU L6e homologation (45 km/h) with CoC certificate. Registration, insurance and AM/B licence required.'
+          : 'Homologation européenne L6e (45 km/h) avec Certificat de Conformité (CoC). Immatriculation, assurance et permis AM dès 14 ans requis.',
+    };
+  }
+
+  if (editorial === 'quad_l7e') {
+    return {
+      badge: 'CE L7e · 80 km/h',
+      text:
+        language === 'de'
+          ? 'EU-Zulassung L7e mit COC-Zertifikat. Führerschein B, Zulassung und Versicherung erforderlich.'
+          : language === 'en'
+          ? 'EU L7e homologation with CoC certificate. Registration, insurance and B licence required.'
+          : 'Homologation européenne L7e avec Certificat de Conformité (CoC). Immatriculation, assurance et permis B requis.',
+    };
+  }
+
+  if (editorial === 'escooter_50') {
+    return {
+      badge: 'CE L1e · 45 km/h',
+      text:
+        language === 'de'
+          ? 'EU-Zulassung L1e-B (45 km/h, 50 cm³ Äquivalent) mit COC. Führerschein AM/B und Versicherung erforderlich.'
+          : language === 'en'
+          ? 'EU L1e-B homologation (45 km/h, 50cc equiv.) with CoC. Registration, insurance and AM/B licence required.'
+          : 'Homologation européenne L1e-B (45 km/h, équivalent 50 cm³) avec CoC. Immatriculation, assurance et permis AM/B requis.',
+    };
+  }
+
+  if (editorial === 'escooter_125' || editorial === 'emoto') {
+    return {
+      badge: 'CE L3e · A1/B',
+      text:
+        language === 'de'
+          ? 'EU-Zulassung L3e (125 cm³ Äquivalent) mit COC. Führerschein A1/A2 oder B196 erforderlich.'
+          : language === 'en'
+          ? 'EU L3e homologation (125cc equiv.) with CoC. A1/A2 or equivalent licence and registration required.'
+          : 'Homologation européenne L3e avec CoC. Immatriculation, assurance et permis A1 (ou B + formation 7 h) requis.',
+    };
+  }
+
+  return {
+    badge: 'CE',
+    text: product.homologation[language] || 'CE',
+  };
 }

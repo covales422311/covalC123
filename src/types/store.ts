@@ -100,6 +100,9 @@ export interface Product {
   supplierId?: string;
   supplierContactUrl?: string;
   compatibiliteTags?: string[];
+  isFlagship?: boolean;
+  isReserveCatalog?: boolean;
+  createdAt?: string;
 }
 
 export interface AdminStockAlert {
@@ -508,6 +511,10 @@ export interface StoreSettings {
   suppliers: SupplierPartner[];
   emailjs: EmailJsConfig;
   homeLayout?: HomeLayoutSettings;
+  catalogDisplay?: {
+    maxFlagship: number;
+    maxVisibleTotal: number;
+  };
 }
 
 export interface SeasonalCampaign {

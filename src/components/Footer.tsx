@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type {
   Currency,
   Language,
@@ -31,6 +31,9 @@ interface FooterProps {
   onOpenInfo: (info: InfoModalType) => void;
   onOpenLegal: (doc: LegalDocId) => void;
   onOpenCookieSettings: () => void;
+  contactOpen?: boolean;
+  contactPrefillSubject?: string;
+  onCloseExternalContact?: () => void;
   settings?: StoreSettings;
   t: TranslationDictionary;
 }
@@ -44,6 +47,9 @@ export function Footer({
   onOpenInfo,
   onOpenLegal,
   onOpenCookieSettings,
+  contactOpen,
+  contactPrefillSubject,
+  onCloseExternalContact,
   settings = DEFAULT_STORE_SETTINGS,
   t,
 }: FooterProps) {
@@ -69,6 +75,33 @@ export function Footer({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  const closeContactModal = () => {
+    setIsContactOpen(false);
+    onCloseExternalContact?.();
+  };
+
+  useEffect(() => {
+    if (contactOpen) {
+      setContactFeedback(null);
+      if (contactPrefillSubject) {
+        setContactSubject(contactPrefillSubject);
+      }
+      setIsContactOpen(true);
+    }
+  }, [contactOpen, contactPrefillSubject]);
+
+  useEffect(() => {
+    if (!isContactOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsContactOpen(false);
+        onCloseExternalContact?.();
+      }
+    };
+    document.addEventListener('keydown', onEsc);
+    return () => document.removeEventListener('keydown', onEsc);
+  }, [isContactOpen, onCloseExternalContact]);
 
   const contactCopy = {
     fr: {
@@ -193,6 +226,16 @@ export function Footer({
       fr: 'Conditions Générales de Vente (CGV)',
       de: 'Allgemeine Geschäftsbedingungen (AGB)',
       en: 'Terms & Conditions of Sale',
+    },
+    delivery: {
+      fr: 'Politique de livraison',
+      de: 'Versandbedingungen',
+      en: 'Delivery Policy',
+    },
+    returns: {
+      fr: 'Politique de retour & remboursement',
+      de: 'Rückgabe- & Widerrufsrecht (14 Tage)',
+      en: 'Returns & Refunds (14 Days)',
     },
     shipping_returns: {
       fr: 'Livraison & Retour sous 14 jours',
@@ -450,6 +493,22 @@ export function Footer({
               <li>
                 <button
                   type="button"
+                  onClick={() => {
+                    setContactFeedback(null);
+                    setIsContactOpen(true);
+                  }}
+                  className="hover:text-white transition-colors text-left cursor-pointer"
+                >
+                  {language === 'de'
+                    ? 'Kontakt'
+                    : language === 'en'
+                    ? 'Contact'
+                    : 'Contact'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onOpenLegal('mentions')}
                   className="hover:text-white transition-colors text-left cursor-pointer"
                 >
@@ -459,19 +518,28 @@ export function Footer({
               <li>
                 <button
                   type="button"
-                  onClick={() => onOpenLegal('cgv')}
+                  onClick={() => onOpenLegal('delivery')}
                   className="hover:text-white transition-colors text-left cursor-pointer"
                 >
-                  {legalLabels.cgv[language]}
+                  {legalLabels.delivery[language]}
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => onOpenLegal('shipping_returns')}
+                  onClick={() => onOpenLegal('returns')}
                   className="hover:text-white transition-colors text-left cursor-pointer"
                 >
-                  {legalLabels.shipping_returns[language]}
+                  {legalLabels.returns[language]}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('cgv')}
+                  className="hover:text-white transition-colors text-left cursor-pointer"
+                >
+                  {legalLabels.cgv[language]}
                 </button>
               </li>
               <li>
@@ -617,7 +685,7 @@ export function Footer({
           className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setIsContactOpen(false)}
+          onClick={closeContactModal}
         >
           <div
             className="bg-white text-slate-900 rounded-xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4"
@@ -635,7 +703,7 @@ export function Footer({
               </div>
               <button
                 type="button"
-                onClick={() => setIsContactOpen(false)}
+                onClick={closeContactModal}
                 aria-label={contactCopy.close}
                 className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 cursor-pointer"
               >
@@ -734,7 +802,7 @@ export function Footer({
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsContactOpen(false)}
+                  onClick={closeContactModal}
                   className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
                 >
                   {contactCopy.close}

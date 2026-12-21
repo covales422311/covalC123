@@ -19,6 +19,7 @@ import {
   getParentCategoryForEditorial,
   isEditorialCategoryId,
   isLegacyProductCategory,
+  partitionCatalogForStorefront,
   productMatchesCatalogSelection,
   type CatalogCategorySelection,
 } from './data/taxonomy';
@@ -45,6 +46,7 @@ import { AddToCartConfirmModal } from './components/AddToCartConfirmModal';
 import type { LegalDocId } from './components/LegalPagesModal';
 import { Footer, InfoModal, InfoModalType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const AuthModal = lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -100,6 +102,7 @@ import {
 } from './services/consentService';
 
 const CART_STORAGE_KEY = 'coval_elec_center_cart_v2';
+const WISHLIST_STORAGE_KEY = 'liberty_favorites_v1';
 const CUSTOMER_SESSION_KEY = 'liberty_customer_session_v1';
 const THEME_STORAGE_KEY = 'liberty_theme_v1';
 const SECRET_ADMIN_PATH = '/backoffice-directeur';
@@ -211,6 +214,23 @@ export default function App() {
     }
   });
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(WISHLIST_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [outletOnly, setOutletOnly] = useState(false);
+  const [contactModalState, setContactModalState] = useState<{
+    open: boolean;
+    subject: string;
+  }>({ open: false, subject: '' });
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isComplianceOpen, setIsComplianceOpen] = useState(false);
   const [isGarageOpen, setIsGarageOpen] = useState(false);
@@ -647,6 +667,53 @@ export default function App() {
     }
   }, [cart]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        WISHLIST_STORAGE_KEY,
+        JSON.stringify(favoriteIds)
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [favoriteIds]);
+
+  const toggleFavorite = useCallback((productId: string) => {
+    setFavoriteIds((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [productId, ...prev]
+    );
+  }, []);
+
+  const handleOpenContact = useCallback((prefillSubject = '') => {
+    setContactModalState({ open: true, subject: prefillSubject });
+  }, []);
+
+  const handleGoHome = useCallback(() => {
+    setSelectedCategory('all');
+    setSearchScope('all');
+    setSearchQuery('');
+    setOutletOnly(false);
+    setAvailabilityFilter('all');
+    setHomologationFilter('all');
+    setMinRangeKm(0);
+    setSelectedGarageModel('');
+    setSortBy('featured');
+    if (route !== 'store') {
+      navigateTo('store');
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [route, navigateTo]);
+
+  // Enforce storefront visibility cap: 5-15 flagship, 25-30 total visible; excess stays safely in reserve
+  const storefrontPartition = useMemo(
+    () => partitionCatalogForStorefront(products, settings.catalogDisplay),
+    [products, settings.catalogDisplay]
+  );
+  const storefrontProducts = storefrontPartition.visibleProducts;
+
   const t = useMemo(
     () => resolveStoreTranslations(TRANSLATIONS[language], settings),
     [language, settings]
@@ -680,7 +747,16 @@ export default function App() {
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const garageLower = selectedGarageModel.trim().toLowerCase();
-    const list = products.filter((product) => {
+    const list = storefrontProducts.filter((product) => {
+      if (
+        outletOnly &&
+        !(
+          typeof product.originalPriceEur === 'number' &&
+          product.originalPriceEur > product.priceEur
+        )
+      ) {
+        return false;
+      }
       if (!productMatchesCatalogSelection(product, selectedCategory)) {
         return false;
       }
@@ -793,7 +869,8 @@ export default function App() {
     }
     return list;
   }, [
-    products,
+    storefrontProducts,
+    outletOnly,
     selectedCategory,
     selectedGarageModel,
     availabilityFilter,
@@ -828,6 +905,7 @@ export default function App() {
   const handleSelectCategory = (
     cat: CatalogCategorySelection | 'bestsellers'
   ) => {
+    setOutletOnly(false);
     if (cat === 'bestsellers') {
       setSelectedCategory('all');
       setSearchScope('all');
@@ -842,6 +920,14 @@ export default function App() {
           : cat
       );
     }
+    scrollToCatalog();
+  };
+
+  const handleSelectOutlet = () => {
+    setSelectedCategory('all');
+    setSearchScope('all');
+    setOutletOnly(true);
+    setSortBy('featured');
     scrollToCatalog();
   };
 
@@ -1006,6 +1092,7 @@ export default function App() {
     setSearchQuery('');
     setSearchScope('all');
     setSelectedCategory('all');
+    setOutletOnly(false);
     setSelectedGarageModel('');
     setAvailabilityFilter('all');
     setMinRangeKm(0);
@@ -1059,6 +1146,14 @@ export default function App() {
         onSearchChange={setSearchQuery}
         searchScope={searchScope}
         onSearchScopeChange={handleSearchScopeChange}
+        selectedCategory={selectedCategory}
+        outletOnly={outletOnly}
+        onSelectCategory={handleSelectCategory}
+        onSelectOutlet={handleSelectOutlet}
+        onOpenContact={handleOpenContact}
+        onGoHome={handleGoHome}
+        favoriteIds={favoriteIds}
+        onToggleFavorite={toggleFavorite}
         cart={cart}
         cartCount={cartCount}
         onOpenCart={() => setIsCartOpen(true)}
@@ -1077,7 +1172,7 @@ export default function App() {
         onOpenAuth={() => setIsAuthModalOpen(true)}
         companyName={settings.legal.companyName}
         branding={settings.branding}
-        products={products}
+        products={storefrontProducts}
         t={t}
         compareCount={compareIds.length}
         onOpenCompare={() => setIsCompareOpen(true)}
@@ -1086,6 +1181,8 @@ export default function App() {
         isDarkMode={isDarkMode}
         onToggleDarkMode={() => setIsDarkMode((d) => !d)}
       />
+
+      <OfflineIndicator language={language} />
 
       <main className="flex-1 min-w-0">
         {paymentReturnNotice && (
@@ -1151,11 +1248,17 @@ export default function App() {
           currency={currency}
           companyName={settings.legal.companyName}
           cityLabel={cityLabel}
-          products={products}
+          products={storefrontProducts}
+          settings={settings}
           campaigns={campaigns}
           appliedPromoCode={appliedPromoCode}
+          favoriteIds={favoriteIds}
+          onToggleFavorite={toggleFavorite}
           onApplyPromoCode={handleApplyPromoCode}
           onExploreCatalog={(cat) => handleSelectCategory(cat ?? 'all')}
+          onSelectOutlet={handleSelectOutlet}
+          onOpenContact={handleOpenContact}
+          onOpenLegal={setActiveLegalDoc}
           onOpenCompliance={() => setIsComplianceOpen(true)}
           onOpenGarage={() => setIsGarageOpen(true)}
           onOpenCompare={() => setIsCompareOpen(true)}
@@ -1167,7 +1270,7 @@ export default function App() {
 
         <CatalogView
           products={filteredProducts}
-          allProducts={products}
+          allProducts={storefrontProducts}
           language={language}
           currency={currency}
           searchQuery={searchQuery}
@@ -1216,6 +1319,11 @@ export default function App() {
         onOpenInfo={setActiveInfo}
         onOpenLegal={setActiveLegalDoc}
         onOpenCookieSettings={() => setIsCookieBannerOpen(true)}
+        contactOpen={contactModalState.open}
+        contactPrefillSubject={contactModalState.subject}
+        onCloseExternalContact={() =>
+          setContactModalState({ open: false, subject: '' })
+        }
         settings={settings}
         t={t}
       />
@@ -1229,7 +1337,9 @@ export default function App() {
             language={language}
             currency={currency}
             settings={settings}
-            allProducts={products}
+            allProducts={storefrontProducts}
+            isFavorite={favoriteIds.includes(activeProduct.id)}
+            onToggleFavorite={toggleFavorite}
             onSelectProduct={(p) => setActiveSelection({ productId: p.id })}
             onClose={() => setActiveSelection(null)}
             onAddToCart={(product, colorId, batteryId, qty) => {
