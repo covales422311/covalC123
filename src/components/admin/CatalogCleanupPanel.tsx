@@ -4,6 +4,7 @@ import {
   CheckSquare,
   Eraser,
   ImageOff,
+  ImagePlus,
   Loader2,
   RefreshCw,
   Search,
@@ -44,6 +45,36 @@ type ConfirmActionState =
     }
   | null;
 
+type MediaSourceFilter = 'all' | 'basemcode' | 'external';
+
+/**
+ * Matches base / AI-generated studio assets bundled under /src/assets/images/
+ * or filenames bearing the generated timestamp suffix (e.g. *_1795076866358.jpg).
+ */
+export function isBasemcodeMediaUrl(rawUrl: string): boolean {
+  const url = String(rawUrl || '').trim();
+  if (!url) return false;
+  if (/^\/src\/assets\/images\//i.test(url)) return true;
+  if (/\/[a-z0-9_]+_\d{10,}\.(?:jpe?g|png|webp)(?:\?|$)/i.test(url)) return true;
+  return false;
+}
+
+function getProductUniquePhotos(product: Product): Array<{ url: string; isMain: boolean }> {
+  const allPhotos: Array<{ url: string; isMain: boolean }> = [];
+  const seenUrls = new Set<string>();
+  if (product.image && product.image.trim()) {
+    seenUrls.add(product.image.trim());
+    allPhotos.push({ url: product.image.trim(), isMain: true });
+  }
+  for (const gUrl of product.gallery || []) {
+    const trimmed = String(gUrl || '').trim();
+    if (!trimmed || seenUrls.has(trimmed)) continue;
+    seenUrls.add(trimmed);
+    allPhotos.push({ url: trimmed, isMain: false });
+  }
+  return allPhotos;
+}
+
 export function CatalogCleanupPanel({
   token,
   products,
@@ -54,6 +85,7 @@ export function CatalogCleanupPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProductCategory>('all');
   const [expeditionFilter, setExpeditionFilter] = useState<'all' | ExpeditionMode>('all');
+  const [mediaSourceFilter, setMediaSourceFilter] = useState<MediaSourceFilter>('all');
 
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   // Map of productId -> array of image URLs selected for removal
@@ -61,9 +93,32 @@ export function CatalogCleanupPanel({
     Record<string, string[]>
   >({});
 
+  const [replaceTarget, setReplaceTarget] = useState<{
+    productId: string;
+    productName: string;
+    oldUrl: string;
+    isMain: boolean;
+  } | null>(null);
+  const [replaceUrlInput, setReplaceUrlInput] = useState('');
+  const [isReplacingImage, setIsReplacingImage] = useState(false);
+
   const [confirmAction, setConfirmAction] = useState<ConfirmActionState>(null);
   const [isExecuting, setIsExecuting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const mediaStats = useMemo(() => {
+    let total = 0;
+    let basemcode = 0;
+    let external = 0;
+    for (const p of products) {
+      for (const ph of getProductUniquePhotos(p)) {
+        total += 1;
+        if (isBasemcodeMediaUrl(ph.url)) basemcode += 1;
+        else external += 1;
+      }
+    }
+    return { total, basemcode, external };
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -81,13 +136,105 @@ export function CatalogCleanupPanel({
       if (expeditionFilter !== 'all' && mode !== expeditionFilter) {
         return false;
       }
+      if (mediaSourceFilter !== 'all') {
+        const photos = getProductUniquePhotos(p);
+        const hasMatch = photos.some((ph) =>
+          mediaSourceFilter === 'basemcode'
+            ? isBasemcodeMediaUrl(ph.url)
+            : !isBasemcodeMediaUrl(ph.url)
+        );
+        if (!hasMatch) return false;
+      }
       if (!q) return true;
       const hay = `${p.name.fr} ${p.name.en} ${p.sku} ${p.brand || ''} ${
         p.subCategory || ''
       }`.toLowerCase();
       return hay.includes(q);
     });
-  }, [products, searchQuery, categoryFilter, expeditionFilter]);
+  }, [products, searchQuery, categoryFilter, expeditionFilter, mediaSourceFilter]);
+
+  const selectAllBasemcodeImages = () => {
+    const next: Record<string, string[]> = { ...selectedImagesByProduct };
+    let count = 0;
+    for (const p of filteredProducts) {
+      const bmUrls = getProductUniquePhotos(p)
+        .filter((ph) => isBasemcodeMediaUrl(ph.url))
+        .map((ph) => ph.url);
+      if (bmUrls.length > 0) {
+        const merged = Array.from(new Set([...(next[p.id] || []), ...bmUrls]));
+        next[p.id] = merged;
+        count += bmUrls.length;
+      }
+    }
+    setSelectedImagesByProduct(next);
+    if (count > 0) {
+      onNotify(`${count} média(s) « basemcode » sélectionné(s) pour suppression ou remplacement.`);
+    }
+  };
+
+  const handleReplaceImageSubmit = async () => {
+    if (!replaceTarget) return;
+    const trimmedNewUrl = replaceUrlInput.trim();
+    if (
+      !trimmedNewUrl ||
+      !(
+        /^https?:\/\//i.test(trimmedNewUrl) ||
+        trimmedNewUrl.startsWith('/')
+      )
+    ) {
+      onError('Saisissez une URL valide commençant par https://, http:// ou /.');
+      return;
+    }
+    const product = products.find((p) => p.id === replaceTarget.productId);
+    if (!product) return;
+    setIsReplacingImage(true);
+    try {
+      const updatedImage =
+        product.image === replaceTarget.oldUrl || replaceTarget.isMain
+          ? trimmedNewUrl
+          : product.image;
+      const updatedGallery = (product.gallery || []).map((g) =>
+        g.trim() === replaceTarget.oldUrl ? trimmedNewUrl : g
+      );
+      if (updatedGallery.length === 0) updatedGallery.push(updatedImage);
+      const res = await fetch(
+        `/api/admin/products/${encodeURIComponent(product.id)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            image: updatedImage,
+            gallery: updatedGallery,
+          }),
+        }
+      );
+      const parsed = await safeParseJson<{
+        products?: Product[];
+        error?: string;
+      }>(res);
+      if (!parsed.ok || !parsed.data?.products) {
+        throw new Error(
+          parsed.error || "Impossible de remplacer l'image produit."
+        );
+      }
+      onProductsUpdated(parsed.data.products);
+      emitStoreRefresh('cleanup', parsed.data.products);
+      onNotify(`Image remplacée sur « ${replaceTarget.productName} ».`);
+      setReplaceTarget(null);
+      setReplaceUrlInput('');
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : 'Erreur lors du remplacement de la photo.'
+      );
+    } finally {
+      setIsReplacingImage(false);
+    }
+  };
 
   const allFilteredSelected =
     filteredProducts.length > 0 &&
@@ -324,6 +471,58 @@ export function CatalogCleanupPanel({
             </select>
           </div>
         </div>
+        {/* Media Origin Filter Pills (including basemcode) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              Catégorie média :
+            </span>
+            <button
+              type="button"
+              onClick={() => setMediaSourceFilter('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                mediaSourceFilter === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+            >
+              Tous médias ({mediaStats.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMediaSourceFilter('basemcode')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                mediaSourceFilter === 'basemcode'
+                  ? 'bg-purple-700 text-white border-purple-700'
+                  : 'bg-purple-50 text-purple-900 border-purple-300 hover:bg-purple-100'
+              }`}
+            >
+              basemcode ({mediaStats.basemcode})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMediaSourceFilter('external')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                mediaSourceFilter === 'external'
+                  ? 'bg-emerald-700 text-white border-emerald-700'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+            >
+              Médias externes / cloud ({mediaStats.external})
+            </button>
+          </div>
+
+          {mediaStats.basemcode > 0 && (
+            <button
+              type="button"
+              onClick={selectAllBasemcodeImages}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 text-xs font-bold cursor-pointer"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>Sélectionner tous les « basemcode » affichés</span>
+            </button>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
           <div className="flex flex-wrap items-center gap-3">
@@ -412,19 +611,16 @@ export function CatalogCleanupPanel({
                 : 'stock_propre';
             const checkedImages = selectedImagesByProduct[product.id] || [];
 
-            // Collect deduplicated non-empty photos (main + gallery)
-            const allPhotos: Array<{ url: string; isMain: boolean }> = [];
-            const seenUrls = new Set<string>();
-            if (product.image && product.image.trim()) {
-              seenUrls.add(product.image.trim());
-              allPhotos.push({ url: product.image.trim(), isMain: true });
-            }
-            for (const gUrl of product.gallery || []) {
-              const trimmed = String(gUrl || '').trim();
-              if (!trimmed || seenUrls.has(trimmed)) continue;
-              seenUrls.add(trimmed);
-              allPhotos.push({ url: trimmed, isMain: false });
-            }
+            // Collect deduplicated non-empty photos (main + gallery), filtered by media source category
+            const allUnique = getProductUniquePhotos(product);
+            const allPhotos =
+              mediaSourceFilter === 'all'
+                ? allUnique
+                : allUnique.filter((ph) =>
+                    mediaSourceFilter === 'basemcode'
+                      ? isBasemcodeMediaUrl(ph.url)
+                      : !isBasemcodeMediaUrl(ph.url)
+                  );
 
             return (
               <div
@@ -485,6 +681,7 @@ export function CatalogCleanupPanel({
                     <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
                       {allPhotos.map((photo, photoIdx) => {
                         const isImgChecked = checkedImages.includes(photo.url);
+                        const isBasemcode = isBasemcodeMediaUrl(photo.url);
                         return (
                           <div
                             key={`${product.id}-img-${photoIdx}-${photo.url}`}
@@ -494,15 +691,22 @@ export function CatalogCleanupPanel({
                             className={`group relative rounded-lg overflow-hidden border-2 cursor-pointer transition-all ${
                               isImgChecked
                                 ? 'border-amber-500 ring-2 ring-amber-400/40'
-                                : 'border-slate-200 hover:border-slate-400'
+                                : isBasemcode
+                                  ? 'border-purple-300 hover:border-purple-500'
+                                  : 'border-slate-200 hover:border-slate-400'
                             }`}
                           >
-                            <div className="aspect-[4/3] bg-slate-100">
+                            <div className="aspect-[4/3] bg-slate-100 relative">
                               <ProductImage
                                 src={photo.url}
                                 alt={`${product.name.fr} photo ${photoIdx + 1}`}
                                 className="w-full h-full object-cover"
                               />
+                              {isBasemcode && (
+                                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-purple-700/90 text-white text-[9px] font-bold tracking-wide shadow-sm">
+                                  basemcode
+                                </span>
+                              )}
                             </div>
 
                             <label
@@ -520,8 +724,28 @@ export function CatalogCleanupPanel({
                               />
                             </label>
 
-                            <div className="px-1.5 py-1 bg-white border-t border-slate-100 text-[10px] font-semibold text-slate-600 truncate">
-                              {photo.isMain ? 'Principale' : `Galerie #${photoIdx}`}
+                            <div className="px-1.5 py-1 bg-white border-t border-slate-100 flex items-center justify-between gap-1 text-[10px]">
+                              <span className="font-semibold text-slate-600 truncate">
+                                {photo.isMain ? 'Principale' : `Galerie #${photoIdx}`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReplaceTarget({
+                                    productId: product.id,
+                                    productName: product.name.fr,
+                                    oldUrl: photo.url,
+                                    isMain: photo.isMain,
+                                  });
+                                  setReplaceUrlInput('');
+                                }}
+                                title="Remplacer cette image par une nouvelle URL"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 font-semibold shrink-0 cursor-pointer"
+                              >
+                                <ImagePlus className="w-2.5 h-2.5" />
+                                <span>Rempl.</span>
+                              </button>
                             </div>
                           </div>
                         );
@@ -608,6 +832,87 @@ export function CatalogCleanupPanel({
                     ? 'Supprimer définitivement'
                     : 'Retirer les photos'}
                 </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Replace Image Modal */}
+      {replaceTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="replace-image-title"
+          onClick={() => !isReplacingImage && setReplaceTarget(null)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2 text-[#059669]">
+                <ImagePlus className="w-5 h-5 shrink-0" />
+                <h3
+                  id="replace-image-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  Remplacer l’image
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplaceTarget(null)}
+                disabled={isReplacingImage}
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Fiche : <strong>{replaceTarget.productName}</strong>{' '}
+              {isBasemcodeMediaUrl(replaceTarget.oldUrl) && (
+                <span className="ml-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
+                  basemcode
+                </span>
+              )}
+            </p>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="replace-image-url-input"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Nouvelle URL d’image (Cloudinary ou HTTPS)
+              </label>
+              <input
+                id="replace-image-url-input"
+                type="url"
+                value={replaceUrlInput}
+                onChange={(e) => setReplaceUrlInput(e.target.value)}
+                placeholder="https://res.cloudinary.com/.../image.jpg"
+                className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReplaceTarget(null)}
+                disabled={isReplacingImage}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleReplaceImageSubmit()}
+                disabled={isReplacingImage || !replaceUrlInput.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isReplacingImage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Remplacer</span>
               </button>
             </div>
           </div>

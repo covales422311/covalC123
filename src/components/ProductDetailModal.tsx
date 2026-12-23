@@ -19,6 +19,8 @@ import {
   MessageCircle,
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   HelpCircle,
   RotateCcw,
 } from 'lucide-react';
@@ -138,19 +140,44 @@ export function ProductDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, initialColorId, initialBatteryId]);
 
+  const galleryCount = product?.gallery?.length
+    ? product.gallery.length
+    : product
+    ? 1
+    : 0;
+
   useEffect(() => {
-    function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onCloseRef.current();
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (galleryCount > 1) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setShowVideoMode(false);
+          setIsZoomed(false);
+          setActivePhotoIndex((idx) => (idx - 1 + galleryCount) % galleryCount);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setShowVideoMode(false);
+          setIsZoomed(false);
+          setActivePhotoIndex((idx) => (idx + 1) % galleryCount);
+        }
+      }
     }
     if (productId) {
-      document.addEventListener('keydown', handleEsc);
+      document.addEventListener('keydown', handleKey);
       document.body.style.overflow = 'hidden';
     }
     return () => {
-      document.removeEventListener('keydown', handleEsc);
+      document.removeEventListener('keydown', handleKey);
       document.body.style.overflow = '';
     };
-  }, [productId]);
+  }, [productId, galleryCount]);
 
   useEffect(() => {
     injectProductJsonLd({
@@ -463,11 +490,11 @@ export function ProductDetailModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[93vh] overflow-y-auto"
+        className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[86vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Modal Top Bar */}
-        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-7 py-3.5 flex items-center justify-between gap-3">
+        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0 truncate">
             <span className="font-semibold text-[#1E293B] truncate">
               {companyName}
@@ -481,20 +508,20 @@ export function ProductDetailModal({
             type="button"
             onClick={onClose}
             aria-label={t.pdp.close}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-[#1E293B] hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-[#1E293B] hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
           >
             <span>{t.pdp.close}</span>
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 sm:p-7 space-y-10">
-          {/* Amazon-Inspired 3-Column Layout: Left Gallery + Zoom | Center Title, Eco-Bonus & Specs | Right Buy Box */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-            {/* LEFT COLUMN: Image Gallery with Interactive Zoom + Product Video */}
-            <div className="lg:col-span-5 min-w-0 space-y-3 lg:sticky lg:top-20">
+        <div className="p-3.5 sm:p-5 space-y-6">
+          {/* Compact 3-Column Layout: Left Gallery + Arrows + Zoom | Center Title & Specs | Right Buy Box */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* LEFT COLUMN: Image Gallery with Directional Arrows, Interactive Zoom + Product Video */}
+            <div className="lg:col-span-5 min-w-0 space-y-2.5 lg:sticky lg:top-14">
               {showVideoMode && parsedProductVideo ? (
-                <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-200 bg-black">
+                <div className="relative aspect-[16/10] max-h-[300px] sm:max-h-[330px] w-full rounded-xl overflow-hidden border border-slate-200 bg-black">
                   {parsedProductVideo.kind === 'youtube' ? (
                     <iframe
                       src={parsedProductVideo.src}
@@ -519,7 +546,7 @@ export function ProductDetailModal({
                   onClick={() => setIsZoomed((z) => !z)}
                   onMouseMove={handleGalleryMouseMove}
                   onMouseLeave={() => setIsZoomed(false)}
-                  className={`relative aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-200 bg-[#F3F4F6] select-none ${
+                  className={`relative aspect-[16/10] max-h-[300px] sm:max-h-[330px] w-full rounded-xl overflow-hidden border border-slate-200 bg-[#F3F4F6] select-none ${
                     isZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'
                   }`}
                 >
@@ -537,9 +564,57 @@ export function ProductDetailModal({
                     />
                   </div>
 
+                  {/* Directional Arrows to cycle gallery photos */}
+                  {galleryPhotos.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsZoomed(false);
+                          setActivePhotoIndex(
+                            (idx) =>
+                              (idx - 1 + galleryPhotos.length) %
+                              galleryPhotos.length
+                          );
+                        }}
+                        aria-label={
+                          language === 'de'
+                            ? 'Vorheriges Bild'
+                            : language === 'en'
+                            ? 'Previous image'
+                            : 'Image précédente'
+                        }
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/92 hover:bg-white text-slate-900 border border-slate-200 shadow-md flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsZoomed(false);
+                          setActivePhotoIndex(
+                            (idx) => (idx + 1) % galleryPhotos.length
+                          );
+                        }}
+                        aria-label={
+                          language === 'de'
+                            ? 'Nächstes Bild'
+                            : language === 'en'
+                            ? 'Next image'
+                            : 'Image suivante'
+                        }
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/92 hover:bg-white text-slate-900 border border-slate-200 shadow-md flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </>
+                  )}
+
                   {/* Promo Discount Badge */}
                   {discountPct > 0 && (
-                    <span className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded bg-red-600 text-white text-xs font-bold tabular-nums shadow-sm pointer-events-none">
+                    <span className="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded bg-red-600 text-white text-xs font-bold tabular-nums shadow-sm pointer-events-none">
                       -{discountPct}%
                     </span>
                   )}
@@ -551,7 +626,7 @@ export function ProductDetailModal({
                       e.stopPropagation();
                       setIsZoomed((z) => !z);
                     }}
-                    className="absolute top-3 right-3 px-2.5 py-1.5 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="absolute top-2.5 right-2.5 z-10 px-2 py-1 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     {isZoomed ? (
                       <>
@@ -566,7 +641,7 @@ export function ProductDetailModal({
                     )}
                   </button>
 
-                  <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-md bg-slate-900/75 text-white text-[11px] font-mono inline-flex items-center gap-1.5 pointer-events-none">
+                  <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-slate-900/75 text-white text-[11px] font-mono inline-flex items-center gap-1.5 pointer-events-none">
                     <Images className="w-3.5 h-3.5 text-[#10B981]" />
                     <span>
                       {activePhotoIndex + 1} / {galleryPhotos.length}

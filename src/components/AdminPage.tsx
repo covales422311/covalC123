@@ -125,6 +125,7 @@ import {
   changeLocalStaffPassword,
   safeParseJson,
 } from '../services/localAdminFallback';
+import { AdminTaskBar, AdminTaskProvider } from '../context/AdminTaskContext';
 
 interface AdminPageProps {
   products: Product[];
@@ -1818,6 +1819,7 @@ export function AdminPage({
   const preorderCount = products.filter((p) => !p.inStock).length;
 
   return (
+    <AdminTaskProvider>
     <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] flex flex-col overflow-x-clip">
       {/* Top Bar */}
       <header className="bg-[#1E293B] text-white border-b border-slate-700 sticky top-0 z-30">
@@ -6341,6 +6343,8 @@ export function AdminPage({
           </div>
         )}
       </main>
+      <AdminTaskBar />
     </div>
+    </AdminTaskProvider>
   );
 }

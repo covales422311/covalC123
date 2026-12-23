@@ -13,12 +13,13 @@ import logging
 import os
 import re
 import socket
+import threading
 import time
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
@@ -87,7 +88,82 @@ app.add_middleware(
     allow_headers=["Content-Type", "x-api-key", "X-API-Key"],
 )
 
+MAX_CRAWL_PAGES = 60
+MAX_SITEMAP_DEPTH = 2
+MAX_CHILD_SITEMAPS = 8
+MIN_IMAGE_DIMENSION_PX = 200
+
+_jobs_lock = threading.Lock()
 _jobs: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+_cancelled_jobs: set[str] = set()
+
+# Reject non-product / store-branding / blurry / tiny images
+_BAD_IMAGE_EXT_RE = re.compile(r"\.(svg|gif|ico|bmp)(?:$|\?|#)", re.I)
+_BAD_IMAGE_KEYWORDS_RE = re.compile(
+    r"(?:^|[\/_\-.])("
+    r"logo|logos|logotype|brand-logo|site-logo|header-logo|footer-logo|"
+    r"favicon|apple-touch-icon|touch-icon|site-icon|icon|icons|ico|"
+    r"sprite|sprites|spacer|blank|pixel|1x1|transparent|placeholder|no-?image|default-?image|missing|"
+    r"avatar|gravatar|author|banner|hero-banner|promo-bar|topbar|announcement|"
+    r"badge|badges|trust|seal|certif|award|warranty-badge|eco-badge|"
+    r"payment|payments|visa|mastercard|paypal|amex|apple-?pay|google-?pay|stripe|mollie|klarna|maestro|cb-?logo|ideal|sepa|sofort|"
+    r"social|facebook|instagram|twitter|tiktok|youtube|pinterest|linkedin|whatsapp|telegram|"
+    r"flag|flags|lang|arrow|arrows|chevron|caret|loader|spinner|loading|ajax-loader|"
+    r"popup|modal-bg|newsletter|footer|header|watermark|pattern|bg-pattern|texture|"
+    r"thumbnail-small|swatch|color-swatch"
+    r")(?:$|[\/_\-.?])",
+    re.I,
+)
+_TINY_SIZE_TOKEN_RE = re.compile(
+    r"(?:_|-)([1-9]\d?|1\d\d)x([1-9]\d?|1\d\d)?(?:\.|_|x|$)|"
+    r"[?&](?:w|width|h|height)=([1-9]\d?|1[0-4]\d)(?:&|$)|"
+    r"(?:_pico|_icon|_thumb|_small|_compact|_micro)(?:\.|_|$)",
+    re.I,
+)
+_SHOPIFY_RESIZE_RE = re.compile(
+    r"(_(?:pico|icon|thumb|small|compact|medium|[1-9]\d{1,2}x[0-9]*|x[1-9]\d{1,2}))(\.(?:jpe?g|png|webp))",
+    re.I,
+)
+_SKIP_PAGE_PATH_RE = re.compile(
+    r"\.(jpg|jpeg|png|webp|gif|svg|ico|pdf|zip|css|js|xml|json|woff2?|mp4|mp3)$|"
+    r"/(cart|panier|warenkorb|checkout|caisse|kasse|account|compte|konto|login|signin|connexion|register|signup|inscription|"
+    r"admin|wp-admin|wp-login|wishlist|favoris|compare|search|recherche|suche|"
+    r"privacy|confidentialite|cgv|cgu|mentions-legales|legal|terms|cookies|rgpd|gdpr|"
+    r"imprint|impressum|faq|contact|about|a-propos|ueber-uns|blog|news|presse|careers|jobs|sitemap|feed|rss)(?:/|$|\?)",
+    re.I,
+)
+_PAGINATION_LINK_RE = re.compile(r"([?&]page=\d+|/page/\d+/?|/p/\d+/?)", re.I)
+_PRODUCT_URL_RE = re.compile(
+    r"/(products?|produits?|produkt|artikel|item|p|fiche)/[^/?#]+",
+    re.I,
+)
+_CATALOG_PAGE_RE = re.compile(
+    r"/(collections?|categories?|categorie|kategorie|shop|boutique|catalogue|catalog|store|nos-produits|all-products|produits|products)(?:/|$|\?)",
+    re.I,
+)
+
+
+def _is_job_cancelled(job_id: str) -> bool:
+    with _jobs_lock:
+        return job_id in _cancelled_jobs
+
+
+def _mark_job_cancelled(job_id: str) -> bool:
+    with _jobs_lock:
+        if job_id not in _jobs:
+            return False
+        _cancelled_jobs.add(job_id)
+        job = _jobs[job_id]
+        if job.get("status") in ("queued", "running"):
+            job["status"] = "cancelled"
+            job["finished_at"] = datetime.now(timezone.utc).isoformat()
+            job["error"] = "Extraction annulée par l'administrateur."
+        return True
+
+
+def _clear_job_cancelled(job_id: str) -> None:
+    with _jobs_lock:
+        _cancelled_jobs.discard(job_id)
 
 
 class ExtractRequest(BaseModel):
@@ -109,10 +185,12 @@ def _matches_store_catalog(item: dict[str, Any]) -> bool:
 
 
 def _record_job(job_id: str, payload: dict[str, Any]) -> None:
-    _jobs[job_id] = payload
-    _jobs.move_to_end(job_id)
-    while len(_jobs) > MAX_JOBS_IN_MEMORY:
-        _jobs.popitem(last=False)
+    with _jobs_lock:
+        _jobs[job_id] = payload
+        _jobs.move_to_end(job_id)
+        while len(_jobs) > MAX_JOBS_IN_MEMORY:
+            old_id, _ = _jobs.popitem(last=False)
+            _cancelled_jobs.discard(old_id)
 
 
 def _verify_api_key(x_api_key: str | None) -> None:
@@ -165,6 +243,76 @@ def _is_public_http_url(raw_url: str) -> str | None:
             return None
 
     return parsed.geturl()
+
+
+def _upgrade_image_resolution(url: str) -> str:
+    """Safely upgrade low-res Shopify/CDN resize tokens to sharp product photos."""
+    if "cdn.shopify.com" in url.lower() or "/cdn/shop/" in url.lower():
+        return _SHOPIFY_RESIZE_RE.sub(r"\2", url)
+    return _SHOPIFY_RESIZE_RE.sub(r"_1000x\2", url)
+
+
+def _is_valid_product_image_url(
+    url: str, img_tag: Any = None, source_host: str = ""
+) -> bool:
+    if not url or len(url) < 12:
+        return False
+    lower = url.lower()
+    if _BAD_IMAGE_EXT_RE.search(lower):
+        return False
+    if _BAD_IMAGE_KEYWORDS_RE.search(lower):
+        return False
+    # Reject explicit tiny query/filename sizes if not upgradeable Shopify CDN
+    if "cdn.shopify.com" not in lower and "/cdn/shop/" not in lower:
+        if _TINY_SIZE_TOKEN_RE.search(lower):
+            return False
+
+    # Inspect HTML <img> attributes when available to filter icons, logos, blurry thumbs & branding
+    if img_tag is not None:
+        alt_text = str(img_tag.get("alt") or "").lower()
+        cls_text = " ".join(img_tag.get("class") or []).lower() if isinstance(img_tag.get("class"), list) else str(img_tag.get("class") or "").lower()
+        id_text = str(img_tag.get("id") or "").lower()
+        combined_meta = f"{alt_text} {cls_text} {id_text}"
+        if any(
+            bad in combined_meta
+            for bad in (
+                "logo",
+                "favicon",
+                "payment",
+                "visa",
+                "mastercard",
+                "paypal",
+                "badge",
+                "trustpilot",
+                "icon",
+                "avatar",
+                "banner",
+                "swatch",
+                "flag",
+                "spinner",
+                "placeholder",
+                "social",
+            )
+        ):
+            return False
+        if source_host:
+            host_root = source_host.lower().replace("www.", "").split(".")[0]
+            if len(host_root) >= 4 and f"logo {host_root}" in alt_text:
+                return False
+        # Skip images inside header/footer/nav containers (store branding, not products)
+        for parent in img_tag.parents:
+            p_name = getattr(parent, "name", "")
+            if p_name in ("header", "footer", "nav"):
+                return False
+        # Reject tiny declared HTML width/height
+        for dim_attr in ("width", "height"):
+            raw_dim = img_tag.get(dim_attr)
+            if raw_dim is not None:
+                m = re.match(r"^\s*(\d+)", str(raw_dim))
+                if m and 0 < int(m.group(1)) < MIN_IMAGE_DIMENSION_PX:
+                    return False
+
+    return True
 
 
 def _safe_media_url(candidate: str, base_url: str) -> str | None:
@@ -298,10 +446,16 @@ def _extract_images_from_ld(raw_images: Any, base_url: str) -> list[str]:
             else:
                 candidates.append(entry)
 
+    source_host = urlparse(base_url).hostname or ""
     for c in candidates:
         safe = _safe_media_url(str(c), base_url) if c else None
-        if safe and safe not in urls:
-            urls.append(safe)
+        if not safe:
+            continue
+        if not _is_valid_product_image_url(safe, source_host=source_host):
+            continue
+        upgraded = _upgrade_image_resolution(safe)
+        if upgraded not in urls:
+            urls.append(upgraded)
         if len(urls) >= MAX_IMAGES_PER_PRODUCT:
             break
     return urls
@@ -471,18 +625,30 @@ def _extract_from_html_page(page_url: str, html: str) -> tuple[list[dict[str, An
                 ).upper() or "EUR"
 
                 images: list[str] = []
+                source_host = urlparse(page_url).hostname or ""
                 og_img = soup.find("meta", attrs={"property": "og:image"})
                 if og_img and og_img.get("content"):
                     safe = _safe_media_url(str(og_img["content"]), page_url)
-                    if safe:
-                        images.append(safe)
+                    if safe and _is_valid_product_image_url(safe, source_host=source_host):
+                        images.append(_upgrade_image_resolution(safe))
                 for img in soup.select(
-                    '.product-gallery img, .woocommerce-product-gallery img, [itemprop="image"], main img'
+                    '.product-gallery img, .woocommerce-product-gallery img, [itemprop="image"], .product-media img, .product-images img, main img'
                 ):
-                    src = img.get("data-zoom-image") or img.get("data-large_image") or img.get("data-src") or img.get("src")
+                    src = (
+                        img.get("data-zoom-image")
+                        or img.get("data-large_image")
+                        or img.get("data-original")
+                        or img.get("data-src")
+                        or img.get("src")
+                    )
                     safe = _safe_media_url(str(src), page_url) if src else None
-                    if safe and safe not in images:
-                        images.append(safe)
+                    if not safe:
+                        continue
+                    if not _is_valid_product_image_url(safe, img_tag=img, source_host=source_host):
+                        continue
+                    upgraded = _upgrade_image_resolution(safe)
+                    if upgraded not in images:
+                        images.append(upgraded)
                     if len(images) >= MAX_IMAGES_PER_PRODUCT:
                         break
 
@@ -498,64 +664,125 @@ def _extract_from_html_page(page_url: str, html: str) -> tuple[list[dict[str, An
                     }
                 )
 
-    # Discover same-origin product links for collection/catalog pages
-    base_host = urlparse(page_url).hostname or ""
-    product_url_pattern = re.compile(
-        r"/(products?|produits?|produkt|artikel|item|shop|boutique|p)/[^/?#]+",
-        re.I,
-    )
-    skip_pattern = re.compile(
-        r"\.(jpg|jpeg|png|webp|gif|svg|pdf|css|js)$|/cart|/panier|/checkout|/account|/login",
-        re.I,
-    )
-    for a in soup.find_all("a", href=True):
-        href = _safe_media_url(str(a["href"]), page_url)
+    # Discover same-origin public links: pagination, collection/catalog pages & product pages
+    base_host = (urlparse(page_url).hostname or "").lower()
+
+    def _add_link(raw_href: str, keep_query: bool = False) -> None:
+        href = _safe_media_url(raw_href, page_url)
         if not href:
-            continue
+            return
+        href, _ = urldefrag(href)
         parsed_href = urlparse(href)
-        if (parsed_href.hostname or "") != base_host:
-            continue
-        if skip_pattern.search(parsed_href.path):
-            continue
-        if product_url_pattern.search(parsed_href.path):
-            canonical = f"{parsed_href.scheme}://{parsed_href.netloc}{parsed_href.path}"
-            if canonical not in discovered_links and canonical != page_url:
-                discovered_links.append(canonical)
-        if len(discovered_links) >= HARD_MAX_ITEMS * 2:
+        if (parsed_href.hostname or "").lower() != base_host:
+            return
+        if _SKIP_PAGE_PATH_RE.search(parsed_href.path):
+            return
+        canonical = (
+            f"{parsed_href.scheme}://{parsed_href.netloc}{parsed_href.path}"
+            + (f"?{parsed_href.query}" if keep_query and parsed_href.query else "")
+        )
+        if canonical != page_url and canonical not in discovered_links:
+            discovered_links.append(canonical)
+
+    # HTML pagination: <link rel="next">
+    for lnk in soup.find_all("link", rel=lambda r: r and "next" in str(r).lower(), href=True):
+        _add_link(str(lnk["href"]), keep_query=True)
+
+    # HTML pagination controls & public catalog/product links
+    for a in soup.find_all("a", href=True):
+        if len(discovered_links) >= HARD_MAX_ITEMS_ALL:
             break
+        raw_href = str(a["href"])
+        rel_val = " ".join(a.get("rel") or []).lower() if isinstance(a.get("rel"), list) else str(a.get("rel") or "").lower()
+        cls_val = " ".join(a.get("class") or []).lower() if isinstance(a.get("class"), list) else str(a.get("class") or "").lower()
+        is_pagination = (
+            "next" in rel_val
+            or "next" in cls_val
+            or "pagination" in cls_val
+            or bool(_PAGINATION_LINK_RE.search(raw_href))
+        )
+        if is_pagination:
+            _add_link(raw_href, keep_query=True)
+            continue
+        parsed_try = urlparse(urljoin(page_url, raw_href))
+        if (parsed_try.hostname or "").lower() != base_host:
+            continue
+        if _SKIP_PAGE_PATH_RE.search(parsed_try.path):
+            continue
+        if _PRODUCT_URL_RE.search(parsed_try.path) or _CATALOG_PAGE_RE.search(parsed_try.path):
+            _add_link(raw_href, keep_query=False)
 
     return products, discovered_links
 
 
 def _discover_sitemap_product_links(
-    session: cffi_requests.Session, target_url: str, max_links: int
+    session: cffi_requests.Session,
+    target_url: str,
+    max_links: int,
+    job_id: str | None = None,
 ) -> list[str]:
+    """Recursively follow sitemap indexes (<sitemap><loc>) up to depth 2 to collect public product URLs."""
     parsed = urlparse(target_url)
     base = f"{parsed.scheme}://{parsed.netloc}"
-    candidates = [
-        f"{base}/sitemap_products_1.xml",
-        f"{base}/product-sitemap.xml",
-        f"{base}/sitemap.xml",
-    ]
-    links: list[str] = []
-    seen: set[str] = set()
-    product_hint = re.compile(
-        r"/(products?|produits?|produkt|artikel|item|shop|boutique|p)/[^/?#]+",
-        re.I,
+    base_host = (parsed.hostname or "").lower()
+    queue: deque[tuple[str, int]] = deque(
+        [
+            (f"{base}/sitemap_index.xml", 0),
+            (f"{base}/sitemap.xml", 0),
+            (f"{base}/sitemap_products_1.xml", 0),
+            (f"{base}/product-sitemap.xml", 0),
+        ]
     )
-    for sm_url in candidates:
-        if len(links) >= max_links:
+    visited_sitemaps: set[str] = set()
+    child_sitemaps_fetched = 0
+    links: list[str] = []
+    seen_links: set[str] = set()
+
+    while queue and len(links) < max_links:
+        if job_id and _is_job_cancelled(job_id):
             break
+        sm_url, depth = queue.popleft()
+        if sm_url in visited_sitemaps or depth > MAX_SITEMAP_DEPTH:
+            continue
+        visited_sitemaps.add(sm_url)
         fetched = _fetch_html(session, sm_url)
         if not fetched:
             continue
         _, xml_body = fetched
+
+        # Follow child sitemap entries from <sitemapindex>
+        is_index = "<sitemapindex" in xml_body.lower()
+        if is_index and depth < MAX_SITEMAP_DEPTH:
+            for child_loc in re.findall(
+                r"<sitemap[^>]*>[\s\S]*?<loc>\s*(https?://[^<\s]+)\s*</loc>",
+                xml_body,
+                re.I,
+            ):
+                if child_sitemaps_fetched >= MAX_CHILD_SITEMAPS:
+                    break
+                clean_child = child_loc.strip()
+                if (urlparse(clean_child).hostname or "").lower() != base_host:
+                    continue
+                if clean_child not in visited_sitemaps:
+                    child_sitemaps_fetched += 1
+                    queue.append((clean_child, depth + 1))
+            continue
+
         for loc in re.findall(r"<loc>\s*(https?://[^<\s]+)\s*</loc>", xml_body, re.I):
             clean = loc.strip()
-            if clean in seen:
+            if clean in seen_links:
                 continue
-            if product_hint.search(urlparse(clean).path) or CATALOG_MATCH_PATTERN.search(clean):
-                seen.add(clean)
+            parsed_loc = urlparse(clean)
+            if (parsed_loc.hostname or "").lower() != base_host:
+                continue
+            if _SKIP_PAGE_PATH_RE.search(parsed_loc.path):
+                continue
+            if (
+                _PRODUCT_URL_RE.search(parsed_loc.path)
+                or _CATALOG_PAGE_RE.search(parsed_loc.path)
+                or CATALOG_MATCH_PATTERN.search(clean)
+            ):
+                seen_links.add(clean)
                 links.append(clean)
             if len(links) >= max_links:
                 break
@@ -567,17 +794,21 @@ def _try_shopify_json(
     target_url: str,
     max_items: int,
     extract_all: bool = False,
+    job_id: str | None = None,
 ) -> list[dict[str, Any]]:
     parsed = urlparse(target_url)
     base = f"{parsed.scheme}://{parsed.netloc}"
+    base_host = (parsed.hostname or "").lower()
     path = parsed.path.rstrip("/")
     page_limit = 250 if extract_all else min(max_items, HARD_MAX_ITEMS)
-    max_pages = 3 if extract_all else 1
+    max_pages = 5 if extract_all else 1
 
     results: list[dict[str, Any]] = []
     seen_handles: set[str] = set()
     for page in range(1, max_pages + 1):
         if len(results) >= max_items:
+            break
+        if job_id and _is_job_cancelled(job_id):
             break
         if "/collections/" in path:
             endpoint = f"{base}{path}/products.json?limit={page_limit}&page={page}"
@@ -617,8 +848,21 @@ def _try_shopify_json(
             for img in raw_imgs:
                 src = img.get("src") if isinstance(img, dict) else None
                 safe = _safe_media_url(str(src), base) if src else None
-                if safe and safe not in images:
-                    images.append(safe)
+                if not safe:
+                    continue
+                # Reject tiny Shopify images if dimensions are explicitly provided
+                if isinstance(img, dict):
+                    w = img.get("width")
+                    h = img.get("height")
+                    if isinstance(w, (int, float)) and 0 < w < MIN_IMAGE_DIMENSION_PX:
+                        continue
+                    if isinstance(h, (int, float)) and 0 < h < MIN_IMAGE_DIMENSION_PX:
+                        continue
+                if not _is_valid_product_image_url(safe, source_host=base_host):
+                    continue
+                upgraded = _upgrade_image_resolution(safe)
+                if upgraded not in images:
+                    images.append(upgraded)
                 if len(images) >= MAX_IMAGES_PER_PRODUCT:
                     break
             results.append(
@@ -690,50 +934,106 @@ def run_extraction_job(
             return
         extracted.append(item)
 
+    def _update_progress(status_text: str, saved: int = 0, error: str | None = None) -> None:
+        _record_job(
+            job_id,
+            {
+                "job_id": job_id,
+                "status": status_text,
+                "url": target_url,
+                "max_items": max_items,
+                "extract_all": extract_all,
+                "match_store_categories": match_store_categories,
+                "extracted_count": len(extracted),
+                "saved_count": saved,
+                "skipped_count": skipped_count,
+                "error": error,
+                "started_at": started_at,
+                "finished_at": (
+                    datetime.now(timezone.utc).isoformat()
+                    if status_text in ("completed", "failed", "cancelled")
+                    else None
+                ),
+            },
+        )
+
     try:
         with cffi_requests.Session(impersonate="chrome120") as session:
             # 1) Fast lightweight Shopify JSON shortcut (with pagination when extract_all=True)
+            if _is_job_cancelled(job_id):
+                _update_progress("cancelled", error="Extraction annulée par l'administrateur.")
+                return
             shopify_items = _try_shopify_json(
-                session, target_url, max_items, extract_all=extract_all
+                session, target_url, max_items, extract_all=extract_all, job_id=job_id
             )
             for item in shopify_items:
                 accept_item(item)
 
-            discovered_pool: list[str] = []
+            if _is_job_cancelled(job_id):
+                _update_progress("cancelled", error="Extraction annulée par l'administrateur.")
+                return
 
-            # 2) Fetch target page HTML (JSON-LD priority, HTML fallback)
+            # BFS queue across ALL same-origin public catalog/pagination/product pages
+            crawl_queue: deque[str] = deque()
+            visited_pages: set[str] = set()
+            queued_pages: set[str] = set()
+
+            def enqueue_url(u: str, front: bool = False) -> None:
+                clean_u, _ = urldefrag(u)
+                if clean_u in visited_pages or clean_u in queued_pages:
+                    return
+                if _SKIP_PAGE_PATH_RE.search(urlparse(clean_u).path):
+                    return
+                queued_pages.add(clean_u)
+                if front:
+                    crawl_queue.appendleft(clean_u)
+                else:
+                    crawl_queue.append(clean_u)
+
+            # 2) Seed target URL first
             if len(extracted) < max_items:
-                fetched = _fetch_html(session, target_url)
-                if fetched:
-                    resolved_url, html = fetched
-                    page_products, discovered_links = _extract_from_html_page(resolved_url, html)
-                    for item in page_products:
-                        accept_item(item)
-                    discovered_pool.extend(discovered_links)
+                enqueue_url(target_url, front=True)
 
-            # 3) If extract_all=True and still below cap, pull sitemap product URLs too
-            if extract_all and len(extracted) < max_items and len(shopify_items) == 0:
+            # 3) Recursive sitemap discovery to catch every public page/product URL
+            if len(extracted) < max_items and (extract_all or len(shopify_items) == 0):
                 sitemap_links = _discover_sitemap_product_links(
-                    session, target_url, max_links=min(max_items * 2, HARD_MAX_ITEMS_ALL)
+                    session,
+                    target_url,
+                    max_links=min(max_items * 2, HARD_MAX_ITEMS_ALL),
+                    job_id=job_id,
                 )
                 for sm_link in sitemap_links:
-                    if sm_link not in discovered_pool:
-                        discovered_pool.append(sm_link)
+                    enqueue_url(sm_link)
 
-            # 4) Crawl discovered product links gently until max_items
-            for link in discovered_pool:
-                if len(extracted) >= max_items:
-                    break
-                if link in seen_source_urls:
+            # 4) BFS crawl across all discovered public pages (respecting RAM/page cap & cancel signal)
+            page_cap = MAX_CRAWL_PAGES if extract_all else min(30, MAX_CRAWL_PAGES)
+            while crawl_queue and len(visited_pages) < page_cap and len(extracted) < max_items:
+                if _is_job_cancelled(job_id):
+                    _update_progress("cancelled", error="Extraction annulée par l'administrateur.")
+                    return
+                current = crawl_queue.popleft()
+                if current in visited_pages:
                     continue
-                time.sleep(0.12)
-                sub_fetched = _fetch_html(session, link)
-                if not sub_fetched:
+                visited_pages.add(current)
+                if len(visited_pages) > 1:
+                    time.sleep(0.12)
+                fetched = _fetch_html(session, current)
+                if not fetched:
                     continue
-                sub_url, sub_html = sub_fetched
-                sub_products, _ = _extract_from_html_page(sub_url, sub_html)
-                for item in sub_products:
+                resolved_url, html = fetched
+                visited_pages.add(urldefrag(resolved_url)[0])
+                page_products, discovered_links = _extract_from_html_page(resolved_url, html)
+                for item in page_products:
                     accept_item(item)
+                for next_link in discovered_links:
+                    is_pag = bool(_PAGINATION_LINK_RE.search(next_link))
+                    enqueue_url(next_link, front=is_pag)
+                if len(visited_pages) % 3 == 0:
+                    _update_progress("running")
+
+        if _is_job_cancelled(job_id):
+            _update_progress("cancelled", error="Extraction annulée par l'administrateur.")
+            return
 
         saved_count = 0
         if extracted:
@@ -750,57 +1050,40 @@ def run_extraction_job(
                 }
                 for item in extracted[:max_items]
             ]
-            # Upsert in small batches to keep memory flat
+            # Upsert in small batches to keep memory flat & check cancel between batches
             batch_size = 25
             for idx in range(0, len(rows), batch_size):
+                if _is_job_cancelled(job_id):
+                    _update_progress(
+                        "cancelled",
+                        saved=saved_count,
+                        error=f"Extraction annulée ({saved_count} article(s) déjà enregistrés).",
+                    )
+                    return
                 chunk = rows[idx : idx + batch_size]
                 sb.table("extracted_products").upsert(chunk, on_conflict="source_url").execute()
                 saved_count += len(chunk)
+                _update_progress("running", saved=saved_count)
 
-        _record_job(
-            job_id,
-            {
-                "job_id": job_id,
-                "status": "completed",
-                "url": target_url,
-                "max_items": max_items,
-                "extract_all": extract_all,
-                "match_store_categories": match_store_categories,
-                "extracted_count": len(extracted),
-                "saved_count": saved_count,
-                "skipped_count": skipped_count,
-                "error": None,
-                "started_at": started_at,
-                "finished_at": datetime.now(timezone.utc).isoformat(),
-            },
-        )
+        _update_progress("completed", saved=saved_count)
         logger.info(
-            "Job %s completed (extract_all=%s): %d matched & saved, %d skipped.",
+            "Job %s completed (extract_all=%s): %d matched & saved, %d skipped, %d pages visited.",
             job_id,
             extract_all,
             saved_count,
             skipped_count,
+            len(visited_pages),
         )
 
     except Exception as exc:
         logger.exception("Job %s failed: %s", job_id, exc)
-        _record_job(
-            job_id,
-            {
-                "job_id": job_id,
-                "status": "failed",
-                "url": target_url,
-                "max_items": max_items,
-                "extract_all": extract_all,
-                "match_store_categories": match_store_categories,
-                "extracted_count": len(extracted),
-                "saved_count": 0,
-                "skipped_count": skipped_count,
-                "error": "Extraction failed on server. Check Render logs and Supabase credentials.",
-                "started_at": started_at,
-                "finished_at": datetime.now(timezone.utc).isoformat(),
-            },
+        _update_progress(
+            "failed",
+            saved=0,
+            error="Extraction failed on server. Check Render logs and Supabase credentials.",
         )
+    finally:
+        _clear_job_cancelled(job_id)
 
 
 @app.get("/health")
@@ -869,7 +1152,27 @@ def extract_status(
     x_api_key: str | None = Header(default=None, alias="x-api-key"),
 ) -> dict[str, Any]:
     _verify_api_key(x_api_key)
-    job = _jobs.get(job_id)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
     return job
+
+
+@app.post("/extract/cancel/{job_id}")
+def cancel_extract_job(
+    job_id: str,
+    x_api_key: str | None = Header(default=None, alias="x-api-key"),
+) -> dict[str, Any]:
+    _verify_api_key(x_api_key)
+    found = _mark_job_cancelled(job_id)
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "status": job.get("status") if job else "cancelled",
+        "message": "Cancellation requested.",
+    }

@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileDown,
   Heart,
   HelpCircle,
@@ -98,18 +100,39 @@ export function ProductModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, initialColorId, initialBatteryId]);
 
+  const galleryCount = product?.gallery?.length
+    ? product.gallery.length
+    : product
+    ? 1
+    : 0;
+
   useEffect(() => {
     if (!productId) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (galleryCount > 1) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActivePhotoIndex((idx) => (idx - 1 + galleryCount) % galleryCount);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActivePhotoIndex((idx) => (idx + 1) % galleryCount);
+        }
+      }
     };
-    document.addEventListener('keydown', onEsc);
+    document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', onEsc);
+      document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [productId, onClose]);
+  }, [productId, onClose, galleryCount]);
 
   useEffect(() => {
     injectProductJsonLd({
@@ -300,37 +323,79 @@ export function ProductModal({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl"
+        className="relative w-full max-w-4xl max-h-[86vh] overflow-y-auto bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="absolute top-4 right-4 z-20 p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-[#0F172A] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+          className="absolute top-3 right-3 z-20 p-1.5 rounded-full bg-white/95 dark:bg-slate-800/95 text-[#0F172A] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 shadow-sm transition-colors cursor-pointer"
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
 
-        {/* Top Editorial 2-Column Layout */}
+        {/* Top Editorial 2-Column Layout (Compact viewport height) */}
         <div className="grid grid-cols-1 lg:grid-cols-12">
-          <div className="lg:col-span-6 bg-slate-100 dark:bg-slate-900 flex flex-col">
-            <div className="aspect-[4/3] lg:aspect-auto lg:flex-1 min-h-[280px] lg:min-h-[440px] w-full overflow-hidden">
+          <div className="lg:col-span-6 bg-slate-100 dark:bg-slate-900 flex flex-col justify-center">
+            <div className="relative h-[230px] sm:h-[290px] lg:h-[340px] w-full overflow-hidden group">
               <ProductVisual
                 imageUrl={activePhoto}
                 alt={product.name[language]}
                 category={product.category}
                 sku={product.sku}
               />
+
+              {gallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActivePhotoIndex(
+                        (idx) => (idx - 1 + gallery.length) % gallery.length
+                      )
+                    }
+                    aria-label={
+                      language === 'de'
+                        ? 'Vorheriges Bild'
+                        : language === 'en'
+                        ? 'Previous image'
+                        : 'Image précédente'
+                    }
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/90 dark:bg-slate-900/85 hover:bg-white dark:hover:bg-slate-800 text-[#0F172A] dark:text-white border border-slate-200/80 dark:border-slate-700 shadow-md flex items-center justify-center transition-all cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActivePhotoIndex((idx) => (idx + 1) % gallery.length)
+                    }
+                    aria-label={
+                      language === 'de'
+                        ? 'Nächstes Bild'
+                        : language === 'en'
+                        ? 'Next image'
+                        : 'Image suivante'
+                    }
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/90 dark:bg-slate-900/85 hover:bg-white dark:hover:bg-slate-800 text-[#0F172A] dark:text-white border border-slate-200/80 dark:border-slate-700 shadow-md flex items-center justify-center transition-all cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                  <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[11px] font-mono tabular-nums pointer-events-none">
+                    {activePhotoIndex + 1} / {gallery.length}
+                  </span>
+                </>
+              )}
             </div>
             {gallery.length > 1 && (
-              <div className="flex items-center gap-2 p-3 overflow-x-auto bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 p-2 overflow-x-auto bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800">
                 {gallery.map((url, idx) => (
                   <button
                     key={`${url}-${idx}`}
                     type="button"
                     onClick={() => setActivePhotoIndex(idx)}
-                    className={`w-16 h-12 rounded-md overflow-hidden border shrink-0 cursor-pointer ${
+                    className={`w-14 h-10 rounded-md overflow-hidden border shrink-0 cursor-pointer transition-all ${
                       idx === activePhotoIndex
                         ? 'border-[#2563EB] ring-1 ring-[#2563EB]'
                         : 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
@@ -348,12 +413,12 @@ export function ProductModal({
             )}
           </div>
 
-          <div className="lg:col-span-6 p-6 md:p-8 space-y-6">
-            <div className="space-y-2 pr-8">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="lg:col-span-6 p-4 sm:p-5 space-y-3.5">
+            <div className="space-y-1.5 pr-8">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="font-mono">{product.sku}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-slate-200">
+                <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-slate-200">
                   {homBadge}
                 </span>
                 {product.brand && (
@@ -363,31 +428,31 @@ export function ProductModal({
                   </>
                 )}
               </div>
-              <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white leading-snug">
                 {product.name[language]}
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
                 {product.description[language] || product.subtitle[language]}
               </p>
             </div>
 
             {/* Pricing & EU VAT Transparency */}
-            <div className="py-4 border-y border-slate-200 dark:border-slate-800 space-y-1.5">
-              <div className="flex items-baseline gap-3 flex-wrap">
-                <span className="text-3xl font-bold font-mono tabular-nums text-[#0F172A] dark:text-white">
+            <div className="py-2.5 border-y border-slate-200 dark:border-slate-800 space-y-1">
+              <div className="flex items-baseline gap-2.5 flex-wrap">
+                <span className="text-2xl font-bold font-mono tabular-nums text-[#0F172A] dark:text-white">
                   {formatPrice(unitTtcEur, currency, language)}
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   TTC ({language === 'de' ? 'MwSt.' : 'TVA'} {vatPct}%)
                 </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  · {formatPrice(unitHtEur, currency, language)} HT ·{' '}
+                  {isInStock
+                    ? `${product.stockCount} en stock`
+                    : 'Sur réservation'}
+                </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                {formatPrice(unitHtEur, currency, language)} HT ·{' '}
-                {isInStock
-                  ? `${product.stockCount} en stock`
-                  : 'Sur réservation'}
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5 pt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
                 <Truck className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
                 <span>{product.deliveryWindow[language]}</span>
               </p>

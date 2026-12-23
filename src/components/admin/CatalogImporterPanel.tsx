@@ -18,6 +18,7 @@ import {
   Save,
   Server,
   Sparkles,
+  StopCircle,
   Trash2,
   Video,
 } from 'lucide-react';
@@ -40,6 +41,8 @@ import {
 } from '../../data/taxonomy';
 import { emitStoreRefresh } from '../../services/storeRepository';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { sanitizeImportedProduct } from '../../utils/catalogSanitizer';
+import { useAdminTasks } from '../../context/AdminTaskContext';
 
 interface CatalogImporterPanelProps {
   adminToken: string;
@@ -69,7 +72,7 @@ interface ExtractedProductRow {
 
 interface RenderJobStatus {
   job_id: string;
-  status: 'queued' | 'running' | 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   url?: string;
   max_items?: number;
   extracted_count?: number;
@@ -170,14 +173,23 @@ export function CatalogImporterPanel({
   const [maxItems, setMaxItems] = useState(50);
   const [extractAll, setExtractAll] = useState(false);
   const [matchStoreCategories, setMatchStoreCategories] = useState(true);
+  const [autoSanitize, setAutoSanitize] = useState(true);
   const [defaultCategory, setDefaultCategory] =
     useState<ProductCategory>('ebikes');
   const [modeExpedition, setModeExpedition] =
     useState<ExpeditionMode>('stock_propre');
   const [emailFabricant, setEmailFabricant] = useState('');
   const [isTriggering, setIsTriggering] = useState(false);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<RenderJobStatus | null>(null);
+  const {
+    tasks,
+    startTask,
+    updateTask,
+    finishTask,
+    cancelTask,
+    isTaskCancelled,
+  } = useAdminTasks();
 
   // Live Supabase extracted_products table
   const [rows, setRows] = useState<ExtractedProductRow[]>([]);
@@ -313,9 +325,18 @@ export function CatalogImporterPanel({
     void fetchExtractedRows();
   }, [fetchExtractedRows]);
 
-  // Poll Supabase table when auto-refresh is enabled or a Render job is active
+  // Check if an extraction or bulk import task is currently running in global context
+  const activeExtractTask = tasks.find(
+    (t) => t.kind === 'extraction' && t.status === 'running'
+  );
+  const activeBulkImportTask = tasks.find(
+    (t) => t.kind === 'bulk_import' && t.status === 'running'
+  );
   const isJobActive =
-    jobStatus?.status === 'queued' || jobStatus?.status === 'running';
+    Boolean(activeExtractTask) ||
+    jobStatus?.status === 'queued' ||
+    jobStatus?.status === 'running';
+
   useEffect(() => {
     if (!autoRefresh && !isJobActive) return;
     const timer = window.setInterval(() => {
@@ -324,52 +345,90 @@ export function CatalogImporterPanel({
     return () => window.clearInterval(timer);
   }, [autoRefresh, isJobActive, fetchExtractedRows]);
 
-  // Poll Render /extract/status/{job_id} while queued/running
-  useEffect(() => {
-    if (!activeJobId || !normalizedRenderUrl || !apiKeyInput.trim()) return;
-    if (jobStatus?.status === 'completed' || jobStatus?.status === 'failed') {
-      return;
-    }
-    let cancelled = false;
-    const checkStatus = async () => {
-      try {
-        const res = await fetch(
-          `${normalizedRenderUrl}/extract/status/${encodeURIComponent(activeJobId)}`,
-          {
-            method: 'GET',
-            headers: {
-              'x-api-key': apiKeyInput.trim(),
-            },
-          }
-        );
-        if (!res.ok) return;
-        const parsed = await parseSafeJsonResponse<RenderJobStatus>(res);
-        if (cancelled || !parsed.data) return;
-        setJobStatus(parsed.data);
-        if (parsed.data.status === 'completed') {
-          setAutoRefresh(false);
-          void fetchExtractedRows(true);
-          onNotifyRef.current(
-            `Extraction terminée : ${parsed.data.saved_count ?? parsed.data.extracted_count ?? 0} article(s) enregistré(s) dans Supabase.`
-          );
-        } else if (parsed.data.status === 'failed') {
-          setAutoRefresh(false);
-          onErrorRef.current(
-            parsed.data.error || "L'extraction Render a échoué."
-          );
+  // Persistent background poller (lives independently of this component mount via AdminTaskContext)
+  const startBackgroundJobPolling = useCallback(
+    (
+      taskId: string,
+      jobId: string,
+      renderBaseUrl: string,
+      apiKey: string,
+      signal: AbortSignal
+    ) => {
+      const intervalId = window.setInterval(async () => {
+        if (signal.aborted || isTaskCancelled(taskId)) {
+          window.clearInterval(intervalId);
+          return;
         }
-      } catch {
-        // Ignore transient network errors while polling
-      }
-    };
-    const timer = window.setInterval(() => {
-      void checkStatus();
-    }, 4000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [activeJobId, jobStatus?.status, normalizedRenderUrl, apiKeyInput, fetchExtractedRows]);
+        try {
+          const res = await fetch(
+            `${renderBaseUrl}/extract/status/${encodeURIComponent(jobId)}`,
+            {
+              method: 'GET',
+              headers: { 'x-api-key': apiKey },
+              signal,
+            }
+          );
+          if (!res.ok) return;
+          const parsed = await parseSafeJsonResponse<RenderJobStatus>(res);
+          if (!parsed.data || signal.aborted || isTaskCancelled(taskId)) return;
+          const data = parsed.data;
+          setJobStatus(data);
+
+          if (data.status === 'running' || data.status === 'queued') {
+            updateTask(taskId, {
+              status: 'running',
+              detail: `${data.extracted_count ?? 0} article(s) détecté(s) · ${
+                data.saved_count ?? 0
+              } enregistré(s)${
+                data.skipped_count ? ` · ${data.skipped_count} ignoré(s)` : ''
+              }`,
+            });
+          } else if (data.status === 'completed') {
+            window.clearInterval(intervalId);
+            setAutoRefresh(false);
+            const saved = data.saved_count ?? data.extracted_count ?? 0;
+            finishTask(
+              taskId,
+              'completed',
+              `Terminé : ${saved} article(s) enregistré(s) dans Supabase.`
+            );
+            void fetchExtractedRows(true);
+            onNotifyRef.current(
+              `Extraction terminée : ${saved} article(s) enregistré(s) dans Supabase.`
+            );
+          } else if (data.status === 'cancelled') {
+            window.clearInterval(intervalId);
+            setAutoRefresh(false);
+            finishTask(
+              taskId,
+              'cancelled',
+              data.error || 'Extraction annulée par l’administrateur.'
+            );
+          } else if (data.status === 'failed') {
+            window.clearInterval(intervalId);
+            setAutoRefresh(false);
+            finishTask(
+              taskId,
+              'failed',
+              data.error || "L'extraction Render a échoué."
+            );
+            onErrorRef.current(data.error || "L'extraction Render a échoué.");
+          }
+        } catch {
+          // Ignore transient network errors while polling (abort stops cleanly above)
+        }
+      }, 4000);
+
+      signal.addEventListener(
+        'abort',
+        () => {
+          window.clearInterval(intervalId);
+        },
+        { once: true }
+      );
+    },
+    [fetchExtractedRows, finishTask, isTaskCancelled, updateTask]
+  );
 
   const handleStartExtraction = async (e: FormEvent) => {
     e.preventDefault();
@@ -432,21 +491,64 @@ export function CatalogImporterPanel({
       }
 
       if (parsed.data?.job_id) {
-        setActiveJobId(parsed.data.job_id);
+        const newJobId = parsed.data.job_id;
+        const cleanRender = normalizedRenderUrl;
+        const cleanKey = apiKeyInput.trim();
+        const hostname = (() => {
+          try {
+            return new URL(safeTarget).hostname;
+          } catch {
+            return safeTarget;
+          }
+        })();
+        const { id: taskId, signal } = startTask({
+          id: `extract-${newJobId}`,
+          kind: 'extraction',
+          label: `Extraction · ${hostname}`,
+          detail: extractAll
+            ? 'Exploration complète des pages publiques en cours…'
+            : `Exploration en cours (max ${clampedMax} articles)…`,
+          progress: null,
+          onCancel: async () => {
+            setJobStatus((prev) =>
+              prev && prev.job_id === newJobId
+                ? {
+                    ...prev,
+                    status: 'cancelled',
+                    error: 'Extraction annulée par l’administrateur.',
+                  }
+                : prev
+            );
+            setAutoRefresh(false);
+            try {
+              await fetch(
+                `${cleanRender}/extract/cancel/${encodeURIComponent(newJobId)}`,
+                {
+                  method: 'POST',
+                  headers: { 'x-api-key': cleanKey },
+                }
+              );
+            } catch {
+              // ignore network errors on remote cancel
+            }
+          },
+        });
+        setActiveTaskId(taskId);
         setJobStatus({
-          job_id: parsed.data.job_id,
+          job_id: newJobId,
           status: 'queued',
           url: safeTarget,
           max_items: clampedMax,
           extracted_count: 0,
           saved_count: 0,
         });
+        startBackgroundJobPolling(taskId, newJobId, cleanRender, cleanKey, signal);
       }
       setAutoRefresh(true);
       onNotify(
         extractAll
-          ? `Extraction complète lancée (jusqu'à 500 articles correspondant à votre catalogue).`
-          : `Extraction lancée en tâche de fond (max ${clampedMax} articles). Les fiches apparaîtront dans Supabase.`
+          ? `Extraction complète lancée en arrière-plan (continue même si vous changez d'onglet).`
+          : `Extraction lancée en arrière-plan (max ${clampedMax} articles). Vous pouvez changer d'onglet ou l'annuler à tout moment.`
       );
       void fetchExtractedRows(true);
     } catch {
@@ -472,10 +574,31 @@ export function CatalogImporterPanel({
     category: ProductCategory,
     activeVisibleCount: number
   ): Product => {
-    const cleanTitle = (row.title || 'Produit extrait').trim();
-    const cleanDesc =
-      (row.description || '').trim() ||
-      `${cleanTitle} — Sélection mobilité électrique distribuée par ${companyName}.`;
+    const rawTitle = (row.title || 'Produit extrait').trim();
+    const rawDesc = (row.description || '').trim();
+    const categoryLabel = getParentCategoryLabel(category, 'fr');
+
+    const sanitized = autoSanitize
+      ? sanitizeImportedProduct({
+          title: rawTitle,
+          description: rawDesc,
+          sourceUrl: row.source_url,
+          companyName,
+          categoryLabel,
+        })
+      : {
+          title: rawTitle,
+          subtitle: `${categoryLabel} · ${companyName}`,
+          description:
+            rawDesc ||
+            `${rawTitle} — Sélection mobilité électrique distribuée par ${companyName}.`,
+          specs: [],
+          strippedTokens: [],
+          changesApplied: 0,
+        };
+
+    const cleanTitle = sanitized.title;
+    const cleanDesc = sanitized.description;
     const images = safeStringArray(row.images);
     const videos = safeStringArray(row.videos);
     const primaryImage =
@@ -500,12 +623,10 @@ export function CatalogImporterPanel({
       name: { fr: cleanTitle, de: cleanTitle, en: cleanTitle },
       subtitle: {
         fr: isQuad
-          ? 'Quadricycle électrique · Homologation CE L6e'
+          ? `Quadricycle électrique · Homologation CE L6e · ${companyName}`
           : isElecScooter
-            ? 'Scooter électrique homologué route · CE L1e-B / L3e'
-            : isAcc
-              ? `Équipement certifié · ${companyName}`
-              : 'Mobilité électrique · Contrôlé & garanti 2 ans',
+            ? `Scooter électrique homologué route · CE L1e-B / L3e · ${companyName}`
+            : sanitized.subtitle,
         de: cleanTitle,
         en: cleanTitle,
       },
@@ -698,17 +819,31 @@ export function CatalogImporterPanel({
       onError('Session serveur administrateur requise pour importer les articles.');
       return;
     }
+    const { id: bulkTaskId, signal } = startTask({
+      kind: 'bulk_import',
+      label: `Import groupé (${candidates.length} articles)`,
+      detail: 'Nettoyage automatique et importation en cours…',
+      progress: 5,
+    });
     setIsBulkImporting(true);
     let okCount = 0;
     let visibleAdded = 0;
     let reserveCount = 0;
     try {
       for (let i = 0; i < candidates.length; i += 1) {
+        if (signal.aborted || isTaskCancelled(bulkTaskId)) {
+          finishTask(
+            bulkTaskId,
+            'cancelled',
+            `Import annulé (${okCount}/${candidates.length} importé(s) avant arrêt).`
+          );
+          return;
+        }
         const row = candidates[i];
-        setCloudImportProgress({
-          percent: Math.round(((i + 0.1) / candidates.length) * 95),
-          label: `Import (${i + 1}/${candidates.length}) : ${row.title.slice(0, 28)}…`,
-        });
+        const pct = Math.round(((i + 0.1) / candidates.length) * 95);
+        const stepLabel = `Import (${i + 1}/${candidates.length}) : ${row.title.slice(0, 28)}…`;
+        setCloudImportProgress({ percent: pct, label: stepLabel });
+        updateTask(bulkTaskId, { progress: pct, detail: stepLabel });
         const res = await importSingleRow(row, true, visibleAdded);
         if (res) {
           okCount += 1;
@@ -718,11 +853,12 @@ export function CatalogImporterPanel({
       }
       setCloudImportProgress({ percent: 100, label: 'Import groupé terminé !' });
       if (okCount > 0) {
-        onNotify(
-          `${okCount} produit(s) importé(s) (${visibleAdded} vitrine, ${reserveCount} réserve).`
-        );
+        const msg = `${okCount} produit(s) importé(s) (${visibleAdded} vitrine, ${reserveCount} réserve).`;
+        finishTask(bulkTaskId, 'completed', msg);
+        onNotifyRef.current(msg);
       } else {
-        onError("Aucun produit n'a pu être importé.");
+        finishTask(bulkTaskId, 'failed', "Aucun produit n'a pu être importé.");
+        onErrorRef.current("Aucun produit n'a pu être importé.");
       }
     } finally {
       setIsBulkImporting(false);
@@ -1015,7 +1151,7 @@ export function CatalogImporterPanel({
               onChange={(e) => setExtractAll(e.target.checked)}
               className="accent-[#059669] w-4 h-4"
             />
-            <span>Tout extraire (catalogue complet — jusqu&apos;à 500 articles)</span>
+            <span>Tout extraire (catalogue complet — toutes pages publiques, jusqu&apos;à 500 articles)</span>
           </label>
           <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer select-none">
             <input
@@ -1026,6 +1162,17 @@ export function CatalogImporterPanel({
             />
             <span>
               Filtrer uniquement les articles correspondant à notre catalogue mobilité
+            </span>
+          </label>
+          <label className="inline-flex items-center gap-2 font-medium text-emerald-900 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoSanitize}
+              onChange={(e) => setAutoSanitize(e.target.checked)}
+              className="accent-[#059669] w-4 h-4"
+            />
+            <span>
+              Nettoyage &amp; adaptation automatique à notre boutique (retrait marque source, e-mails, liens, tél.)
             </span>
           </label>
         </div>
@@ -1051,18 +1198,33 @@ export function CatalogImporterPanel({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <button
-            type="submit"
-            disabled={isTriggering}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
-          >
-            {isTriggering ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Play className="w-4 h-4" />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={isTriggering}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isTriggering ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Play className="w-4 h-4" />
+              )}
+              <span>Lancer l&apos;extraction</span>
+            </button>
+
+            {isJobActive && (activeTaskId || activeExtractTask?.id) && (
+              <button
+                type="button"
+                onClick={() =>
+                  void cancelTask(activeExtractTask?.id || activeTaskId || '')
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                <StopCircle className="w-4 h-4" />
+                <span>Annuler l&apos;extraction</span>
+              </button>
             )}
-            <span>Lancer l&apos;extraction</span>
-          </button>
+          </div>
 
           {jobStatus && (
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
@@ -1141,19 +1303,31 @@ export function CatalogImporterPanel({
               <span>Rafraîchir</span>
             </button>
             {rows.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void handleBulkImport()}
-                disabled={isBulkImporting}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {isBulkImporting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <PackagePlus className="w-3.5 h-3.5" />
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleBulkImport()}
+                  disabled={isBulkImporting || Boolean(activeBulkImportTask)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isBulkImporting || activeBulkImportTask ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <PackagePlus className="w-3.5 h-3.5" />
+                  )}
+                  <span>Importer tout ({rows.filter((r) => !importedIds[r.id]).length})</span>
+                </button>
+                {activeBulkImportTask && (
+                  <button
+                    type="button"
+                    onClick={() => void cancelTask(activeBulkImportTask.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <StopCircle className="w-3.5 h-3.5" />
+                    <span>Annuler</span>
+                  </button>
                 )}
-                <span>Importer tout ({rows.filter((r) => !importedIds[r.id]).length})</span>
-              </button>
+              </>
             )}
           </div>
         </div>
