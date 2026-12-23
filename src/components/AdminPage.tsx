@@ -27,6 +27,8 @@ import {
   Sparkles,
   ChevronUp,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Film,
   Image as ImageIcon,
   Loader2,
@@ -103,6 +105,10 @@ import {
   type EditorialCategoryId,
 } from '../data/taxonomy';
 import { CatalogReservePanel } from './admin/CatalogReservePanel';
+import {
+  countProductMedia,
+  detectRecommendedFlagships,
+} from '../utils/catalogIntelligence';
 import {
   PaymentManagementModule,
   type PaymentHubSubSection,
@@ -345,11 +351,21 @@ export function AdminPage({
     'all' | 'visible' | 'reserve' | 'flagship' | 'low_stock' | 'out_of_stock'
   >('all');
   const [adminCatalogSort, setAdminCatalogSort] = useState<
-    'default' | 'price_asc' | 'price_desc' | 'stock_asc' | 'name_asc'
+    'default' | 'price_asc' | 'price_desc' | 'stock_asc' | 'name_asc' | 'media_desc'
   >('default');
+  const [adminCatalogPage, setAdminCatalogPage] = useState(1);
+  const [adminCatalogPageSize, setAdminCatalogPageSize] = useState(15);
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<string[]>([]);
+  const [isBulkCatalogBusy, setIsBulkCatalogBusy] = useState(false);
 
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(() =>
     mergeSettings(initialSettings)
+  );
+  const [catalogLimitVisibleInput, setCatalogLimitVisibleInput] = useState<number>(
+    settingsDraft.catalogDisplay?.maxVisibleTotal ?? 60
+  );
+  const [catalogLimitFlagshipInput, setCatalogLimitFlagshipInput] = useState<number>(
+    settingsDraft.catalogDisplay?.maxFlagship ?? 12
   );
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [products, setProducts] = useState<Product[]>(initialProducts);
@@ -1424,6 +1440,108 @@ export function AdminPage({
       notifyError(parsed.error || 'Impossible de mettre à jour le produit phare.');
     } catch {
       notifyError('Erreur réseau lors de la mise à jour du produit phare.');
+    }
+  };
+
+  const handleBulkUpdateProducts = async (
+    productIds: string[],
+    patch: { isReserveCatalog?: boolean; isFlagship?: boolean }
+  ) => {
+    if (productIds.length === 0) return;
+    if (!token || token === 'local-admin-session') {
+      notifyError('Session serveur administrateur requise pour la mise à jour en lot.');
+      return;
+    }
+    setIsBulkCatalogBusy(true);
+    try {
+      const res = await fetch('/api/admin/products/bulk-update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ productIds, patch }),
+      });
+      const parsed = await safeParseJson<{
+        updatedCount?: number;
+        products?: Product[];
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        setSelectedCatalogIds([]);
+        notifySaved(
+          `${parsed.data.updatedCount ?? productIds.length} article(s) mis à jour en lot.`
+        );
+        return;
+      }
+      notifyError(parsed.error || 'Impossible d’effectuer la mise à jour en lot.');
+    } catch {
+      notifyError('Erreur réseau lors de la mise à jour en lot.');
+    } finally {
+      setIsBulkCatalogBusy(false);
+    }
+  };
+
+  const handleEnforceShowcaseLimit = async (
+    maxVisibleTotal: number,
+    maxFlagship: number
+  ) => {
+    if (!token || token === 'local-admin-session') {
+      notifyError('Session serveur administrateur requise pour enregistrer la limite vitrine.');
+      return;
+    }
+    setIsBulkCatalogBusy(true);
+    try {
+      const res = await fetch('/api/admin/products/bulk-update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          enforceLimit: { maxVisibleTotal, maxFlagship },
+        }),
+      });
+      const parsed = await safeParseJson<{
+        visibleCount?: number;
+        reserveCount?: number;
+        catalogDisplay?: { maxFlagship: number; maxVisibleTotal: number };
+        products?: Product[];
+        settings?: StoreSettings;
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        if (parsed.data.settings) {
+          const nextCfg = mergeSettings(parsed.data.settings);
+          setSettingsDraft(nextCfg);
+          onSettingsUpdated(nextCfg);
+        } else if (parsed.data.catalogDisplay) {
+          setSettingsDraft((prev) => ({
+            ...prev,
+            catalogDisplay: parsed.data!.catalogDisplay,
+          }));
+        }
+        setCatalogLimitVisibleInput(maxVisibleTotal);
+        setCatalogLimitFlagshipInput(maxFlagship);
+        setSelectedCatalogIds([]);
+        notifySaved(
+          `Limite vitrine appliquée : ${parsed.data.visibleCount ?? maxVisibleTotal} en vitrine, ${
+            parsed.data.reserveCount ?? 0
+          } en réserve.`
+        );
+        return;
+      }
+      notifyError(parsed.error || 'Impossible d’appliquer la limite vitrine.');
+    } catch {
+      notifyError('Erreur réseau lors de l’application de la limite vitrine.');
+    } finally {
+      setIsBulkCatalogBusy(false);
     }
   };
 
@@ -4729,7 +4847,7 @@ export function AdminPage({
                         ))}
                       </datalist>
 
-                      {/* Smart Organization & Filter Bar */}
+                      {/* Smart Organization & Filter Bar + Showcase Limit + Batch Actions */}
                       {(() => {
                         const visibleByCat: Record<string, number> = {};
                         for (const c of PARENT_CATEGORY_ORDER) visibleByCat[c] = 0;
@@ -4750,233 +4868,494 @@ export function AdminPage({
                             (p) => !p.inStock || p.stockCount === 0
                           ).length,
                         };
+
+                        const q = adminCatalogSearch.trim().toLowerCase();
+                        let filteredCatalogList = products.filter((p) => {
+                          if (
+                            adminCatalogCategory !== 'all' &&
+                            p.category !== adminCatalogCategory
+                          ) {
+                            return false;
+                          }
+                          if (adminCatalogStatus === 'visible' && p.isReserveCatalog) {
+                            return false;
+                          }
+                          if (adminCatalogStatus === 'reserve' && !p.isReserveCatalog) {
+                            return false;
+                          }
+                          if (adminCatalogStatus === 'flagship' && !p.isFlagship) {
+                            return false;
+                          }
+                          if (
+                            adminCatalogStatus === 'low_stock' &&
+                            !(p.stockCount > 0 && p.stockCount <= 3)
+                          ) {
+                            return false;
+                          }
+                          if (
+                            adminCatalogStatus === 'out_of_stock' &&
+                            p.inStock &&
+                            p.stockCount > 0
+                          ) {
+                            return false;
+                          }
+                          if (!q) return true;
+                          return (
+                            p.name.fr.toLowerCase().includes(q) ||
+                            p.sku.toLowerCase().includes(q) ||
+                            (p.brand || '').toLowerCase().includes(q) ||
+                            (p.subCategory || '').toLowerCase().includes(q)
+                          );
+                        });
+                        if (adminCatalogSort === 'price_asc') {
+                          filteredCatalogList = [...filteredCatalogList].sort(
+                            (a, b) => a.priceEur - b.priceEur
+                          );
+                        } else if (adminCatalogSort === 'price_desc') {
+                          filteredCatalogList = [...filteredCatalogList].sort(
+                            (a, b) => b.priceEur - a.priceEur
+                          );
+                        } else if (adminCatalogSort === 'stock_asc') {
+                          filteredCatalogList = [...filteredCatalogList].sort(
+                            (a, b) => a.stockCount - b.stockCount
+                          );
+                        } else if (adminCatalogSort === 'media_desc') {
+                          filteredCatalogList = [...filteredCatalogList].sort(
+                            (a, b) => countProductMedia(b) - countProductMedia(a)
+                          );
+                        } else if (adminCatalogSort === 'name_asc') {
+                          filteredCatalogList = [...filteredCatalogList].sort((a, b) =>
+                            a.name.fr.localeCompare(b.name.fr, 'fr')
+                          );
+                        }
+
+                        const totalPages = Math.max(
+                          1,
+                          Math.ceil(filteredCatalogList.length / adminCatalogPageSize)
+                        );
+                        const safeCatalogPage = Math.min(adminCatalogPage, totalPages);
+                        const paginatedCatalogList = filteredCatalogList.slice(
+                          (safeCatalogPage - 1) * adminCatalogPageSize,
+                          safeCatalogPage * adminCatalogPageSize
+                        );
+                        const selectedSet = new Set(selectedCatalogIds);
+                        const allPageChecked =
+                          paginatedCatalogList.length > 0 &&
+                          paginatedCatalogList.every((p) => selectedSet.has(p.id));
+
                         return (
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                              <span className="font-semibold text-slate-600 mr-1">
-                                Vitrine par catégorie :
-                              </span>
-                              {PARENT_CATEGORY_ORDER.map((cat) => {
-                                const cnt = visibleByCat[cat] || 0;
-                                const isActive = adminCatalogCategory === cat;
-                                return (
-                                  <button
-                                    key={cat}
-                                    type="button"
-                                    onClick={() =>
+                          <div className="space-y-3">
+                            {/* Compact Showcase Limit Control */}
+                            {can('editCatalog') && (
+                              <div className="flex flex-wrap items-end justify-between gap-3 bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-3">
+                                <div className="flex flex-wrap items-end gap-3">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900 pb-1.5">
+                                    <Sliders className="w-4 h-4 text-[#059669]" />
+                                    <span>Limite Vitrine :</span>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-emerald-900 mb-0.5">
+                                      Max visibles en vitrine
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={5}
+                                      max={500}
+                                      value={catalogLimitVisibleInput}
+                                      onChange={(e) =>
+                                        setCatalogLimitVisibleInput(Number(e.target.value) || 30)
+                                      }
+                                      className="w-24 px-2.5 py-1 text-xs bg-white border border-emerald-300 rounded-lg font-semibold tabular-nums"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-emerald-900 mb-0.5">
+                                      Max phares
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={5}
+                                      max={20}
+                                      value={catalogLimitFlagshipInput}
+                                      onChange={(e) =>
+                                        setCatalogLimitFlagshipInput(Number(e.target.value) || 12)
+                                      }
+                                      className="w-20 px-2.5 py-1 text-xs bg-white border border-emerald-300 rounded-lg font-semibold tabular-nums"
+                                    />
+                                  </div>
+                                  <span className="text-[11px] text-emerald-800 pb-1.5">
+                                    Actuel : <strong>{statusCounts.visible}</strong> vitrine ·{' '}
+                                    <strong>{statusCounts.reserve}</strong> réserve
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isBulkCatalogBusy}
+                                  onClick={() =>
+                                    void handleEnforceShowcaseLimit(
+                                      Math.max(5, Math.min(500, Math.round(catalogLimitVisibleInput) || 60)),
+                                      Math.max(5, Math.min(20, Math.round(catalogLimitFlagshipInput) || 12))
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                  {isBulkCatalogBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Sliders className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Appliquer (surplus → réserve)</span>
+                                </button>
+                              </div>
+                            )}
+
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span className="font-semibold text-slate-600 mr-1">
+                                  Vitrine par catégorie :
+                                </span>
+                                {PARENT_CATEGORY_ORDER.map((cat) => {
+                                  const cnt = visibleByCat[cat] || 0;
+                                  const isActive = adminCatalogCategory === cat;
+                                  return (
+                                    <button
+                                      key={cat}
+                                      type="button"
+                                      onClick={() => {
+                                        setAdminCatalogCategory(isActive ? 'all' : cat);
+                                        setAdminCatalogPage(1);
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold border cursor-pointer transition-colors tabular-nums ${
+                                        isActive
+                                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                                          : cnt >= 4
+                                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                            : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                      }`}
+                                    >
+                                      <span>{getParentCategoryLabel(cat, 'fr')}</span>
+                                      <span className="font-bold">{cnt}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+                                <div className="md:col-span-5 relative">
+                                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="search"
+                                    value={adminCatalogSearch}
+                                    onChange={(e) => {
+                                      setAdminCatalogSearch(e.target.value);
+                                      setAdminCatalogPage(1);
+                                    }}
+                                    placeholder="Rechercher produit, SKU, marque, sous-catégorie…"
+                                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                                  />
+                                </div>
+                                <div className="md:col-span-3">
+                                  <select
+                                    value={adminCatalogCategory}
+                                    onChange={(e) => {
                                       setAdminCatalogCategory(
-                                        isActive ? 'all' : cat
+                                        e.target.value as 'all' | ProductCategory
+                                      );
+                                      setAdminCatalogPage(1);
+                                    }}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                                  >
+                                    <option value="all">
+                                      Toutes catégories ({products.length})
+                                    </option>
+                                    {PARENT_CATEGORY_ORDER.map((cat) => (
+                                      <option key={cat} value={cat}>
+                                        {getParentCategoryLabel(cat, 'fr')} (
+                                        {products.filter((p) => p.category === cat).length}
+                                        )
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="md:col-span-2">
+                                  <select
+                                    value={adminCatalogSort}
+                                    onChange={(e) =>
+                                      setAdminCatalogSort(
+                                        e.target.value as typeof adminCatalogSort
                                       )
                                     }
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold border cursor-pointer transition-colors tabular-nums ${
-                                      isActive
-                                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                                        : cnt >= 4
-                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                          : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                    className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                                  >
+                                    <option value="default">Tri : défaut</option>
+                                    <option value="media_desc">Tri : + de médias</option>
+                                    <option value="price_asc">Tri : prix ↑</option>
+                                    <option value="price_desc">Tri : prix ↓</option>
+                                    <option value="stock_asc">Tri : stock ↑</option>
+                                    <option value="name_asc">Tri : nom A→Z</option>
+                                  </select>
+                                </div>
+                                <div className="md:col-span-2">
+                                  <select
+                                    value={adminCatalogPageSize}
+                                    onChange={(e) => {
+                                      setAdminCatalogPageSize(Number(e.target.value));
+                                      setAdminCatalogPage(1);
+                                    }}
+                                    className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                                  >
+                                    <option value={15}>15 / page</option>
+                                    <option value={25}>25 / page</option>
+                                    <option value={50}>50 / page</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                {(
+                                  [
+                                    ['all', `Tous (${statusCounts.all})`],
+                                    ['visible', `Vitrine (${statusCounts.visible})`],
+                                    ['reserve', `Réserve (${statusCounts.reserve})`],
+                                    ['flagship', `Phares (${statusCounts.flagship})`],
+                                    ['low_stock', `Stock faible (${statusCounts.low_stock})`],
+                                    ['out_of_stock', `Rupture (${statusCounts.out_of_stock})`],
+                                  ] as const
+                                ).map(([val, label]) => (
+                                  <button
+                                    key={val}
+                                    type="button"
+                                    onClick={() => {
+                                      setAdminCatalogStatus(val);
+                                      setAdminCatalogPage(1);
+                                    }}
+                                    className={`px-2.5 py-1 rounded-md font-semibold border cursor-pointer transition-colors ${
+                                      adminCatalogStatus === val
+                                        ? 'bg-[#059669] text-white border-[#059669]'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                                     }`}
                                   >
-                                    <span>{getParentCategoryLabel(cat, 'fr')}</span>
-                                    <span className="font-bold">{cnt}</span>
+                                    {label}
                                   </button>
-                                );
-                              })}
+                                ))}
+                                {(adminCatalogSearch ||
+                                  adminCatalogCategory !== 'all' ||
+                                  adminCatalogStatus !== 'all' ||
+                                  adminCatalogSort !== 'default') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAdminCatalogSearch('');
+                                      setAdminCatalogCategory('all');
+                                      setAdminCatalogStatus('all');
+                                      setAdminCatalogSort('default');
+                                      setAdminCatalogPage(1);
+                                    }}
+                                    className="px-2.5 py-1 rounded-md font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    Réinitialiser
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                              <div className="md:col-span-5 relative">
-                                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                                <input
-                                  type="search"
-                                  value={adminCatalogSearch}
-                                  onChange={(e) => setAdminCatalogSearch(e.target.value)}
-                                  placeholder="Rechercher produit, SKU, marque, sous-catégorie…"
-                                  className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
-                                />
-                              </div>
-                              <div className="md:col-span-3">
-                                <select
-                                  value={adminCatalogCategory}
-                                  onChange={(e) =>
-                                    setAdminCatalogCategory(
-                                      e.target.value as 'all' | ProductCategory
-                                    )
-                                  }
-                                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
-                                >
-                                  <option value="all">
-                                    Toutes catégories ({products.length})
-                                  </option>
-                                  {PARENT_CATEGORY_ORDER.map((cat) => (
-                                    <option key={cat} value={cat}>
-                                      {getParentCategoryLabel(cat, 'fr')} (
-                                      {products.filter((p) => p.category === cat).length}
+                            {/* Multi-select Batch Action Bar */}
+                            {can('editCatalog') && filteredCatalogList.length > 0 && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 text-white rounded-xl px-3.5 py-2.5 text-xs">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold tabular-nums">
+                                    {selectedCatalogIds.length} coché(s)
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedCatalogIds(
+                                        filteredCatalogList.map((p) => p.id)
                                       )
-                                    </option>
-                                  ))}
-                                </select>
+                                    }
+                                    className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] cursor-pointer"
+                                  >
+                                    Tout cocher ({filteredCatalogList.length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const picks = detectRecommendedFlagships(
+                                        products,
+                                        catalogLimitFlagshipInput
+                                      );
+                                      setSelectedCatalogIds(picks.map((p) => p.id));
+                                      notifySaved(
+                                        `${picks.length} article(s) phare(s) détecté(s) et coché(s) automatiquement !`
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>Détection auto phares</span>
+                                  </button>
+                                  {selectedCatalogIds.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedCatalogIds([])}
+                                      className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] cursor-pointer"
+                                    >
+                                      Désélectionner
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBulkCatalogBusy || selectedCatalogIds.length === 0}
+                                    onClick={() =>
+                                      void handleBulkUpdateProducts(selectedCatalogIds, {
+                                        isReserveCatalog: false,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                                  >
+                                    → Vitrine
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBulkCatalogBusy || selectedCatalogIds.length === 0}
+                                    onClick={() =>
+                                      void handleBulkUpdateProducts(selectedCatalogIds, {
+                                        isReserveCatalog: true,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                                  >
+                                    → Réserve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBulkCatalogBusy || selectedCatalogIds.length === 0}
+                                    onClick={() =>
+                                      void handleBulkUpdateProducts(selectedCatalogIds, {
+                                        isReserveCatalog: false,
+                                        isFlagship: true,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                                  >
+                                    Vitrine + Phare
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBulkCatalogBusy || selectedCatalogIds.length === 0}
+                                    onClick={() =>
+                                      void handleBulkUpdateProducts(selectedCatalogIds, {
+                                        isFlagship: false,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                                  >
+                                    Retirer phare
+                                  </button>
+                                </div>
                               </div>
-                              <div className="md:col-span-4">
-                                <select
-                                  value={adminCatalogSort}
-                                  onChange={(e) =>
-                                    setAdminCatalogSort(
-                                      e.target.value as typeof adminCatalogSort
-                                    )
-                                  }
-                                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
-                                >
-                                  <option value="default">Tri : ordre catalogue</option>
-                                  <option value="price_asc">Tri : prix croissant</option>
-                                  <option value="price_desc">Tri : prix décroissant</option>
-                                  <option value="stock_asc">Tri : stock croissant</option>
-                                  <option value="name_asc">Tri : nom (A → Z)</option>
-                                </select>
+                            )}
+
+                            {/* Top Pagination Summary */}
+                            {totalPages > 1 && (
+                              <div className="flex items-center justify-between text-xs text-slate-600 px-1">
+                                <span>
+                                  Affichage page <strong>{safeCatalogPage}</strong> / {totalPages} ({filteredCatalogList.length} articles filtrés)
+                                </span>
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={safeCatalogPage <= 1}
+                                    onClick={() =>
+                                      setAdminCatalogPage((p) => Math.max(1, p - 1))
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+                                  >
+                                    <ChevronLeft className="w-3.5 h-3.5" />
+                                    <span>Préc.</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={safeCatalogPage >= totalPages}
+                                    onClick={() =>
+                                      setAdminCatalogPage((p) => Math.min(totalPages, p + 1))
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+                                  >
+                                    <span>Suiv.</span>
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
-                            </div>
+                            )}
 
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                              {(
-                                [
-                                  ['all', `Tous (${statusCounts.all})`],
-                                  ['visible', `Vitrine (${statusCounts.visible})`],
-                                  ['reserve', `Réserve (${statusCounts.reserve})`],
-                                  ['flagship', `Phares (${statusCounts.flagship})`],
-                                  ['low_stock', `Stock faible (${statusCounts.low_stock})`],
-                                  ['out_of_stock', `Rupture (${statusCounts.out_of_stock})`],
-                                ] as const
-                              ).map(([val, label]) => (
-                                <button
-                                  key={val}
-                                  type="button"
-                                  onClick={() => setAdminCatalogStatus(val)}
-                                  className={`px-2.5 py-1 rounded-md font-semibold border cursor-pointer transition-colors ${
-                                    adminCatalogStatus === val
-                                      ? 'bg-[#059669] text-white border-[#059669]'
-                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                              {(adminCatalogSearch ||
-                                adminCatalogCategory !== 'all' ||
-                                adminCatalogStatus !== 'all' ||
-                                adminCatalogSort !== 'default') && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAdminCatalogSearch('');
-                                    setAdminCatalogCategory('all');
-                                    setAdminCatalogStatus('all');
-                                    setAdminCatalogSort('default');
-                                  }}
-                                  className="px-2.5 py-1 rounded-md font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  Réinitialiser filtres
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                              <th className="py-3 px-3.5 font-semibold">
-                                Produit &amp; SKU
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold">
-                                Catégorie &amp; Fournisseur
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold">
-                                Prix TTC (€)
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold">
-                                Poids (kg)
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold">
-                                Stock Visible
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold">
-                                Stock Réserve
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold">
-                                Disponibilité
-                              </th>
-                              <th className="py-3 px-3.5 font-semibold text-right">
-                                Actions
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-200">
-                            {(() => {
-                              const q = adminCatalogSearch.trim().toLowerCase();
-                              let list = products.filter((p) => {
-                                if (
-                                  adminCatalogCategory !== 'all' &&
-                                  p.category !== adminCatalogCategory
-                                ) {
-                                  return false;
-                                }
-                                if (
-                                  adminCatalogStatus === 'visible' &&
-                                  p.isReserveCatalog
-                                ) {
-                                  return false;
-                                }
-                                if (
-                                  adminCatalogStatus === 'reserve' &&
-                                  !p.isReserveCatalog
-                                ) {
-                                  return false;
-                                }
-                                if (
-                                  adminCatalogStatus === 'flagship' &&
-                                  !p.isFlagship
-                                ) {
-                                  return false;
-                                }
-                                if (
-                                  adminCatalogStatus === 'low_stock' &&
-                                  !(p.stockCount > 0 && p.stockCount <= 3)
-                                ) {
-                                  return false;
-                                }
-                                if (
-                                  adminCatalogStatus === 'out_of_stock' &&
-                                  p.inStock &&
-                                  p.stockCount > 0
-                                ) {
-                                  return false;
-                                }
-                                if (!q) return true;
-                                return (
-                                  p.name.fr.toLowerCase().includes(q) ||
-                                  p.sku.toLowerCase().includes(q) ||
-                                  (p.brand || '').toLowerCase().includes(q) ||
-                                  (p.subCategory || '').toLowerCase().includes(q)
-                                );
-                              });
-                              if (adminCatalogSort === 'price_asc') {
-                                list = [...list].sort((a, b) => a.priceEur - b.priceEur);
-                              } else if (adminCatalogSort === 'price_desc') {
-                                list = [...list].sort((a, b) => b.priceEur - a.priceEur);
-                              } else if (adminCatalogSort === 'stock_asc') {
-                                list = [...list].sort((a, b) => a.stockCount - b.stockCount);
-                              } else if (adminCatalogSort === 'name_asc') {
-                                list = [...list].sort((a, b) =>
-                                  a.name.fr.localeCompare(b.name.fr, 'fr')
-                                );
-                              }
-                              return list;
-                            })().map((product) => {
-                              const draft: ProductDraft = productDrafts[product.id] || {
-                                nameFr: product.name.fr,
-                                sku: product.sku,
-                                brand: product.brand || '',
+                            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                                    {can('editCatalog') && (
+                                      <th className="py-2.5 px-3 w-8">
+                                        <input
+                                          type="checkbox"
+                                          checked={allPageChecked}
+                                          aria-label="Tout sélectionner sur la page"
+                                          onChange={() => {
+                                            if (allPageChecked) {
+                                              const pageSet = new Set(
+                                                paginatedCatalogList.map((p) => p.id)
+                                              );
+                                              setSelectedCatalogIds((prev) =>
+                                                prev.filter((id) => !pageSet.has(id))
+                                              );
+                                            } else {
+                                              setSelectedCatalogIds((prev) =>
+                                                Array.from(
+                                                  new Set([
+                                                    ...prev,
+                                                    ...paginatedCatalogList.map((p) => p.id),
+                                                  ])
+                                                )
+                                              );
+                                            }
+                                          }}
+                                          className="accent-[#059669] w-3.5 h-3.5"
+                                        />
+                                      </th>
+                                    )}
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Produit &amp; SKU
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Catégorie &amp; Fournisseur
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Prix TTC (€)
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Poids (kg)
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Stock Visible
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Stock Réserve
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold">
+                                      Disponibilité
+                                    </th>
+                                    <th className="py-2.5 px-3 font-semibold text-right">
+                                      Actions
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-200">
+                                  {paginatedCatalogList.map((product) => {
+                                    const draft: ProductDraft = productDrafts[product.id] || {
+                                      nameFr: product.name.fr,
+                                      sku: product.sku,
+                                      brand: product.brand || '',
                                 subCategory: product.subCategory || '',
                                 category: product.category,
                                 extraCategories: Array.isArray(product.extraCategories)
@@ -5005,9 +5384,26 @@ export function AdminPage({
                               return (
                                 <tr
                                   key={product.id}
-                                  className="hover:bg-slate-50/70"
+                                  className={`hover:bg-slate-50/70 ${selectedSet.has(product.id) ? 'bg-emerald-50/40' : ''}`}
                                 >
-                                  <td className="py-3 px-3.5 min-w-[230px]">
+                                  {can('editCatalog') && (
+                                    <td className="py-2.5 px-3">
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedSet.has(product.id)}
+                                        aria-label={`Sélectionner ${product.name.fr}`}
+                                        onChange={() =>
+                                          setSelectedCatalogIds((prev) =>
+                                            prev.includes(product.id)
+                                              ? prev.filter((id) => id !== product.id)
+                                              : [...prev, product.id]
+                                          )
+                                        }
+                                        className="accent-[#059669] w-3.5 h-3.5"
+                                      />
+                                    </td>
+                                  )}
+                                  <td className="py-2.5 px-3 min-w-[220px]">
                                     <input
                                       type="text"
                                       aria-label={`Nom ${product.sku}`}
@@ -5498,6 +5894,41 @@ export function AdminPage({
                         </table>
                       </div>
 
+                      {totalPages > 1 && (
+                        <div className="flex items-center justify-between text-xs text-slate-600 px-1 pt-1">
+                          <span>
+                            Page <strong>{safeCatalogPage}</strong> / {totalPages} ({filteredCatalogList.length} articles)
+                          </span>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={safeCatalogPage <= 1}
+                              onClick={() =>
+                                setAdminCatalogPage((p) => Math.max(1, p - 1))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                              <span>Préc.</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={safeCatalogPage >= totalPages}
+                              onClick={() =>
+                                setAdminCatalogPage((p) => Math.min(totalPages, p + 1))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+                            >
+                              <span>Suiv.</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                       {/* Product Media Editor Modal (Photos & Video Upload + YouTube fallback) */}
                       {editingMediaProductId && (() => {
                         const targetProduct = products.find(
@@ -5773,12 +6204,15 @@ export function AdminPage({
                     <CatalogReservePanel
                       products={products}
                       canEditCatalog={can('editCatalog')}
+                      catalogDisplay={settingsDraft.catalogDisplay}
                       onToggleReserve={(product, nextReserve) =>
                         void handleToggleProductReserve(product, nextReserve)
                       }
                       onToggleFlagship={(product, nextFlagship) =>
                         void handleToggleProductFlagship(product, nextFlagship)
                       }
+                      onBulkUpdate={handleBulkUpdateProducts}
+                      onEnforceShowcaseLimit={handleEnforceShowcaseLimit}
                       onSwitchToMainCatalog={() => setCatalogOrdersSubTab('catalog')}
                     />
                   )}
@@ -6242,6 +6676,7 @@ export function AdminPage({
                   adminToken={token}
                   companyName={settingsDraft.legal.companyName}
                   existingProducts={products}
+                  catalogDisplay={settingsDraft.catalogDisplay}
                   onProductImported={(updatedProducts) => {
                     setProducts(updatedProducts);
                     onProductsUpdated(updatedProducts);

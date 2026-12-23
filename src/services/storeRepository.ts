@@ -243,6 +243,16 @@ export function mergeSettings(
           : DEFAULT_STORE_SETTINGS.emailjs.zohoReplyToEmail,
     },
     homeLayout: normalizeHomeLayoutSettings(partial.homeLayout),
+    catalogDisplay: {
+      maxFlagship: Math.max(
+        5,
+        Math.min(20, Math.round(Number(partial.catalogDisplay?.maxFlagship) || 12))
+      ),
+      maxVisibleTotal: Math.max(
+        5,
+        Math.min(500, Math.round(Number(partial.catalogDisplay?.maxVisibleTotal) || 60))
+      ),
+    },
   };
 }
 

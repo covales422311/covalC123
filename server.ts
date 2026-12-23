@@ -362,6 +362,30 @@ function mergeServerSettings(
     homeLayout: normalizeHomeLayoutSettings(
       incoming.homeLayout || base.homeLayout
     ),
+    catalogDisplay: {
+      maxFlagship: Math.max(
+        5,
+        Math.min(
+          20,
+          Math.round(
+            Number(incoming.catalogDisplay?.maxFlagship) ||
+              base.catalogDisplay?.maxFlagship ||
+              12
+          )
+        )
+      ),
+      maxVisibleTotal: Math.max(
+        5,
+        Math.min(
+          500,
+          Math.round(
+            Number(incoming.catalogDisplay?.maxVisibleTotal) ||
+              base.catalogDisplay?.maxVisibleTotal ||
+              60
+          )
+        )
+      ),
+    },
   };
 }
 
@@ -2179,6 +2203,7 @@ export async function createApp(): Promise<express.Express> {
           if (incoming.suppliers) restrictedPatch.suppliers = incoming.suppliers;
           if (incoming.tracking) restrictedPatch.tracking = incoming.tracking;
           if (incoming.homeLayout) restrictedPatch.homeLayout = incoming.homeLayout;
+          if (incoming.catalogDisplay) restrictedPatch.catalogDisplay = incoming.catalogDisplay;
         }
         liveSettings = mergeServerSettings(liveSettings, restrictedPatch);
       } else {
@@ -3543,6 +3568,165 @@ export async function createApp(): Promise<express.Express> {
       res.json({
         deletedCount,
         supabaseSynced: supabaseDeleted,
+        products: liveProducts,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/products/bulk-update',
+    requireAdmin,
+    requirePermission('editCatalog'),
+    async (req: Request, res: Response) => {
+      const body = (req.body || {}) as {
+        productIds?: unknown;
+        patch?: {
+          isReserveCatalog?: unknown;
+          isFlagship?: unknown;
+        };
+        enforceLimit?: {
+          maxVisibleTotal?: unknown;
+          maxFlagship?: unknown;
+        };
+      };
+
+      const changedProducts: Product[] = [];
+
+      if (body.enforceLimit && typeof body.enforceLimit === 'object') {
+        const nextMaxVisible = Math.max(
+          5,
+          Math.min(500, Math.round(Number(body.enforceLimit.maxVisibleTotal) || 60))
+        );
+        const nextMaxFlagship = Math.max(
+          5,
+          Math.min(
+            20,
+            Math.round(
+              Number(body.enforceLimit.maxFlagship) ||
+                liveSettings.catalogDisplay?.maxFlagship ||
+                12
+            )
+          )
+        );
+        liveSettings = mergeServerSettings(liveSettings, {
+          catalogDisplay: {
+            maxVisibleTotal: nextMaxVisible,
+            maxFlagship: nextMaxFlagship,
+          },
+        });
+
+        const scoreItem = (p: Product): number => {
+          let score = 0;
+          if (p.inStock && (p.stockCount ?? 0) > 0) score += 35;
+          const mediaSet = new Set<string>(
+            [p.image, ...(Array.isArray(p.gallery) ? p.gallery : [])].filter(Boolean)
+          );
+          score += Math.min(6, mediaSet.size) * 8;
+          if (p.videoUrl) score += 8;
+          if ((p.description?.fr || '').trim().length >= 120) score += 10;
+          if (p.originalPriceEur && p.originalPriceEur > p.priceEur) score += 12;
+          if (p.category !== 'accessories') score += 8;
+          if (p.isFlagship) score += 18;
+          if (!p.isReserveCatalog) score += 10;
+          return score;
+        };
+
+        const ranked = liveProducts
+          .map((p) => ({ p, score: scoreItem(p) }))
+          .sort((a, b) => b.score - a.score);
+        const parentCats: Product['category'][] = [
+          'ebikes',
+          'quadricycles',
+          'electric_scooters',
+          'scooters',
+          'evolutive',
+          'accessories',
+        ];
+        const visibleIds = new Set<string>();
+        const floor = nextMaxVisible >= parentCats.length * 4 ? 4 : 1;
+        for (let r = 0; r < floor; r += 1) {
+          for (const cat of parentCats) {
+            if (visibleIds.size >= nextMaxVisible) break;
+            const pick = ranked.find(
+              (entry) => entry.p.category === cat && !visibleIds.has(entry.p.id)
+            );
+            if (pick) visibleIds.add(pick.p.id);
+          }
+        }
+        for (const entry of ranked) {
+          if (visibleIds.size >= nextMaxVisible) break;
+          visibleIds.add(entry.p.id);
+        }
+
+        for (const product of liveProducts) {
+          const nextReserve = !visibleIds.has(product.id);
+          if (Boolean(product.isReserveCatalog) !== nextReserve) {
+            product.isReserveCatalog = nextReserve;
+            if (!nextReserve && (product.stockCount ?? 0) === 0 && product.inStock) {
+              product.stockCount = Math.max(1, Math.min(5, product.reserveStockCount || 3));
+            }
+            changedProducts.push(product);
+          }
+        }
+
+        await persistStoreState();
+        await pushSettingsToSupabase(liveSettings);
+        const syncResults = await Promise.all(
+          changedProducts.map((p) => pushProductToSupabase(p))
+        );
+        res.json({
+          updatedCount: changedProducts.length,
+          visibleCount: visibleIds.size,
+          reserveCount: Math.max(0, liveProducts.length - visibleIds.size),
+          catalogDisplay: liveSettings.catalogDisplay,
+          supabaseSynced: syncResults.every((r) => !r.error),
+          products: liveProducts,
+          settings: liveSettings,
+        });
+        return;
+      }
+
+      const rawIds = Array.isArray(body.productIds) ? body.productIds : [];
+      const idsToUpdate = Array.from(
+        new Set(rawIds.map((v) => String(v || '').trim()).filter(Boolean))
+      );
+      if (idsToUpdate.length === 0) {
+        res.status(400).json({ error: 'Aucun produit sélectionné.' });
+        return;
+      }
+      const patch = body.patch || {};
+      const hasReserve = typeof patch.isReserveCatalog === 'boolean';
+      const hasFlagship = typeof patch.isFlagship === 'boolean';
+      if (!hasReserve && !hasFlagship) {
+        res.status(400).json({ error: 'Aucune modification demandée.' });
+        return;
+      }
+
+      const idSet = new Set(idsToUpdate);
+      for (const product of liveProducts) {
+        if (!idSet.has(product.id)) continue;
+        let touched = false;
+        if (hasReserve && Boolean(product.isReserveCatalog) !== patch.isReserveCatalog) {
+          product.isReserveCatalog = Boolean(patch.isReserveCatalog);
+          if (!product.isReserveCatalog && (product.stockCount ?? 0) === 0 && product.inStock) {
+            product.stockCount = Math.max(1, Math.min(5, product.reserveStockCount || 3));
+          }
+          touched = true;
+        }
+        if (hasFlagship && Boolean(product.isFlagship) !== patch.isFlagship) {
+          product.isFlagship = Boolean(patch.isFlagship);
+          touched = true;
+        }
+        if (touched) changedProducts.push(product);
+      }
+
+      await persistStoreState();
+      const syncResults = await Promise.all(
+        changedProducts.map((p) => pushProductToSupabase(p))
+      );
+      res.json({
+        updatedCount: changedProducts.length,
+        supabaseSynced: syncResults.every((r) => !r.error),
         products: liveProducts,
       });
     }

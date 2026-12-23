@@ -42,12 +42,21 @@ import {
 import { emitStoreRefresh } from '../../services/storeRepository';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { sanitizeImportedProduct } from '../../utils/catalogSanitizer';
+import {
+  enhanceAndFrameProductImage,
+  normalizeAndDedupeGallery,
+} from '../../utils/imageEnhancer';
+import {
+  countProductMedia,
+  normalizeProductMatchKey,
+} from '../../utils/catalogIntelligence';
 import { useAdminTasks } from '../../context/AdminTaskContext';
 
 interface CatalogImporterPanelProps {
   adminToken: string;
   companyName: string;
   existingProducts: Product[];
+  catalogDisplay?: { maxFlagship: number; maxVisibleTotal: number };
   onProductImported: (updatedProducts: Product[]) => void;
   onNotify: (msg: string) => void;
   onError: (msg: string) => void;
@@ -154,10 +163,14 @@ export function CatalogImporterPanel({
   adminToken,
   companyName,
   existingProducts,
+  catalogDisplay,
   onProductImported,
   onNotify,
   onError,
 }: CatalogImporterPanelProps) {
+  const effectiveMaxVisible =
+    catalogDisplay?.maxVisibleTotal ??
+    DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal;
   const initialCfg = useMemo(() => loadSavedRenderConfig(), []);
   const [renderUrlInput, setRenderUrlInput] = useState(initialCfg.renderUrl);
   const [apiKeyInput, setApiKeyInput] = useState(initialCfg.apiSecretKey);
@@ -174,6 +187,9 @@ export function CatalogImporterPanel({
   const [extractAll, setExtractAll] = useState(false);
   const [matchStoreCategories, setMatchStoreCategories] = useState(true);
   const [autoSanitize, setAutoSanitize] = useState(true);
+  const [autoEnhanceImages, setAutoEnhanceImages] = useState(true);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [isWipingTable, setIsWipingTable] = useState(false);
   const [defaultCategory, setDefaultCategory] =
     useState<ProductCategory>('ebikes');
   const [modeExpedition, setModeExpedition] =
@@ -304,7 +320,7 @@ export function CatalogImporterPanel({
         .from('extracted_products')
         .select('id, source_url, title, price, currency, description, images, videos, created_at')
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(500);
 
       if (error) {
         setTableError(
@@ -599,8 +615,9 @@ export function CatalogImporterPanel({
 
     const cleanTitle = sanitized.title;
     const cleanDesc = sanitized.description;
-    const images = safeStringArray(row.images);
+    const rawImages = safeStringArray(row.images);
     const videos = safeStringArray(row.videos);
+    const images = normalizeAndDedupeGallery(rawImages, 20);
     const primaryImage =
       images[0] || '/src/assets/images/product_ebike_urban_1797680979948.jpg';
     const gallery = images.length > 0 ? images : [primaryImage];
@@ -612,8 +629,7 @@ export function CatalogImporterPanel({
     const isAcc = category === 'accessories';
     const isElecScooter = category === 'electric_scooters';
     const inferredWeight = isQuad ? 410 : isAcc ? 4.5 : isElecScooter ? 82 : 23;
-    const shouldPlaceInReserve =
-      activeVisibleCount >= DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal;
+    const shouldPlaceInReserve = activeVisibleCount >= effectiveMaxVisible;
 
     return {
       id: `imp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
@@ -716,11 +732,105 @@ export function CatalogImporterPanel({
     };
   };
 
+  // Deduplicate extracted rows by normalized title, keeping & merging the version with the MOST media
+  const { dedupedRows, duplicateMergedCountById, totalDuplicatesMerged } = useMemo(() => {
+    const map = new Map<string, ExtractedProductRow>();
+    const mergedCount: Record<string, number> = {};
+    let totalMerged = 0;
+
+    for (const rawRow of rows) {
+      const key = normalizeProductMatchKey(rawRow.title) || rawRow.source_url;
+      const incomingImgs = normalizeAndDedupeGallery(safeStringArray(rawRow.images), 20);
+      const incomingVids = safeStringArray(rawRow.videos);
+      const existing = map.get(key);
+
+      if (!existing) {
+        map.set(key, {
+          ...rawRow,
+          images: incomingImgs,
+          videos: incomingVids,
+        });
+        continue;
+      }
+
+      totalMerged += 1;
+      const existingImgs = normalizeAndDedupeGallery(safeStringArray(existing.images), 20);
+      const existingVids = safeStringArray(existing.videos);
+      const winner = incomingImgs.length > existingImgs.length ? rawRow : existing;
+      const loser = winner === rawRow ? existing : rawRow;
+      const mergedImgs = normalizeAndDedupeGallery(
+        [
+          ...(winner === rawRow ? incomingImgs : existingImgs),
+          ...(loser === rawRow ? incomingImgs : existingImgs),
+        ],
+        20
+      );
+      const mergedVids = Array.from(
+        new Set([
+          ...(winner === rawRow ? incomingVids : existingVids),
+          ...(loser === rawRow ? incomingVids : existingVids),
+        ])
+      ).slice(0, 8);
+      map.set(key, {
+        ...winner,
+        images: mergedImgs,
+        videos: mergedVids,
+        price: winner.price ?? loser.price ?? null,
+        description:
+          (winner.description || '').length >= (loser.description || '').length
+            ? winner.description
+            : loser.description,
+      });
+      mergedCount[winner.id] = (mergedCount[existing.id] || 0) + 1;
+    }
+
+    const sorted = Array.from(map.values()).sort(
+      (a, b) => safeStringArray(b.images).length - safeStringArray(a.images).length
+    );
+    return {
+      dedupedRows: sorted,
+      duplicateMergedCountById: mergedCount,
+      totalDuplicatesMerged: totalMerged,
+    };
+  }, [rows]);
+
+  // Index existing storefront products to prevent duplicate creations
+  const findExistingStoreMatch = useCallback(
+    (row: ExtractedProductRow): Product | null => {
+      const rowKey = normalizeProductMatchKey(row.title);
+      const rowUrl = (row.source_url || '').trim().toLowerCase();
+      for (const p of existingProducts) {
+        if (rowUrl && (p.supplierContactUrl || '').trim().toLowerCase() === rowUrl) {
+          return p;
+        }
+        if (rowKey && normalizeProductMatchKey(p.name?.fr || '') === rowKey) {
+          return p;
+        }
+      }
+      return null;
+    },
+    [existingProducts]
+  );
+
+  const enhanceGalleryIfEnabled = useCallback(
+    async (urls: string[]): Promise<string[]> => {
+      const cleaned = normalizeAndDedupeGallery(urls, 20);
+      if (!autoEnhanceImages || cleaned.length === 0) return cleaned;
+      const enhanced: string[] = [];
+      for (const url of cleaned) {
+        const result = await enhanceAndFrameProductImage(url);
+        enhanced.push(result.url || url);
+      }
+      return enhanced;
+    },
+    [autoEnhanceImages]
+  );
+
   const importSingleRow = async (
     row: ExtractedProductRow,
     silent = false,
     visibleOffset = 0
-  ): Promise<{ products: Product[]; inReserve: boolean } | null> => {
+  ): Promise<{ products: Product[]; inReserve: boolean; mergedExisting?: boolean } | null> => {
     if (!adminToken || adminToken === 'local-admin-session') {
       if (!silent) {
         onError(
@@ -729,6 +839,91 @@ export function CatalogImporterPanel({
       }
       return null;
     }
+    const existingMatch = findExistingStoreMatch(row);
+    const extractedImages = normalizeAndDedupeGallery(safeStringArray(row.images), 20);
+    const extractedVideos = safeStringArray(row.videos);
+
+    // Anti-duplicate: if product is already in storefront, enrich its gallery when extracted row has MORE media!
+    if (existingMatch) {
+      const existingMediaCount = countProductMedia(existingMatch);
+      if (extractedImages.length <= existingMediaCount) {
+        setImportedIds((prev) => ({ ...prev, [row.id]: true }));
+        if (!silent) {
+          onNotify(
+            `"${existingMatch.name.fr}" est déjà en boutique (${existingMediaCount} média(s)). Doublon ignoré.`
+          );
+        }
+        return {
+          products: existingProducts,
+          inReserve: Boolean(existingMatch.isReserveCatalog),
+          mergedExisting: true,
+        };
+      }
+      setImportingIds((prev) => ({ ...prev, [row.id]: true }));
+      try {
+        const enhancedGallery = await enhanceGalleryIfEnabled(extractedImages);
+        const mergedGallery = normalizeAndDedupeGallery(
+          [
+            existingMatch.image,
+            ...(Array.isArray(existingMatch.gallery) ? existingMatch.gallery : []),
+            ...enhancedGallery,
+          ],
+          20
+        );
+        const migrated = await migrateProductMediaToCloud(
+          {
+            image: mergedGallery[0] || existingMatch.image,
+            gallery: mergedGallery,
+            videoUrl: existingMatch.videoUrl || extractedVideos[0],
+          },
+          adminToken
+        );
+        const patchRes = await fetch(
+          `/api/admin/products/${encodeURIComponent(existingMatch.id)}`,
+          {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${adminToken}`,
+            },
+            body: JSON.stringify({
+              image: migrated.image || existingMatch.image,
+              gallery: migrated.gallery.length > 0 ? migrated.gallery : mergedGallery,
+              videoUrl: migrated.videoUrl || existingMatch.videoUrl || undefined,
+            }),
+          }
+        );
+        const patchParsed = await parseSafeJsonResponse<{
+          products?: Product[];
+          error?: string;
+        }>(patchRes);
+        if (!patchRes.ok || !patchParsed.data?.products) {
+          if (!silent) {
+            onError(patchParsed.data?.error || 'Impossible de fusionner les médias.');
+          }
+          return null;
+        }
+        setImportedIds((prev) => ({ ...prev, [row.id]: true }));
+        onProductImported(patchParsed.data.products);
+        emitStoreRefresh('catalog_import', patchParsed.data.products);
+        if (!silent) {
+          onNotify(
+            `Fiche existante "${existingMatch.name.fr}" enrichie (${existingMediaCount} → ${mergedGallery.length} médias) sans créer de doublon.`
+          );
+        }
+        return {
+          products: patchParsed.data.products,
+          inReserve: Boolean(existingMatch.isReserveCatalog),
+          mergedExisting: true,
+        };
+      } catch {
+        if (!silent) onError(`Erreur lors de l'enrichissement de "${row.title}".`);
+        return null;
+      } finally {
+        setImportingIds((prev) => ({ ...prev, [row.id]: false }));
+      }
+    }
+
     const category = resolveRowCategory(row);
     const activeVisibleCount =
       existingProducts.filter((p) => !p.isReserveCatalog).length + visibleOffset;
@@ -738,22 +933,32 @@ export function CatalogImporterPanel({
     if (!silent) {
       setCloudImportProgress({
         percent: 25,
-        label: `Import en cours : ${payload.name.fr.slice(0, 32)}…`,
+        label: autoEnhanceImages
+          ? `Nettoyage & cadrage photo : ${payload.name.fr.slice(0, 28)}…`
+          : `Import en cours : ${payload.name.fr.slice(0, 32)}…`,
       });
     }
     try {
+      const sharpenedGallery = await enhanceGalleryIfEnabled(
+        payload.gallery ?? []
+      );
       const migrated = await migrateProductMediaToCloud(
         {
-          image: payload.image,
-          gallery: payload.gallery,
+          image: sharpenedGallery[0] || payload.image,
+          gallery: sharpenedGallery.length > 0 ? sharpenedGallery : payload.gallery,
           videoUrl: payload.videoUrl,
         },
         adminToken
       );
       const finalPayload: Product = {
         ...payload,
-        image: migrated.image || payload.image,
-        gallery: migrated.gallery.length > 0 ? migrated.gallery : payload.gallery,
+        image: migrated.image || sharpenedGallery[0] || payload.image,
+        gallery:
+          migrated.gallery.length > 0
+            ? migrated.gallery
+            : sharpenedGallery.length > 0
+              ? sharpenedGallery
+              : payload.gallery,
         videoUrl: migrated.videoUrl || undefined,
       };
 
@@ -785,7 +990,7 @@ export function CatalogImporterPanel({
       if (!silent) {
         setCloudImportProgress({ percent: 100, label: 'Import terminé !' });
         onNotify(
-          `"${finalPayload.name.fr}" importé (${
+          `"${finalPayload.name.fr}" importé (${(finalPayload.gallery ?? []).length} média(s) · ${
             finalPayload.isReserveCatalog
               ? 'stock de réserve'
               : 'publié en vitrine'
@@ -813,7 +1018,7 @@ export function CatalogImporterPanel({
   };
 
   const handleBulkImport = async () => {
-    const candidates = rows.filter((r) => !importedIds[r.id]);
+    const candidates = dedupedRows.filter((r) => !importedIds[r.id]);
     if (candidates.length === 0) return;
     if (!adminToken || adminToken === 'local-admin-session') {
       onError('Session serveur administrateur requise pour importer les articles.');
@@ -821,12 +1026,13 @@ export function CatalogImporterPanel({
     }
     const { id: bulkTaskId, signal } = startTask({
       kind: 'bulk_import',
-      label: `Import groupé (${candidates.length} articles)`,
-      detail: 'Nettoyage automatique et importation en cours…',
+      label: `Import groupé (${candidates.length} fiches uniques)`,
+      detail: 'Nettoyage texte, amélioration photo & anti-doublon…',
       progress: 5,
     });
     setIsBulkImporting(true);
     let okCount = 0;
+    let mergedCount = 0;
     let visibleAdded = 0;
     let reserveCount = 0;
     try {
@@ -835,7 +1041,7 @@ export function CatalogImporterPanel({
           finishTask(
             bulkTaskId,
             'cancelled',
-            `Import annulé (${okCount}/${candidates.length} importé(s) avant arrêt).`
+            `Import annulé (${okCount}/${candidates.length} traité(s) avant arrêt).`
           );
           return;
         }
@@ -847,13 +1053,14 @@ export function CatalogImporterPanel({
         const res = await importSingleRow(row, true, visibleAdded);
         if (res) {
           okCount += 1;
-          if (res.inReserve) reserveCount += 1;
+          if (res.mergedExisting) mergedCount += 1;
+          else if (res.inReserve) reserveCount += 1;
           else visibleAdded += 1;
         }
       }
       setCloudImportProgress({ percent: 100, label: 'Import groupé terminé !' });
       if (okCount > 0) {
-        const msg = `${okCount} produit(s) importé(s) (${visibleAdded} vitrine, ${reserveCount} réserve).`;
+        const msg = `${okCount} fiche(s) traitée(s) (${visibleAdded} vitrine, ${reserveCount} réserve, ${mergedCount} doublon(s) fusionné(s)/ignoré(s)).`;
         finishTask(bulkTaskId, 'completed', msg);
         onNotifyRef.current(msg);
       } else {
@@ -866,6 +1073,42 @@ export function CatalogImporterPanel({
         () => setCloudImportProgress({ percent: null, label: '' }),
         1200
       );
+    }
+  };
+
+  const handleResetInterface = async (wipeSupabaseTable: boolean) => {
+    setIsWipingTable(wipeSupabaseTable);
+    try {
+      if (wipeSupabaseTable && supabase && isSupabaseConfigured) {
+        const allIds = rows.map((r) => r.id).filter(Boolean);
+        if (allIds.length > 0) {
+          const { error } = await supabase
+            .from('extracted_products')
+            .delete()
+            .in('id', allIds);
+          if (error) {
+            onError(
+              "Impossible de vider la table Supabase (vérifiez la règle RLS DELETE sur 'extracted_products')."
+            );
+            return;
+          }
+        }
+        setRows([]);
+      }
+      setTargetUrl('');
+      setJobStatus(null);
+      setActiveTaskId(null);
+      setCategoryOverrides({});
+      setImportedIds({});
+      setAutoRefresh(false);
+      setShowResetConfirm(false);
+      onNotify(
+        wipeSupabaseTable
+          ? "Interface remise à zéro et file d'attente Supabase vidée."
+          : "Interface de l'extracteur remise à zéro."
+      );
+    } finally {
+      setIsWipingTable(false);
     }
   };
 
@@ -913,8 +1156,13 @@ export function CatalogImporterPanel({
         <div className="text-right text-xs text-slate-300 space-y-1 bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
           <p className="font-semibold text-white">Catalogue actuel</p>
           <p className="tabular-nums">
-            {visibleCount} en vitrine · {reserveCount} en réserve
+            {visibleCount} / {effectiveMaxVisible} vitrine · {reserveCount} réserve
           </p>
+          {visibleCount >= effectiveMaxVisible && (
+            <p className="text-[10px] text-amber-300 font-semibold">
+              Limite vitrine atteinte → imports vers réserve
+            </p>
+          )}
         </div>
       </div>
 
@@ -1175,6 +1423,17 @@ export function CatalogImporterPanel({
               Nettoyage &amp; adaptation automatique à notre boutique (retrait marque source, e-mails, liens, tél.)
             </span>
           </label>
+          <label className="inline-flex items-center gap-2 font-medium text-emerald-900 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoEnhanceImages}
+              onChange={(e) => setAutoEnhanceImages(e.target.checked)}
+              className="accent-[#059669] w-4 h-4"
+            />
+            <span>
+              Amélioration netteté &amp; recadrage photo automatique (4:3 · dédoublonnage médias)
+            </span>
+          </label>
         </div>
 
         {modeExpedition === 'dropshipping' && (
@@ -1224,6 +1483,15 @@ export function CatalogImporterPanel({
                 <span>Annuler l&apos;extraction</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowResetConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Réinitialiser / Mettre à zéro</span>
+            </button>
           </div>
 
           {jobStatus && (
@@ -1270,13 +1538,14 @@ export function CatalogImporterPanel({
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#1E293B]">
-                Résultats en direct · Supabase{' '}
+                Résultats dédoublonnés · Supabase{' '}
                 <code className="font-mono text-[#059669]">extracted_products</code>{' '}
-                ({rows.length})
+                ({dedupedRows.length}
+                {totalDuplicatesMerged > 0 ? ` · ${totalDuplicatesMerged} doublon(s) fusionné(s)` : ''})
               </h3>
               <p className="text-[11px] text-slate-500">
-                Vérifiez les fiches extraites puis importez-les dans la boutique
-                (le surplus est automatiquement placé en stock de réserve).
+                Les doublons sont fusionnés automatiquement en gardant la fiche ayant le plus de médias.
+                Les fiches dépassant la limite vitrine ({effectiveMaxVisible}) vont en réserve.
               </p>
             </div>
           </div>
@@ -1302,7 +1571,7 @@ export function CatalogImporterPanel({
               />
               <span>Rafraîchir</span>
             </button>
-            {rows.length > 0 && (
+            {dedupedRows.length > 0 && (
               <>
                 <button
                   type="button"
@@ -1315,7 +1584,7 @@ export function CatalogImporterPanel({
                   ) : (
                     <PackagePlus className="w-3.5 h-3.5" />
                   )}
-                  <span>Importer tout ({rows.filter((r) => !importedIds[r.id]).length})</span>
+                  <span>Importer tout ({dedupedRows.filter((r) => !importedIds[r.id]).length})</span>
                 </button>
                 {activeBulkImportTask && (
                   <button
@@ -1339,14 +1608,14 @@ export function CatalogImporterPanel({
           </div>
         )}
 
-        {!tableError && rows.length === 0 && !isLoadingRows && (
+        {!tableError && dedupedRows.length === 0 && !isLoadingRows && (
           <div className="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
             Aucun article dans <code className="font-mono">extracted_products</code>{' '}
             pour le moment. Lancez une extraction ci-dessus puis rafraîchissez.
           </div>
         )}
 
-        {rows.length > 0 && (
+        {dedupedRows.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
@@ -1360,7 +1629,7 @@ export function CatalogImporterPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map((row) => {
+                {dedupedRows.map((row) => {
                   const images = safeStringArray(row.images);
                   const videos = safeStringArray(row.videos);
                   const safeSource = toSafeHttpHref(row.source_url);
@@ -1368,15 +1637,21 @@ export function CatalogImporterPanel({
                   const detectedEditorial = resolveEditorialCategoryFromAlias(
                     `${row.title} ${row.description || ''}`
                   );
+                  const storeMatch = findExistingStoreMatch(row);
+                  const existingMediaCount = storeMatch ? countProductMedia(storeMatch) : 0;
+                  const canEnrichExisting = Boolean(
+                    storeMatch && images.length > existingMediaCount
+                  );
+                  const mergedCopies = duplicateMergedCountById[row.id] || 0;
                   const isImported = Boolean(importedIds[row.id]);
                   const isImporting = Boolean(importingIds[row.id]);
                   const isDeleting = Boolean(deletingIds[row.id]);
 
                   return (
                     <tr key={row.id} className="hover:bg-slate-50/70 align-middle">
-                      <td className="py-3 pr-3 min-w-[240px]">
+                      <td className="py-2.5 pr-3 min-w-[240px]">
                         <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                          <div className="w-11 h-11 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
                             {images[0] ? (
                               <ProductImage
                                 src={images[0]}
@@ -1393,11 +1668,31 @@ export function CatalogImporterPanel({
                             <p className="font-semibold text-slate-900 line-clamp-1">
                               {row.title}
                             </p>
-                            {detectedEditorial && (
-                              <p className="text-[10px] text-emerald-700 font-medium">
-                                Auto : {getEditorialCategoryLabel(detectedEditorial, 'fr')}
-                              </p>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {detectedEditorial && (
+                                <span className="text-[10px] text-emerald-700 font-medium">
+                                  Auto : {getEditorialCategoryLabel(detectedEditorial, 'fr')}
+                                </span>
+                              )}
+                              {mergedCopies > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">
+                                  +{mergedCopies} doublon(s) fusionné(s)
+                                </span>
+                              )}
+                              {storeMatch && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                    canEnrichExisting
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {canEnrichExisting
+                                    ? `Boutique: ${existingMediaCount} → ${images.length} médias`
+                                    : `Déjà en boutique (${existingMediaCount} médias)`}
+                                </span>
+                              )}
+                            </div>
                             {safeSource && (
                               <a
                                 href={safeSource}
@@ -1413,14 +1708,14 @@ export function CatalogImporterPanel({
                         </div>
                       </td>
 
-                      <td className="py-3 px-2 font-semibold tabular-nums whitespace-nowrap text-slate-800">
+                      <td className="py-2.5 px-2 font-semibold tabular-nums whitespace-nowrap text-slate-800">
                         {row.price !== null && Number.isFinite(Number(row.price))
                           ? `${Number(row.price).toLocaleString('fr-FR')} ${row.currency || 'EUR'}`
                           : 'À vérifier'}
                       </td>
 
-                      <td className="py-3 px-2 whitespace-nowrap text-slate-600">
-                        <span className="inline-flex items-center gap-1 mr-2">
+                      <td className="py-2.5 px-2 whitespace-nowrap text-slate-600">
+                        <span className="inline-flex items-center gap-1 mr-2 font-semibold">
                           <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
                           {images.length}
                         </span>
@@ -1432,7 +1727,7 @@ export function CatalogImporterPanel({
                         )}
                       </td>
 
-                      <td className="py-3 px-2">
+                      <td className="py-2.5 px-2">
                         <select
                           value={resolvedCat}
                           onChange={(e) =>
@@ -1451,11 +1746,11 @@ export function CatalogImporterPanel({
                         </select>
                       </td>
 
-                      <td className="py-3 px-2 whitespace-nowrap text-slate-500 tabular-nums">
+                      <td className="py-2.5 px-2 whitespace-nowrap text-slate-500 tabular-nums">
                         {formatDateShort(row.created_at)}
                       </td>
 
-                      <td className="py-3 pl-2 text-right whitespace-nowrap">
+                      <td className="py-2.5 pl-2 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -1464,7 +1759,11 @@ export function CatalogImporterPanel({
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-60 ${
                               isImported
                                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                : 'bg-slate-900 hover:bg-[#059669] text-white'
+                                : canEnrichExisting
+                                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                  : storeMatch
+                                    ? 'bg-slate-200 text-slate-600'
+                                    : 'bg-slate-900 hover:bg-[#059669] text-white'
                             }`}
                           >
                             {isImporting ? (
@@ -1474,7 +1773,15 @@ export function CatalogImporterPanel({
                             ) : (
                               <PackagePlus className="w-3.5 h-3.5" />
                             )}
-                            <span>{isImported ? 'Importé' : 'Importer'}</span>
+                            <span>
+                              {isImported
+                                ? 'Traité'
+                                : canEnrichExisting
+                                  ? 'Enrichir médias'
+                                  : storeMatch
+                                    ? 'Ignorer doublon'
+                                    : 'Importer'}
+                            </span>
                           </button>
                           <button
                             type="button"
@@ -1499,6 +1806,56 @@ export function CatalogImporterPanel({
           </div>
         )}
       </section>
+
+      {/* Inline Reset Confirmation Modal (no window.confirm) */}
+      {showResetConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-extractor-title"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h4 id="reset-extractor-title" className="text-base font-bold text-slate-900">
+              Remettre à zéro l&apos;extracteur ?
+            </h4>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Vous pouvez uniquement nettoyer l&apos;interface locale (URL, statut du job,
+              surcharges), ou également vider la file d&apos;attente Supabase{' '}
+              <code className="font-mono">extracted_products</code> ({rows.length} ligne(s)).
+              Votre catalogue boutique publié ne sera pas touché.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={isWipingTable}
+                onClick={() => void handleResetInterface(false)}
+                className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Réinitialiser l&apos;interface uniquement
+              </button>
+              <button
+                type="button"
+                disabled={isWipingTable || rows.length === 0}
+                onClick={() => void handleResetInterface(true)}
+                className="w-full py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {isWipingTable
+                  ? 'Suppression en cours…'
+                  : `Remettre à zéro + Vider Supabase (${rows.length})`}
+              </button>
+              <button
+                type="button"
+                disabled={isWipingTable}
+                onClick={() => setShowResetConfirm(false)}
+                className="w-full py-2 px-4 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
