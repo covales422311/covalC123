@@ -13,6 +13,9 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'brand-logo-freiheitssport.jpg',
+          'favicon-32x32.png',
+          'favicon-64x64.png',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -100,7 +103,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

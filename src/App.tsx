@@ -237,6 +237,7 @@ export default function App() {
   const [isGarageOpen, setIsGarageOpen] = useState(false);
   const urlInitializedRef = useRef(false);
   const prevCatalogCeilingRef = useRef<number>(12000);
+  const userMaxPriceFilterRef = useRef<boolean>(false);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -346,7 +347,9 @@ export default function App() {
   // Keep maxPriceEur ceiling synchronized if catalog adds higher-priced vehicles
   useEffect(() => {
     setMaxPriceEur((curr) =>
-      curr >= prevCatalogCeilingRef.current ? catalogMaxPriceEur : curr
+      !userMaxPriceFilterRef.current || curr >= prevCatalogCeilingRef.current
+        ? catalogMaxPriceEur
+        : curr
     );
     prevCatalogCeilingRef.current = catalogMaxPriceEur;
   }, [catalogMaxPriceEur]);
@@ -587,7 +590,8 @@ export default function App() {
       setMinRangeKm(rangeParam);
     }
     const maxParam = Number(params.get('max'));
-    if (Number.isFinite(maxParam) && maxParam > 0) {
+    if (Number.isFinite(maxParam) && maxParam > 0 && maxParam !== 12000) {
+      userMaxPriceFilterRef.current = true;
       setMaxPriceEur(maxParam);
     }
     const compat = params.get('compat');
@@ -626,11 +630,20 @@ export default function App() {
     syncParam('compat', selectedGarageModel || null);
     if (minRangeKm > 0) params.set('range', String(minRangeKm));
     else params.delete('range');
-    if (maxPriceEur < catalogMaxPriceEur) params.set('max', String(maxPriceEur));
-    else params.delete('max');
+    if (
+      userMaxPriceFilterRef.current &&
+      maxPriceEur > 0 &&
+      maxPriceEur < catalogMaxPriceEur
+    ) {
+      params.set('max', String(maxPriceEur));
+    } else {
+      params.delete('max');
+    }
     const qs = params.toString();
     const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
-    window.history.replaceState({}, '', nextUrl);
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState({}, '', nextUrl);
+    }
   }, [
     route,
     selectedCategory,
@@ -1100,6 +1113,7 @@ export default function App() {
     setSelectedGarageModel('');
     setAvailabilityFilter('all');
     setMinRangeKm(0);
+    userMaxPriceFilterRef.current = false;
     setMaxPriceEur(catalogMaxPriceEur);
     setHomologationFilter('all');
     setSortBy('featured');
@@ -1289,7 +1303,10 @@ export default function App() {
           onMinRangeChange={setMinRangeKm}
           maxPriceEur={maxPriceEur}
           catalogMaxPriceEur={catalogMaxPriceEur}
-          onMaxPriceChange={setMaxPriceEur}
+          onMaxPriceChange={(val) => {
+            userMaxPriceFilterRef.current = val < catalogMaxPriceEur;
+            setMaxPriceEur(val);
+          }}
           sortBy={sortBy}
           onSortChange={setSortBy}
           selectedGarageModel={selectedGarageModel}

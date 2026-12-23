@@ -28,7 +28,7 @@
       }
     },
     "branding": {
-      "logoUrl": "/uploads/brand-logo-freiheitssport.jpg",
+      "logoUrl": "/brand-logo-freiheitssport.jpg",
       "logoAlt": "FREIHEITSSPORT / LIBERTY SPORT",
       "logoHeightPx": 40,
       "logoPosition": "left",
@@ -4295,6 +4295,1285 @@
         }
       ],
       "reserveStockCount": 10
+    },
+    {
+      "id": "liberty-cityglide-e25",
+      "sku": "LS-EB-C25",
+      "category": "ebikes",
+      "subCategory": "ebike_urban",
+      "name": {
+        "fr": "CityGlide E25 — Vélo Électrique Urbain Confort",
+        "de": "CityGlide E25 — Komfort City-E-Bike",
+        "en": "CityGlide E25 — Comfort Urban E-Bike"
+      },
+      "subtitle": {
+        "fr": "Cadre col-de-cygne aluminium · Moteur 250W · Autonomie 100 km",
+        "de": "Tiefeinsteiger Aluminium · 250W Motor · 100 km Reichweite",
+        "en": "Step-through alloy frame · 250W motor · 100 km range"
+      },
+      "description": {
+        "fr": "Vélo électrique urbain accessible et endurant, pensé pour les déplacements quotidiens en ville. Équipé de freins hydrauliques, d’une batterie amovible intégrée au cadre et d’un porte-bagages homologué.",
+        "de": "Komfortables City-E-Bike für den täglichen Arbeitsweg mit integriertem Akku, hydraulischen Bremsen und Gepäckträger.",
+        "en": "Comfortable urban e-bike designed for effortless commuting with integrated removable battery, hydraulic disc brakes, and rear rack."
+      },
+      "priceEur": 1590,
+      "weightKg": 21.5,
+      "isBulky": true,
+      "image": "/src/assets/images/product_ebike_urban_1797680979948.jpg",
+      "gallery": [
+        "/src/assets/images/product_ebike_urban_1797680979948.jpg",
+        "/src/assets/images/bike_trekking_allroad_1795076865960.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 9,
+      "reserveStockCount": 12,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-10T10:00:00.000Z",
+      "homologation": {
+        "fr": "CE EN 15194 · VAE 25 km/h",
+        "de": "CE EN 15194 · Pedelec 25 km/h",
+        "en": "CE EN 15194 · EPAC 25 km/h"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison assurée en 48–72h ouvrées",
+        "de": "Versicherter Versand in 48–72 Std.",
+        "en": "Insured delivery in 48–72 business hours"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans cadre, moteur & batterie (SAV France)",
+        "de": "2 Jahre Garantie auf Rahmen, Motor & Akku",
+        "en": "2-year warranty on frame, motor & battery"
+      },
+      "highlights": {
+        "range": {
+          "fr": "100 km",
+          "de": "100 km",
+          "en": "100 km"
+        },
+        "maxSpeed": {
+          "fr": "25 km/h",
+          "de": "25 km/h",
+          "en": "25 km/h"
+        },
+        "power": {
+          "fr": "250 W (65 Nm)",
+          "de": "250 W (65 Nm)",
+          "en": "250 W (65 Nm)"
+        },
+        "weight": {
+          "fr": "21,5 kg",
+          "de": "21,5 kg",
+          "en": "21.5 kg"
+        },
+        "chargingTime": {
+          "fr": "4h (4A)",
+          "de": "4 Std. (4A)",
+          "en": "4h (4A)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "noir-mat",
+          "label": {
+            "fr": "Noir Mat",
+            "de": "Mattschwarz",
+            "en": "Matte Black"
+          },
+          "colorHex": "#18181B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        },
+        {
+          "id": "vert-sauge",
+          "label": {
+            "fr": "Vert Sauge",
+            "de": "Salbeigrün",
+            "en": "Sage Green"
+          },
+          "colorHex": "#4D7C5F",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "504wh",
+          "label": {
+            "fr": "504 Wh (100 km)",
+            "de": "504 Wh (100 km)",
+            "en": "504 Wh (100 km)"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Homologation",
+            "de": "Zulassung",
+            "en": "Certification"
+          },
+          "value": {
+            "fr": "EN 15194",
+            "de": "EN 15194",
+            "en": "EN 15194"
+          }
+        },
+        {
+          "label": {
+            "fr": "Freinage",
+            "de": "Bremsen",
+            "en": "Brakes"
+          },
+          "value": {
+            "fr": "Disques hydrauliques 180 mm",
+            "de": "Hydraulische Scheibenbremsen 180 mm",
+            "en": "Hydraulic Disc 180 mm"
+          }
+        }
+      ],
+      "reviews": []
+    },
+    {
+      "id": "liberty-quad-q700-l7e",
+      "sku": "LS-L7E-Q700",
+      "category": "quadricycles",
+      "subCategory": "quad_l7e",
+      "name": {
+        "fr": "Liberty Q700 — Quadricycle Lourd L7e 80 km/h",
+        "de": "Liberty Q700 — Schwermobil L7e 80 km/h",
+        "en": "Liberty Q700 — Heavy Quadricycle L7e 80 km/h"
+      },
+      "subtitle": {
+        "fr": "Homologation CE L7e · Habitacle fermé chauffé · Autonomie 160 km",
+        "de": "EU-Homologation L7e · Geschlossene Kabine · 160 km Reichweite",
+        "en": "EU L7e homologation · Enclosed heated cabin · 160 km range"
+      },
+      "description": {
+        "fr": "Quadricycle électrique polyvalent homologué L7e pour trajets périurbains et départementaux jusqu’à 80 km/h. Livré avec certificat européen CoC complet pour immatriculation immédiate.",
+        "de": "Elektrisches L7e-Leichtfahrzeug bis 80 km/h für Stadt und Umland. Lieferung inklusive vollständigem EU-CoC-Zertifikat.",
+        "en": "Versatile electric L7e quadricycle capable of 80 km/h for suburban commuting. Delivered with full EU CoC certificate."
+      },
+      "priceEur": 9890,
+      "weightKg": 445,
+      "isBulky": true,
+      "image": "/src/assets/images/product_quadricycle_l7e_1797680981872.jpg",
+      "gallery": [
+        "/src/assets/images/product_quadricycle_l7e_1797680981872.jpg",
+        "/src/assets/images/quad_touring_gt4_1795079604401.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 3,
+      "reserveStockCount": 6,
+      "isFlagship": true,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-11T10:00:00.000Z",
+      "homologation": {
+        "fr": "CE L7e-CP · Permis B1 / B · CoC inclus",
+        "de": "CE L7e-CP · Klasse B1 / B · inkl. CoC",
+        "en": "CE L7e-CP · License B1 / B · CoC included"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison transporteur spécialisé sous 7 à 12 jours ouvrés",
+        "de": "Speditionslieferung in 7–12 Werktagen",
+        "en": "Specialist carrier delivery in 7–12 business days"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans véhicule & batterie (SAV France)",
+        "de": "2 Jahre Garantie Fahrzeug & Akku",
+        "en": "2-year vehicle & battery warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "160 km",
+          "de": "160 km",
+          "en": "160 km"
+        },
+        "maxSpeed": {
+          "fr": "80 km/h",
+          "de": "80 km/h",
+          "en": "80 km/h"
+        },
+        "power": {
+          "fr": "12 kW",
+          "de": "12 kW",
+          "en": "12 kW"
+        },
+        "weight": {
+          "fr": "445 kg",
+          "de": "445 kg",
+          "en": "445 kg"
+        },
+        "chargingTime": {
+          "fr": "5h (Type 2)",
+          "de": "5 Std. (Typ 2)",
+          "en": "5h (Type 2)"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "gris-titane",
+          "label": {
+            "fr": "Gris Titane",
+            "de": "Titangrau",
+            "en": "Titanium Grey"
+          },
+          "colorHex": "#334155",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "12kwh",
+          "label": {
+            "fr": "12 kWh LiFePO4 (160 km)",
+            "de": "12 kWh LiFePO4",
+            "en": "12 kWh LiFePO4"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Catégorie UE",
+            "de": "EU-Klasse",
+            "en": "EU Category"
+          },
+          "value": {
+            "fr": "L7e-CP",
+            "de": "L7e-CP",
+            "en": "L7e-CP"
+          }
+        },
+        {
+          "label": {
+            "fr": "Places",
+            "de": "Sitzplätze",
+            "en": "Seats"
+          },
+          "value": {
+            "fr": "2 adultes + coffre 280 L",
+            "de": "2 Personen + 280 L Kofferraum",
+            "en": "2 seats + 280 L trunk"
+          }
+        }
+      ],
+      "reviews": []
+    },
+    {
+      "id": "liberty-emoto-hyperion-r7",
+      "sku": "LS-EM-HR7",
+      "category": "electric_scooters",
+      "subCategory": "emoto",
+      "name": {
+        "fr": "Hyperion R7 — Moto Électrique L3e Équiv. 125cc",
+        "de": "Hyperion R7 — Elektro-Motorrad L3e 125 cm³",
+        "en": "Hyperion R7 — L3e 125cc Equiv. Electric Motorcycle"
+      },
+      "subtitle": {
+        "fr": "Moteur central 11 kW · 105 km/h · Freinage ABS double canal",
+        "de": "11 kW Mittelmotor · 105 km/h · Zweikanal-ABS",
+        "en": "11 kW mid-drive · 105 km/h · Dual-channel ABS"
+      },
+      "description": {
+        "fr": "Moto électrique routière homologuée L3e accessible permis A1/B + formation 7h. Couple instantané, batterie amovible haute capacité et châssis périmétrique aluminium.",
+        "de": "Straßenzugelassenes Elektro-Motorrad (L3e) mit starkem Durchzug, Zweikanal-ABS und Aluminiumrahmen.",
+        "en": "Road-legal L3e electric motorcycle featuring instant torque, dual-channel ABS, and perimeter alloy chassis."
+      },
+      "priceEur": 5490,
+      "weightKg": 118,
+      "isBulky": true,
+      "image": "/src/assets/images/product_emoto_flagship_1797680980862.jpg",
+      "gallery": [
+        "/src/assets/images/product_emoto_flagship_1797680980862.jpg",
+        "/src/assets/images/electric_scooter_moto_1796742295299.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 4,
+      "reserveStockCount": 8,
+      "isFlagship": true,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-12T10:00:00.000Z",
+      "homologation": {
+        "fr": "CE L3e-A1 · Permis A1 / B (7h) · CoC inclus",
+        "de": "CE L3e-A1 · Klasse A1 / B196 · inkl. CoC",
+        "en": "CE L3e-A1 · License A1 · CoC included"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison transporteur spécialisé sous 5 à 9 jours ouvrés",
+        "de": "Lieferung in 5–9 Werktagen",
+        "en": "Carrier delivery in 5–9 business days"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur (SAV France)",
+        "de": "2 Jahre Herstellergarantie",
+        "en": "2-year manufacturer warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "140 km",
+          "de": "140 km",
+          "en": "140 km"
+        },
+        "maxSpeed": {
+          "fr": "105 km/h",
+          "de": "105 km/h",
+          "en": "105 km/h"
+        },
+        "power": {
+          "fr": "11 kW",
+          "de": "11 kW",
+          "en": "11 kW"
+        },
+        "weight": {
+          "fr": "118 kg",
+          "de": "118 kg",
+          "en": "118 kg"
+        },
+        "chargingTime": {
+          "fr": "3h30 (rapide)",
+          "de": "3,5 Std.",
+          "en": "3.5h fast"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "obsidienne",
+          "label": {
+            "fr": "Noir Obsidienne",
+            "de": "Obsidianschwarz",
+            "en": "Obsidian Black"
+          },
+          "colorHex": "#0F172A",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "72v-75ah",
+          "label": {
+            "fr": "72V 75Ah (140 km)",
+            "de": "72V 75Ah",
+            "en": "72V 75Ah"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [
+        {
+          "label": {
+            "fr": "Homologation",
+            "de": "Zulassung",
+            "en": "Homologation"
+          },
+          "value": {
+            "fr": "L3e-A1",
+            "de": "L3e-A1",
+            "en": "L3e-A1"
+          }
+        },
+        {
+          "label": {
+            "fr": "Sécurité",
+            "de": "Sicherheit",
+            "en": "Safety"
+          },
+          "value": {
+            "fr": "ABS double canal",
+            "de": "Zweikanal-ABS",
+            "en": "Dual-channel ABS"
+          }
+        }
+      ],
+      "reviews": []
+    },
+    {
+      "id": "liberty-novacity-125e",
+      "sku": "LS-ES-NV125",
+      "category": "electric_scooters",
+      "subCategory": "escooter_125",
+      "name": {
+        "fr": "NovaCity 125e GT — Scooter Électrique Urbain",
+        "de": "NovaCity 125e GT — Elektro-Roller 125 cm³",
+        "en": "NovaCity 125e GT — 125cc Urban E-Scooter"
+      },
+      "subtitle": {
+        "fr": "Équivalent 125 cm³ (L3e) · Double batterie amovible · 95 km/h",
+        "de": "125 cm³ Äquivalent (L3e) · Doppelakku · 95 km/h",
+        "en": "125cc equivalent (L3e) · Dual removable battery · 95 km/h"
+      },
+      "description": {
+        "fr": "Scooter électrique GT pensé pour les trajets urbains et voies rapides. Grand plancher plat, double batterie lithium amovible rechargeable sur prise domestique et éclairage full LED.",
+        "de": "GT-Elektroroller mit zwei herausnehmbaren Lithium-Akkus für Stadt und Schnellstraßen.",
+        "en": "GT electric scooter with dual removable lithium batteries for city streets and expressways."
+      },
+      "priceEur": 3690,
+      "weightKg": 96,
+      "isBulky": true,
+      "image": "/src/assets/images/product_escooter_125_1797680980313.jpg",
+      "gallery": [
+        "/src/assets/images/product_escooter_125_1797680980313.jpg",
+        "/src/assets/images/electric_scooter_moto_1796742295299.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 6,
+      "reserveStockCount": 10,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-12T11:00:00.000Z",
+      "homologation": {
+        "fr": "CE L3e-A1 · CoC inclus",
+        "de": "CE L3e-A1 · inkl. CoC",
+        "en": "CE L3e-A1 · CoC included"
+      },
+      "deliveryWindow": {
+        "fr": "Livraison transporteur sous 4 à 7 jours ouvrés",
+        "de": "Lieferung in 4–7 Werktagen",
+        "en": "Delivery in 4–7 business days"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "130 km",
+          "de": "130 km",
+          "en": "130 km"
+        },
+        "maxSpeed": {
+          "fr": "95 km/h",
+          "de": "95 km/h",
+          "en": "95 km/h"
+        },
+        "power": {
+          "fr": "6 000 W",
+          "de": "6 000 W",
+          "en": "6 000 W"
+        },
+        "weight": {
+          "fr": "96 kg",
+          "de": "96 kg",
+          "en": "96 kg"
+        },
+        "chargingTime": {
+          "fr": "4h (double chargeur)",
+          "de": "4 Std.",
+          "en": "4h"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "blanc-nacre",
+          "label": {
+            "fr": "Blanc Nacré",
+            "de": "Perlweiß",
+            "en": "Pearl White"
+          },
+          "colorHex": "#F1F5F9",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "dual-60v",
+          "label": {
+            "fr": "2× 60V 32Ah (130 km)",
+            "de": "2× 60V 32Ah",
+            "en": "2× 60V 32Ah"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-fold-air-e9",
+      "sku": "LS-SC-FA9",
+      "category": "scooters",
+      "subCategory": "kick_scooter",
+      "name": {
+        "fr": "Fold Air E9 — Trottinette Électrique Pliante Légère",
+        "de": "Fold Air E9 — Leichter Falt-E-Tretroller",
+        "en": "Fold Air E9 — Lightweight Folding Kick Scooter"
+      },
+      "subtitle": {
+        "fr": "13,2 kg seulement · Pneus anti-crevaison 9″ · EN 17128 · 25 km/h",
+        "de": "Nur 13,2 kg · 9″ Pannenschutzreifen · EN 17128 · 25 km/h",
+        "en": "Only 13.2 kg · 9″ puncture-proof tires · EN 17128 · 25 km/h"
+      },
+      "description": {
+        "fr": "Trottinette urbaine compacte conçue pour l’intermodalité (train, tram, coffre). Pliage en 2 secondes, frein à disque arrière et éclairage avant/arrière homologué.",
+        "de": "Kompakter Pendler-E-Scooter für Bahn und Auto. In 2 Sekunden gefaltet.",
+        "en": "Compact commuter scooter ideal for public transit. Folds in 2 seconds."
+      },
+      "priceEur": 449,
+      "weightKg": 13.2,
+      "image": "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+      "gallery": [
+        "/src/assets/images/scooter_urban_s3_1795950021369.jpg",
+        "/src/assets/images/scooter_pro_gt_1795950021676.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 18,
+      "reserveStockCount": 20,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-13T10:00:00.000Z",
+      "homologation": {
+        "fr": "CE EN 17128 · EDPM 25 km/h",
+        "de": "CE EN 17128 · 25 km/h",
+        "en": "CE EN 17128 · 25 km/h"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24–48h ouvrées",
+        "de": "Versand in 24–48 Std.",
+        "en": "Ships in 24–48h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "42 km",
+          "de": "42 km",
+          "en": "42 km"
+        },
+        "maxSpeed": {
+          "fr": "25 km/h",
+          "de": "25 km/h",
+          "en": "25 km/h"
+        },
+        "power": {
+          "fr": "350 W",
+          "de": "350 W",
+          "en": "350 W"
+        },
+        "weight": {
+          "fr": "13,2 kg",
+          "de": "13,2 kg",
+          "en": "13.2 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "slate",
+          "label": {
+            "fr": "Gris Ardoise",
+            "de": "Schiefergrau",
+            "en": "Slate Grey"
+          },
+          "colorHex": "#475569",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "36v-10ah",
+          "label": {
+            "fr": "36V 10,4Ah (42 km)",
+            "de": "36V 10,4Ah",
+            "en": "36V 10.4Ah"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-gyrowheel-v12-euc",
+      "sku": "LS-EUC-V12",
+      "category": "scooters",
+      "subCategory": "e_monocycle",
+      "name": {
+        "fr": "GyroWheel V12 Pro — Monocycle Électrique (EUC)",
+        "de": "GyroWheel V12 Pro — Elektrisches Einrad (EUC)",
+        "en": "GyroWheel V12 Pro — Electric Unicycle (EUC)"
+      },
+      "subtitle": {
+        "fr": "Gyroroue 16″ haute précision · Batterie 1750 Wh · Suspension hydraulique",
+        "de": "16″ Einrad · 1750 Wh Akku · Hydraulische Federung",
+        "en": "16″ wheel · 1750 Wh pack · Hydraulic suspension"
+      },
+      "description": {
+        "fr": "Monocycle électrique auto-équilibré longue autonomie pour utilisateurs urbains et tout-chemin. Pédales antidérapantes réglables, phare LED longue portée et coupe-circuit intégré à la poignée.",
+        "de": "Langstrecken-Einrad mit verstellbaren Pedalen, starkem LED-Licht und Sicherheits-Lift-Sensor.",
+        "en": "Long-range electric unicycle with adjustable pedals, high-output LED headlight, and integrated lift cut-off sensor."
+      },
+      "priceEur": 1890,
+      "weightKg": 27.5,
+      "image": "/src/assets/images/editorial_emono_euc_1797873942289.jpg",
+      "gallery": [
+        "/src/assets/images/editorial_emono_euc_1797873942289.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 5,
+      "reserveStockCount": 8,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-13T11:00:00.000Z",
+      "homologation": {
+        "fr": "CE · Bridé 25 km/h voie publique (mode sport terrain privé)",
+        "de": "CE · 25 km/h (Privatgelände für Sportmodus)",
+        "en": "CE · 25 km/h public road limit (private property for sport mode)"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 48–72h ouvrées",
+        "de": "Versand in 48–72 Std.",
+        "en": "Ships in 48–72h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "110 km",
+          "de": "110 km",
+          "en": "110 km"
+        },
+        "maxSpeed": {
+          "fr": "25 km/h",
+          "de": "25 km/h",
+          "en": "25 km/h"
+        },
+        "power": {
+          "fr": "2 500 W",
+          "de": "2 500 W",
+          "en": "2 500 W"
+        },
+        "weight": {
+          "fr": "27,5 kg",
+          "de": "27,5 kg",
+          "en": "27.5 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "graphite",
+          "label": {
+            "fr": "Graphite",
+            "de": "Graphit",
+            "en": "Graphite"
+          },
+          "colorHex": "#1F2937",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "1750wh",
+          "label": {
+            "fr": "1750 Wh (110 km)",
+            "de": "1750 Wh",
+            "en": "1750 Wh"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-trikegrow-5in1",
+      "sku": "LS-EV-5IN1",
+      "category": "evolutive",
+      "name": {
+        "fr": "TrikeGrow 5-en-1 — Tricycle Évolutif Aluminium",
+        "de": "TrikeGrow 5-in-1 — Mitwachsendes Alu-Dreirad",
+        "en": "TrikeGrow 5-in-1 — Convertible Alloy Trike"
+      },
+      "subtitle": {
+        "fr": "De 18 mois à 6 ans · Canne parentale réglable · Roues silencieuses EVA",
+        "de": "Von 18 Monaten bis 6 Jahre · Schiebestange · Leise EVA-Räder",
+        "en": "18 months to 6 years · Adjustable parent handle · Quiet EVA wheels"
+      },
+      "description": {
+        "fr": "Tricycle évolutif robuste accompagnant la croissance de l’enfant grâce à 5 configurations sans outils : poussette, tricycle guidé, draisienne 3 roues et vélo d’apprentissage.",
+        "de": "Vielseitiges Kinderdreirad mit 5 werkzeuglosen Umbauvarianten.",
+        "en": "Durable kids trike with 5 tool-free modes growing with your child."
+      },
+      "priceEur": 149,
+      "weightKg": 5.4,
+      "image": "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg",
+      "gallery": [
+        "/src/assets/images/evolutive_trike_6in1_1795950022663.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 16,
+      "reserveStockCount": 25,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-14T10:00:00.000Z",
+      "homologation": {
+        "fr": "CE EN 71 · Norme jouet Europe",
+        "de": "CE EN 71",
+        "en": "CE EN 71"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24–48h ouvrées",
+        "de": "Versand in 24–48 Std.",
+        "en": "Ships in 24–48h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "18 mois – 6 ans",
+          "de": "18 Mo. – 6 J.",
+          "en": "18m – 6y"
+        },
+        "maxSpeed": {
+          "fr": "Manuel",
+          "de": "Manuell",
+          "en": "Manual"
+        },
+        "power": {
+          "fr": "Évolutif",
+          "de": "Mitwachsend",
+          "en": "Convertible"
+        },
+        "weight": {
+          "fr": "5,4 kg",
+          "de": "5,4 kg",
+          "en": "5.4 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "vert",
+          "label": {
+            "fr": "Vert Forêt",
+            "de": "Waldgrün",
+            "en": "Forest Green"
+          },
+          "colorHex": "#065F46",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "standard",
+          "label": {
+            "fr": "Sans batterie (manuel)",
+            "de": "Ohne Akku",
+            "en": "Manual"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-juniorglider-3in1",
+      "sku": "LS-EV-3IN1",
+      "category": "evolutive",
+      "name": {
+        "fr": "JuniorGlider 3-en-1 — Trottinette Évolutive LED",
+        "de": "JuniorGlider 3-in-1 — Mitwachsender LED-Roller",
+        "en": "JuniorGlider 3-in-1 — Convertible LED Scooter"
+      },
+      "subtitle": {
+        "fr": "Siège amovible · Roues lumineuses · Guidon ajustable 3 hauteurs",
+        "de": "Abnehmbarer Sitz · LED-Rollen · 3-fach höhenverstellbar",
+        "en": "Removable seat · LED wheels · 3-height adjustable bar"
+      },
+      "description": {
+        "fr": "Trottinette évolutive stable à 3 roues pour enfants de 2 à 8 ans. Direction par inclinaison intuitive et plateau antidérapant renforcé.",
+        "de": "Stabiler Dreirad-Kinderroller mit intuitiver Neigungslenkung.",
+        "en": "Stable 3-wheel scooter with intuitive lean-to-steer deck for ages 2–8."
+      },
+      "priceEur": 89,
+      "weightKg": 3.4,
+      "image": "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg",
+      "gallery": [
+        "/src/assets/images/evolutive_scooter_4in1_1795950022944.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 22,
+      "reserveStockCount": 30,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-14T11:00:00.000Z",
+      "homologation": {
+        "fr": "CE EN 71 · Norme jouet Europe",
+        "de": "CE EN 71",
+        "en": "CE EN 71"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24–48h ouvrées",
+        "de": "Versand in 24–48 Std.",
+        "en": "Ships in 24–48h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans constructeur",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "2 – 8 ans",
+          "de": "2 – 8 Jahre",
+          "en": "2 – 8 years"
+        },
+        "maxSpeed": {
+          "fr": "Manuel",
+          "de": "Manuell",
+          "en": "Manual"
+        },
+        "power": {
+          "fr": "Roues LED",
+          "de": "LED-Räder",
+          "en": "LED Wheels"
+        },
+        "weight": {
+          "fr": "3,4 kg",
+          "de": "3,4 kg",
+          "en": "3.4 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "bleu-ciel",
+          "label": {
+            "fr": "Bleu Nordique",
+            "de": "Nordic Blau",
+            "en": "Nordic Blue"
+          },
+          "colorHex": "#2563EB",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "standard",
+          "label": {
+            "fr": "Sans batterie (LED dynamo)",
+            "de": "Dynamo LED",
+            "en": "Dynamo LED"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-battery-60v-lifepo4",
+      "sku": "LS-BAT-60LFP",
+      "category": "accessories",
+      "subCategory": "battery_pack",
+      "name": {
+        "fr": "Batterie Lithium LiFePO4 60V 30Ah — Haute Endurance",
+        "de": "LiFePO4 Akku 60V 30Ah — Lange Lebensdauer",
+        "en": "60V 30Ah LiFePO4 Battery Pack — High Endurance"
+      },
+      "subtitle": {
+        "fr": "Plus de 2 500 cycles · BMS intelligent · Boîtier étanche IP65",
+        "de": "Über 2.500 Zyklen · Smart-BMS · IP65-Gehäuse",
+        "en": "2,500+ cycles · Smart BMS · IP65 waterproof case"
+      },
+      "description": {
+        "fr": "Pack batterie LiFePO4 certifié UN38.3 pour scooters électriques et véhicules légers 60V. Sécurité thermique renforcée et surveillance de tension cellule par cellule.",
+        "de": "UN38.3-zertifizierter LiFePO4-Ersatzakku für 60V E-Scooter und Leichtfahrzeuge.",
+        "en": "UN38.3 certified LiFePO4 replacement battery pack for 60V electric scooters and light EVs."
+      },
+      "priceEur": 790,
+      "weightKg": 11.2,
+      "image": "/src/assets/images/product_battery_pack_1797680981346.jpg",
+      "gallery": [
+        "/src/assets/images/product_battery_pack_1797680981346.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 8,
+      "reserveStockCount": 15,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-15T10:00:00.000Z",
+      "homologation": {
+        "fr": "UN38.3 · Règlement UE 2023/1542",
+        "de": "UN38.3 · EU 2023/1542",
+        "en": "UN38.3 · EU 2023/1542"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition ADR sécurisée sous 48–72h",
+        "de": "Sicherer Akku-Versand in 48–72 Std.",
+        "en": "Safe battery shipping in 48–72h"
+      },
+      "warranty": {
+        "fr": "Garantie 24 mois constructeur",
+        "de": "24 Monate Garantie",
+        "en": "24-month warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "1 800 Wh",
+          "de": "1 800 Wh",
+          "en": "1 800 Wh"
+        },
+        "maxSpeed": {
+          "fr": "60V / 30Ah",
+          "de": "60V / 30Ah",
+          "en": "60V / 30Ah"
+        },
+        "power": {
+          "fr": "BMS 50A",
+          "de": "BMS 50A",
+          "en": "BMS 50A"
+        },
+        "weight": {
+          "fr": "11,2 kg",
+          "de": "11,2 kg",
+          "en": "11.2 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "noir",
+          "label": {
+            "fr": "Noir Industriel",
+            "de": "Schwarz",
+            "en": "Black"
+          },
+          "colorHex": "#111827",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "60v-30ah",
+          "label": {
+            "fr": "60V 30Ah LiFePO4",
+            "de": "60V 30Ah",
+            "en": "60V 30Ah"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-charger-546v-5a",
+      "sku": "LS-CHG-545A",
+      "category": "accessories",
+      "subCategory": "fast_charger",
+      "name": {
+        "fr": "Chargeur Rapide 54,6V 5A — Protection Smart BMS",
+        "de": "Schnellladegerät 54,6V 5A — Smart-BMS-Schutz",
+        "en": "54.6V 5A Fast Charger — Smart BMS Protection"
+      },
+      "subtitle": {
+        "fr": "Pour batteries 48V Li-ion · Châssis aluminium ventilé · CE IEC 61851",
+        "de": "Für 48V Li-Ion Akkus · Alu-Gehäuse · CE",
+        "en": "For 48V Li-ion packs · Aluminum housing · CE"
+      },
+      "description": {
+        "fr": "Chargeur rapide silencieux avec arrêt automatique en fin de charge et protection contre les surtensions, courts-circuits et inversions de polarité.",
+        "de": "Schnellladegerät mit Abschaltautomatik und Überspannungsschutz.",
+        "en": "Fast smart charger with auto shut-off and full surge/short-circuit protection."
+      },
+      "priceEur": 95,
+      "weightKg": 0.9,
+      "image": "/src/assets/images/acc_wallbox_charger_1795079604343.jpg",
+      "gallery": [
+        "/src/assets/images/acc_wallbox_charger_1795079604343.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 24,
+      "reserveStockCount": 30,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-15T11:00:00.000Z",
+      "homologation": {
+        "fr": "CE · IEC 61851-1 · RoHS",
+        "de": "CE · IEC 61851-1",
+        "en": "CE · IEC 61851-1"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24–48h",
+        "de": "Versand in 24–48 Std.",
+        "en": "Ships in 24–48h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Batteries 48V",
+          "de": "48V Akkus",
+          "en": "48V packs"
+        },
+        "maxSpeed": {
+          "fr": "5 A rapide",
+          "de": "5 A Schnellladung",
+          "en": "5 A fast"
+        },
+        "power": {
+          "fr": "273 W",
+          "de": "273 W",
+          "en": "273 W"
+        },
+        "weight": {
+          "fr": "0,9 kg",
+          "de": "0,9 kg",
+          "en": "0.9 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "noir",
+          "label": {
+            "fr": "Noir Anodisé",
+            "de": "Schwarz Eloxiert",
+            "en": "Anodized Black"
+          },
+          "colorHex": "#1E293B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "std",
+          "label": {
+            "fr": "Standard EU Schuko",
+            "de": "Standard EU",
+            "en": "Standard EU"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-spare-hydraulic-brakes",
+      "sku": "LS-SP-BRK180",
+      "category": "accessories",
+      "subCategory": "spare_parts",
+      "name": {
+        "fr": "Kit Freins à Disque Hydrauliques + Disques 180 mm (OEM)",
+        "de": "Hydraulisches Scheibenbremsen-Set 180 mm (OEM)",
+        "en": "Hydraulic Disc Brake Kit + 180 mm Rotors (OEM)"
+      },
+      "subtitle": {
+        "fr": "Étriers 4 pistons · Plaquettes céramiques · Compatible VAE & trottinettes",
+        "de": "4-Kolben-Sättel · Keramikbeläge · E-Bike & E-Scooter",
+        "en": "4-piston calipers · Ceramic pads · E-bike & scooter compatible"
+      },
+      "description": {
+        "fr": "Kit de freinage d’origine complet comprenant deux étriers hydrauliques pré-purgés, leviers à capteur de coupure moteur et deux disques inox 180 mm.",
+        "de": "Komplettes OEM-Bremsenset inklusive vorbefüllter Leitungen und 180-mm-Bremsscheiben.",
+        "en": "Complete OEM brake kit with pre-bled lines, motor cut-off levers, and dual 180 mm stainless rotors."
+      },
+      "priceEur": 129,
+      "weightKg": 1.3,
+      "image": "/src/assets/images/editorial_spare_parts_1797873942754.jpg",
+      "gallery": [
+        "/src/assets/images/editorial_spare_parts_1797873942754.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 19,
+      "reserveStockCount": 30,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-16T10:00:00.000Z",
+      "homologation": {
+        "fr": "CE · Pièce d’origine OEM",
+        "de": "CE · OEM-Ersatzteil",
+        "en": "CE · OEM Spare Part"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24–48h",
+        "de": "Versand in 24–48 Std.",
+        "en": "Ships in 24–48h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Universel VAE",
+          "de": "Universal",
+          "en": "Universal"
+        },
+        "maxSpeed": {
+          "fr": "180 mm",
+          "de": "180 mm",
+          "en": "180 mm"
+        },
+        "power": {
+          "fr": "4 pistons",
+          "de": "4-Kolben",
+          "en": "4-piston"
+        },
+        "weight": {
+          "fr": "1,3 kg",
+          "de": "1,3 kg",
+          "en": "1.3 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "noir",
+          "label": {
+            "fr": "Noir Mat",
+            "de": "Schwarz",
+            "en": "Black"
+          },
+          "colorHex": "#0F172A",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "std",
+          "label": {
+            "fr": "Paire Avant + Arrière",
+            "de": "Vorne + Hinten",
+            "en": "Front + Rear Pair"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
+    },
+    {
+      "id": "liberty-spare-tubeless-maintenance",
+      "sku": "LS-SP-TUB10",
+      "category": "accessories",
+      "subCategory": "spare_parts",
+      "name": {
+        "fr": "Pack Pièces & Entretien : Pneu Tubeless 10″ + Pompe Haute Pression",
+        "de": "Ersatz- & Wartungsset: 10″ Tubeless-Reifen + Pumpe",
+        "en": "Maintenance Pack: 10″ Tubeless Tire + High-Pressure Pump"
+      },
+      "subtitle": {
+        "fr": "Gomme renforcée anti-crevaison · Valves & outils atelier inclus",
+        "de": "Pannenschutz-Gummi · Ventile & Werkzeug inklusive",
+        "en": "Reinforced puncture-resistant rubber · Valves & tools included"
+      },
+      "description": {
+        "fr": "Pack d’entretien complet pour trottinettes électriques 10 pouces : pneu tubeless renforcé à adhérence humide, liquide préventif et mini-pompe manomètre aluminium.",
+        "de": "Wartungsset für 10-Zoll-E-Scooter inklusive Dichtmittel und Manometer-Pumpe.",
+        "en": "Complete 10-inch scooter maintenance kit with tubeless tire, sealant, and gauge pump."
+      },
+      "priceEur": 59,
+      "weightKg": 1.1,
+      "image": "/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg",
+      "gallery": [
+        "/src/assets/images/acc_repair_pump_mirror_1796710685987.jpg"
+      ],
+      "inStock": true,
+      "stockCount": 32,
+      "reserveStockCount": 40,
+      "rating": 0,
+      "reviewCount": 0,
+      "createdAt": "2026-12-16T11:00:00.000Z",
+      "homologation": {
+        "fr": "CE · Pièce d’usure certifiée",
+        "de": "CE · Zertifiziertes Ersatzteil",
+        "en": "CE · Certified wear part"
+      },
+      "deliveryWindow": {
+        "fr": "Expédition sous 24–48h",
+        "de": "Versand in 24–48 Std.",
+        "en": "Ships in 24–48h"
+      },
+      "warranty": {
+        "fr": "Garantie 2 ans",
+        "de": "2 Jahre Garantie",
+        "en": "2-year warranty"
+      },
+      "highlights": {
+        "range": {
+          "fr": "Roues 10″",
+          "de": "10″ Räder",
+          "en": "10″ wheels"
+        },
+        "maxSpeed": {
+          "fr": "Tubeless",
+          "de": "Tubeless",
+          "en": "Tubeless"
+        },
+        "power": {
+          "fr": "Pompe 120 PSI",
+          "de": "120 PSI Pumpe",
+          "en": "120 PSI pump"
+        },
+        "weight": {
+          "fr": "1,1 kg",
+          "de": "1,1 kg",
+          "en": "1.1 kg"
+        }
+      },
+      "colorOptions": [
+        {
+          "id": "noir",
+          "label": {
+            "fr": "Standard",
+            "de": "Standard",
+            "en": "Standard"
+          },
+          "colorHex": "#1E293B",
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "batteryOptions": [
+        {
+          "id": "std",
+          "label": {
+            "fr": "Kit Complet",
+            "de": "Komplettset",
+            "en": "Full Kit"
+          },
+          "priceDeltaEur": 0,
+          "inStock": true
+        }
+      ],
+      "specs": [],
+      "reviews": []
     }
   ],
   "orders": [

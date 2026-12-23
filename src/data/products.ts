@@ -1,4 +1,5 @@
 import type { Product } from '../types/store.ts';
+import { EXTRA_CATEGORY_PRODUCTS } from './extraCategoryProducts.ts';
 
 export const PRODUCTS: Product[] = [
   // ================= 3 VÉLOS ÉLECTRIQUES =================
@@ -2587,4 +2588,5 @@ export const PRODUCTS: Product[] = [
     ],
     reviews: [],
   },
+  ...EXTRA_CATEGORY_PRODUCTS,
 ];

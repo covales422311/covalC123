@@ -46,6 +46,8 @@ import {
   LayoutTemplate,
   LayoutDashboard,
   Eraser,
+  Archive,
+  Search,
 } from 'lucide-react';
 import type {
   AdminSessionInfo,
@@ -94,10 +96,13 @@ import { XpAkontcheModule } from './XpAkontcheModule';
 import { BulkPricingPanel } from './admin/BulkPricingPanel';
 import {
   EDITORIAL_TAXONOMY,
+  PARENT_CATEGORY_ORDER,
   getParentCategoryForEditorial,
+  getParentCategoryLabel,
   resolveProductEditorialCategory,
   type EditorialCategoryId,
 } from '../data/taxonomy';
+import { CatalogReservePanel } from './admin/CatalogReservePanel';
 import {
   PaymentManagementModule,
   type PaymentHubSubSection,
@@ -149,7 +154,7 @@ type AdminTab =
   | 'campaigns'
   | 'video_flow'
   | 'ai_sourcing';
-type CatalogOrdersSubTab = 'catalog' | 'suppliers' | 'orders';
+type CatalogOrdersSubTab = 'catalog' | 'reserve' | 'suppliers' | 'orders';
 
 const IMAGE_PRESETS: { label: string; url: string }[] = [
   {
@@ -331,6 +336,16 @@ export function AdminPage({
     useState<PaymentHubSubSection>('dashboard');
   const [catalogOrdersSubTab, setCatalogOrdersSubTab] =
     useState<CatalogOrdersSubTab>('catalog');
+  const [adminCatalogSearch, setAdminCatalogSearch] = useState('');
+  const [adminCatalogCategory, setAdminCatalogCategory] = useState<
+    'all' | ProductCategory
+  >('all');
+  const [adminCatalogStatus, setAdminCatalogStatus] = useState<
+    'all' | 'visible' | 'reserve' | 'flagship' | 'low_stock' | 'out_of_stock'
+  >('all');
+  const [adminCatalogSort, setAdminCatalogSort] = useState<
+    'default' | 'price_asc' | 'price_desc' | 'stock_asc' | 'name_asc'
+  >('default');
 
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(() =>
     mergeSettings(initialSettings)
@@ -1320,6 +1335,94 @@ export function AdminPage({
       );
     } catch {
       notifyError('Erreur réseau lors de la sauvegarde du produit vers Supabase.');
+    }
+  };
+
+  const handleToggleProductReserve = async (
+    product: Product,
+    nextReserve: boolean
+  ) => {
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour déplacer un article.'
+      );
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/admin/products/${encodeURIComponent(product.id)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ isReserveCatalog: nextReserve }),
+        }
+      );
+      const parsed = await safeParseJson<{
+        product: Product;
+        products: Product[];
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        notifySaved(
+          nextReserve
+            ? `"${product.name.fr}" déplacé dans les articles en réserve.`
+            : `"${product.name.fr}" publié en vitrine.`
+        );
+        return;
+      }
+      notifyError(parsed.error || 'Impossible de mettre à jour le statut réserve.');
+    } catch {
+      notifyError('Erreur réseau lors de la mise à jour du statut réserve.');
+    }
+  };
+
+  const handleToggleProductFlagship = async (
+    product: Product,
+    nextFlagship: boolean
+  ) => {
+    if (!token || token === 'local-admin-session') {
+      notifyError(
+        'Session serveur administrateur requise pour modifier les produits phares.'
+      );
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/admin/products/${encodeURIComponent(product.id)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ isFlagship: nextFlagship }),
+        }
+      );
+      const parsed = await safeParseJson<{
+        product: Product;
+        products: Product[];
+        error?: string;
+      }>(res);
+      if (parsed.ok && parsed.data?.products) {
+        setProducts(parsed.data.products);
+        onProductsUpdated(parsed.data.products);
+        saveLocalProductsSnapshot(parsed.data.products);
+        notifySaved(
+          nextFlagship
+            ? `"${product.name.fr}" marqué comme produit phare.`
+            : `"${product.name.fr}" retiré des produits phares.`
+        );
+        return;
+      }
+      notifyError(parsed.error || 'Impossible de mettre à jour le produit phare.');
+    } catch {
+      notifyError('Erreur réseau lors de la mise à jour du produit phare.');
     }
   };
 
@@ -4495,6 +4598,24 @@ export function AdminPage({
                           <span>Catalogue ({products.length})</span>
                         </button>
                       )}
+                      {!hideCatalog && (
+                        <button
+                          type="button"
+                          onClick={() => setCatalogOrdersSubTab('reserve')}
+                          className={`inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors cursor-pointer ${
+                            catalogOrdersSubTab === 'reserve'
+                              ? 'bg-white text-[#1E293B] shadow-xs'
+                              : 'text-slate-600 hover:text-[#1E293B]'
+                          }`}
+                        >
+                          <Archive className="w-4 h-4" />
+                          <span>
+                            Articles en réserve (
+                            {products.filter((p) => Boolean(p.isReserveCatalog)).length}
+                            )
+                          </span>
+                        </button>
+                      )}
                       {(can('manageSettings') || can('editCatalog')) && (
                         <button
                           type="button"
@@ -4606,6 +4727,158 @@ export function AdminPage({
                         ))}
                       </datalist>
 
+                      {/* Smart Organization & Filter Bar */}
+                      {(() => {
+                        const visibleByCat: Record<string, number> = {};
+                        for (const c of PARENT_CATEGORY_ORDER) visibleByCat[c] = 0;
+                        for (const p of products) {
+                          if (!p.isReserveCatalog) {
+                            visibleByCat[p.category] = (visibleByCat[p.category] || 0) + 1;
+                          }
+                        }
+                        const statusCounts = {
+                          all: products.length,
+                          visible: products.filter((p) => !p.isReserveCatalog).length,
+                          reserve: products.filter((p) => Boolean(p.isReserveCatalog)).length,
+                          flagship: products.filter((p) => Boolean(p.isFlagship)).length,
+                          low_stock: products.filter(
+                            (p) => p.stockCount > 0 && p.stockCount <= 3
+                          ).length,
+                          out_of_stock: products.filter(
+                            (p) => !p.inStock || p.stockCount === 0
+                          ).length,
+                        };
+                        return (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="font-semibold text-slate-600 mr-1">
+                                Vitrine par catégorie :
+                              </span>
+                              {PARENT_CATEGORY_ORDER.map((cat) => {
+                                const cnt = visibleByCat[cat] || 0;
+                                const isActive = adminCatalogCategory === cat;
+                                return (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    onClick={() =>
+                                      setAdminCatalogCategory(
+                                        isActive ? 'all' : cat
+                                      )
+                                    }
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold border cursor-pointer transition-colors tabular-nums ${
+                                      isActive
+                                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                                        : cnt >= 4
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                          : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                    }`}
+                                  >
+                                    <span>{getParentCategoryLabel(cat, 'fr')}</span>
+                                    <span className="font-bold">{cnt}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                              <div className="md:col-span-5 relative">
+                                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                  type="search"
+                                  value={adminCatalogSearch}
+                                  onChange={(e) => setAdminCatalogSearch(e.target.value)}
+                                  placeholder="Rechercher produit, SKU, marque, sous-catégorie…"
+                                  className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                                />
+                              </div>
+                              <div className="md:col-span-3">
+                                <select
+                                  value={adminCatalogCategory}
+                                  onChange={(e) =>
+                                    setAdminCatalogCategory(
+                                      e.target.value as 'all' | ProductCategory
+                                    )
+                                  }
+                                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                                >
+                                  <option value="all">
+                                    Toutes catégories ({products.length})
+                                  </option>
+                                  {PARENT_CATEGORY_ORDER.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                      {getParentCategoryLabel(cat, 'fr')} (
+                                      {products.filter((p) => p.category === cat).length}
+                                      )
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="md:col-span-4">
+                                <select
+                                  value={adminCatalogSort}
+                                  onChange={(e) =>
+                                    setAdminCatalogSort(
+                                      e.target.value as typeof adminCatalogSort
+                                    )
+                                  }
+                                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                                >
+                                  <option value="default">Tri : ordre catalogue</option>
+                                  <option value="price_asc">Tri : prix croissant</option>
+                                  <option value="price_desc">Tri : prix décroissant</option>
+                                  <option value="stock_asc">Tri : stock croissant</option>
+                                  <option value="name_asc">Tri : nom (A → Z)</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              {(
+                                [
+                                  ['all', `Tous (${statusCounts.all})`],
+                                  ['visible', `Vitrine (${statusCounts.visible})`],
+                                  ['reserve', `Réserve (${statusCounts.reserve})`],
+                                  ['flagship', `Phares (${statusCounts.flagship})`],
+                                  ['low_stock', `Stock faible (${statusCounts.low_stock})`],
+                                  ['out_of_stock', `Rupture (${statusCounts.out_of_stock})`],
+                                ] as const
+                              ).map(([val, label]) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  onClick={() => setAdminCatalogStatus(val)}
+                                  className={`px-2.5 py-1 rounded-md font-semibold border cursor-pointer transition-colors ${
+                                    adminCatalogStatus === val
+                                      ? 'bg-[#059669] text-white border-[#059669]'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                              {(adminCatalogSearch ||
+                                adminCatalogCategory !== 'all' ||
+                                adminCatalogStatus !== 'all' ||
+                                adminCatalogSort !== 'default') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAdminCatalogSearch('');
+                                    setAdminCatalogCategory('all');
+                                    setAdminCatalogStatus('all');
+                                    setAdminCatalogSort('default');
+                                  }}
+                                  className="px-2.5 py-1 rounded-md font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  Réinitialiser filtres
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       <div className="overflow-x-auto border border-slate-200 rounded-xl">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
@@ -4637,7 +4910,67 @@ export function AdminPage({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">
-                            {products.map((product) => {
+                            {(() => {
+                              const q = adminCatalogSearch.trim().toLowerCase();
+                              let list = products.filter((p) => {
+                                if (
+                                  adminCatalogCategory !== 'all' &&
+                                  p.category !== adminCatalogCategory
+                                ) {
+                                  return false;
+                                }
+                                if (
+                                  adminCatalogStatus === 'visible' &&
+                                  p.isReserveCatalog
+                                ) {
+                                  return false;
+                                }
+                                if (
+                                  adminCatalogStatus === 'reserve' &&
+                                  !p.isReserveCatalog
+                                ) {
+                                  return false;
+                                }
+                                if (
+                                  adminCatalogStatus === 'flagship' &&
+                                  !p.isFlagship
+                                ) {
+                                  return false;
+                                }
+                                if (
+                                  adminCatalogStatus === 'low_stock' &&
+                                  !(p.stockCount > 0 && p.stockCount <= 3)
+                                ) {
+                                  return false;
+                                }
+                                if (
+                                  adminCatalogStatus === 'out_of_stock' &&
+                                  p.inStock &&
+                                  p.stockCount > 0
+                                ) {
+                                  return false;
+                                }
+                                if (!q) return true;
+                                return (
+                                  p.name.fr.toLowerCase().includes(q) ||
+                                  p.sku.toLowerCase().includes(q) ||
+                                  (p.brand || '').toLowerCase().includes(q) ||
+                                  (p.subCategory || '').toLowerCase().includes(q)
+                                );
+                              });
+                              if (adminCatalogSort === 'price_asc') {
+                                list = [...list].sort((a, b) => a.priceEur - b.priceEur);
+                              } else if (adminCatalogSort === 'price_desc') {
+                                list = [...list].sort((a, b) => b.priceEur - a.priceEur);
+                              } else if (adminCatalogSort === 'stock_asc') {
+                                list = [...list].sort((a, b) => a.stockCount - b.stockCount);
+                              } else if (adminCatalogSort === 'name_asc') {
+                                list = [...list].sort((a, b) =>
+                                  a.name.fr.localeCompare(b.name.fr, 'fr')
+                                );
+                              }
+                              return list;
+                            })().map((product) => {
                               const draft: ProductDraft = productDrafts[product.id] || {
                                 nameFr: product.name.fr,
                                 sku: product.sku,
@@ -5041,6 +5374,59 @@ export function AdminPage({
                                       <div className="inline-flex items-center gap-1.5">
                                         <button
                                           type="button"
+                                          title={
+                                            product.isReserveCatalog
+                                              ? 'Publier en vitrine'
+                                              : 'Déplacer en réserve'
+                                          }
+                                          onClick={() =>
+                                            void handleToggleProductReserve(
+                                              product,
+                                              !product.isReserveCatalog
+                                            )
+                                          }
+                                          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                                            product.isReserveCatalog
+                                              ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                                              : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                                          }`}
+                                        >
+                                          <Archive className="w-3.5 h-3.5" />
+                                          <span>
+                                            {product.isReserveCatalog
+                                              ? 'Réserve'
+                                              : 'Vitrine'}
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          title={
+                                            product.isFlagship
+                                              ? 'Retirer des phares'
+                                              : 'Marquer en produit phare'
+                                          }
+                                          onClick={() =>
+                                            void handleToggleProductFlagship(
+                                              product,
+                                              !product.isFlagship
+                                            )
+                                          }
+                                          className={`p-1.5 rounded-lg border cursor-pointer ${
+                                            product.isFlagship
+                                              ? 'bg-amber-50 border-amber-300 text-amber-600'
+                                              : 'bg-white border-slate-200 text-slate-400 hover:text-amber-500'
+                                          }`}
+                                        >
+                                          <Star
+                                            className={`w-3.5 h-3.5 ${
+                                              product.isFlagship
+                                                ? 'fill-amber-400'
+                                                : ''
+                                            }`}
+                                          />
+                                        </button>
+                                        <button
+                                          type="button"
                                           onClick={() =>
                                             handleSaveProduct(product.id)
                                           }
@@ -5378,6 +5764,21 @@ export function AdminPage({
                         );
                       })()}
                     </div>
+                  )}
+
+                  {/* ARTICLES EN RÉSERVE SUB-VIEW */}
+                  {catalogOrdersSubTab === 'reserve' && !hideCatalog && (
+                    <CatalogReservePanel
+                      products={products}
+                      canEditCatalog={can('editCatalog')}
+                      onToggleReserve={(product, nextReserve) =>
+                        void handleToggleProductReserve(product, nextReserve)
+                      }
+                      onToggleFlagship={(product, nextFlagship) =>
+                        void handleToggleProductFlagship(product, nextFlagship)
+                      }
+                      onSwitchToMainCatalog={() => setCatalogOrdersSubTab('catalog')}
+                    />
                   )}
 
                   {/* SUPPLIERS / PARTNERS SUB-VIEW */}

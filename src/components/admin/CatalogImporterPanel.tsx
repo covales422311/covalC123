@@ -74,6 +74,8 @@ interface RenderJobStatus {
   max_items?: number;
   extracted_count?: number;
   saved_count?: number;
+  skipped_count?: number;
+  extract_all?: boolean;
   error?: string | null;
   started_at?: string;
   finished_at?: string | null;
@@ -166,6 +168,8 @@ export function CatalogImporterPanel({
   // Extraction trigger form
   const [targetUrl, setTargetUrl] = useState('');
   const [maxItems, setMaxItems] = useState(50);
+  const [extractAll, setExtractAll] = useState(false);
+  const [matchStoreCategories, setMatchStoreCategories] = useState(true);
   const [defaultCategory, setDefaultCategory] =
     useState<ProductCategory>('ebikes');
   const [modeExpedition, setModeExpedition] =
@@ -390,7 +394,9 @@ export function CatalogImporterPanel({
     saveConfig();
     setIsTriggering(true);
     try {
-      const clampedMax = Math.max(1, Math.min(100, Number(maxItems) || 50));
+      const clampedMax = extractAll
+        ? 500
+        : Math.max(1, Math.min(100, Number(maxItems) || 50));
       const res = await fetch(`${normalizedRenderUrl}/extract`, {
         method: 'POST',
         headers: {
@@ -400,6 +406,8 @@ export function CatalogImporterPanel({
         body: JSON.stringify({
           url: safeTarget,
           max_items: clampedMax,
+          extract_all: extractAll,
+          match_store_categories: matchStoreCategories,
         }),
       });
       const parsed = await parseSafeJsonResponse<{
@@ -436,7 +444,9 @@ export function CatalogImporterPanel({
       }
       setAutoRefresh(true);
       onNotify(
-        `Extraction lancée en tâche de fond (max ${clampedMax} articles). Les fiches apparaîtront dans Supabase.`
+        extractAll
+          ? `Extraction complète lancée (jusqu'à 500 articles correspondant à votre catalogue).`
+          : `Extraction lancée en tâche de fond (max ${clampedMax} articles). Les fiches apparaîtront dans Supabase.`
       );
       void fetchExtractedRows(true);
     } catch {
@@ -944,11 +954,12 @@ export function CatalogImporterPanel({
               type="number"
               min={1}
               max={100}
-              value={maxItems}
+              disabled={extractAll}
+              value={extractAll ? 500 : maxItems}
               onChange={(e) =>
                 setMaxItems(Math.max(1, Math.min(100, Number(e.target.value) || 50)))
               }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums disabled:bg-slate-100 disabled:text-slate-500"
             />
           </div>
 
@@ -994,6 +1005,29 @@ export function CatalogImporterPanel({
               <option value="dropshipping">Dropshipping</option>
             </select>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs text-slate-800">
+          <label className="inline-flex items-center gap-2 font-bold text-[#065F46] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={extractAll}
+              onChange={(e) => setExtractAll(e.target.checked)}
+              className="accent-[#059669] w-4 h-4"
+            />
+            <span>Tout extraire (catalogue complet — jusqu&apos;à 500 articles)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={matchStoreCategories}
+              onChange={(e) => setMatchStoreCategories(e.target.checked)}
+              className="accent-[#059669] w-4 h-4"
+            />
+            <span>
+              Filtrer uniquement les articles correspondant à notre catalogue mobilité
+            </span>
+          </label>
         </div>
 
         {modeExpedition === 'dropshipping' && (
@@ -1044,7 +1078,12 @@ export function CatalogImporterPanel({
               {typeof jobStatus.saved_count === 'number' &&
                 jobStatus.status === 'completed' && (
                   <span className="text-emerald-700 font-semibold">
-                    ({jobStatus.saved_count} enregistré(s))
+                    ({jobStatus.saved_count} enregistré(s)
+                    {typeof jobStatus.skipped_count === 'number' &&
+                    jobStatus.skipped_count > 0
+                      ? ` · ${jobStatus.skipped_count} hors catalogue ignoré(s)`
+                      : ''}
+                    )
                   </span>
                 )}
             </div>

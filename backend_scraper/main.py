@@ -36,6 +36,31 @@ MAX_IMAGES_PER_PRODUCT = 10
 MAX_VIDEOS_PER_PRODUCT = 5
 REQUEST_TIMEOUT_SECONDS = 12
 HARD_MAX_ITEMS = 100
+HARD_MAX_ITEMS_ALL = 500
+
+# Keywords (FR/DE/EN) covering all FREIHEITSSPORT / LIBERTY SPORT mobility families
+CATALOG_MATCH_PATTERN = re.compile(
+    r"\b("
+    # Bikes & e-bikes
+    r"v[eé]lo|vae|vtc|vtt|ebike|e-bike|pedelec|fahrrad|elektrofahrrad|cargo|gravel|pliant|folding|trekking|"
+    # Kick scooters & EUC
+    r"trottinette|edpm|kick[\s-]?scooter|e-?scooter|e-?tretroller|monocycle|gyroroue|euc|unicycle|einrad|onewheel|"
+    # Electric scooters & motorcycles
+    r"scooter|cyclomoteur|moped|e-?roller|moto[\s-]?(?:[eé]lectrique)?|e-?moto|enduro|motocross|trial|motorcycle|l1e|l3e|50cc|125cc|"
+    # Quadricycles, utility, PMR, kids evolutive
+    r"quadricycle|voiturette|l6e|l7e|quad|atv|ssv|tricycle|trike|draisienne|[eé]volutif|[eé]volutive|fauteuil[\s-]?roulant|pmr|mobilit[eé]|golf[\s-]?cart|"
+    # Batteries, chargers, wallboxes
+    r"batterie|battery|akku|lifepo4|lithium|bms|chargeur|charger|ladeger[aä]t|wallbox|borne|"
+    # Spare parts
+    r"pi[eè]ce|spare|ersatzteil|moteur|motor|contr[oô]leur|controller|frein|brake|disque|rotor|plaquette|"
+    r"pneu|tire|tyre|reifen|tubeless|chambre[\s-]?[aà][\s-]?air|roue|wheel|jante|fourche|suspension|amortisseur|"
+    r"guidon|selle|p[eé]dale|cha[iî]ne|courroie|belt|cran|afficheur|display|acc[eé]l[eé]rateur|throttle|"
+    # Accessories & safety
+    r"casque|helmet|helm|antivol|u-?lock|lock|schloss|[eé]clairage|phare|feu|light|stvzo|gps|compteur|"
+    r"sacoche|porte-?bagages|rack|pannier|r[eé]troviseur|mirror|pompe|pump|gants|gloves|protection"
+    r")\b",
+    re.I,
+)
 
 API_SECRET_KEY = os.getenv("API_SECRET_KEY", "").strip()
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
@@ -67,7 +92,20 @@ _jobs: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 
 class ExtractRequest(BaseModel):
     url: str = Field(..., min_length=8, max_length=2048)
-    max_items: int = Field(default=50, ge=1, le=HARD_MAX_ITEMS)
+    max_items: int = Field(default=50, ge=1, le=HARD_MAX_ITEMS_ALL)
+    extract_all: bool = Field(default=False)
+    match_store_categories: bool = Field(default=True)
+
+
+def _matches_store_catalog(item: dict[str, Any]) -> bool:
+    haystack = " ".join(
+        [
+            str(item.get("title") or ""),
+            str(item.get("description") or "")[:500],
+            str(item.get("source_url") or ""),
+        ]
+    )
+    return bool(CATALOG_MATCH_PATTERN.search(haystack))
 
 
 def _record_job(job_id: str, payload: dict[str, Any]) -> None:
@@ -489,59 +527,117 @@ def _extract_from_html_page(page_url: str, html: str) -> tuple[list[dict[str, An
     return products, discovered_links
 
 
+def _discover_sitemap_product_links(
+    session: cffi_requests.Session, target_url: str, max_links: int
+) -> list[str]:
+    parsed = urlparse(target_url)
+    base = f"{parsed.scheme}://{parsed.netloc}"
+    candidates = [
+        f"{base}/sitemap_products_1.xml",
+        f"{base}/product-sitemap.xml",
+        f"{base}/sitemap.xml",
+    ]
+    links: list[str] = []
+    seen: set[str] = set()
+    product_hint = re.compile(
+        r"/(products?|produits?|produkt|artikel|item|shop|boutique|p)/[^/?#]+",
+        re.I,
+    )
+    for sm_url in candidates:
+        if len(links) >= max_links:
+            break
+        fetched = _fetch_html(session, sm_url)
+        if not fetched:
+            continue
+        _, xml_body = fetched
+        for loc in re.findall(r"<loc>\s*(https?://[^<\s]+)\s*</loc>", xml_body, re.I):
+            clean = loc.strip()
+            if clean in seen:
+                continue
+            if product_hint.search(urlparse(clean).path) or CATALOG_MATCH_PATTERN.search(clean):
+                seen.add(clean)
+                links.append(clean)
+            if len(links) >= max_links:
+                break
+    return links
+
+
 def _try_shopify_json(
-    session: cffi_requests.Session, target_url: str, max_items: int
+    session: cffi_requests.Session,
+    target_url: str,
+    max_items: int,
+    extract_all: bool = False,
 ) -> list[dict[str, Any]]:
     parsed = urlparse(target_url)
     base = f"{parsed.scheme}://{parsed.netloc}"
     path = parsed.path.rstrip("/")
-    if "/collections/" in path:
-        endpoint = f"{base}{path}/products.json?limit={min(max_items, HARD_MAX_ITEMS)}"
-    else:
-        endpoint = f"{base}/products.json?limit={min(max_items, HARD_MAX_ITEMS)}"
-
-    fetched = _fetch_html(session, endpoint)
-    if not fetched:
-        return []
-    _, body = fetched
-    try:
-        payload = json.loads(body)
-    except Exception:
-        return []
-    raw_products = payload.get("products")
-    if not isinstance(raw_products, list):
-        return []
+    page_limit = 250 if extract_all else min(max_items, HARD_MAX_ITEMS)
+    max_pages = 3 if extract_all else 1
 
     results: list[dict[str, Any]] = []
-    for p in raw_products[:max_items]:
-        if not isinstance(p, dict):
-            continue
-        handle = p.get("handle")
-        title = _clean_text(p.get("title"), 300)
-        if not title or not handle:
-            continue
-        variants = p.get("variants") if isinstance(p.get("variants"), list) else []
-        first_price = _parse_price(variants[0].get("price")) if variants and isinstance(variants[0], dict) else None
-        raw_imgs = p.get("images") if isinstance(p.get("images"), list) else []
-        images = []
-        for img in raw_imgs:
-            src = img.get("src") if isinstance(img, dict) else None
-            safe = _safe_media_url(str(src), base) if src else None
-            if safe and safe not in images:
-                images.append(safe)
-            if len(images) >= MAX_IMAGES_PER_PRODUCT:
+    seen_handles: set[str] = set()
+    for page in range(1, max_pages + 1):
+        if len(results) >= max_items:
+            break
+        if "/collections/" in path:
+            endpoint = f"{base}{path}/products.json?limit={page_limit}&page={page}"
+        else:
+            endpoint = f"{base}/products.json?limit={page_limit}&page={page}"
+
+        fetched = _fetch_html(session, endpoint)
+        if not fetched:
+            break
+        _, body = fetched
+        try:
+            payload = json.loads(body)
+        except Exception:
+            break
+        raw_products = payload.get("products")
+        if not isinstance(raw_products, list) or not raw_products:
+            break
+
+        for p in raw_products:
+            if len(results) >= max_items:
                 break
-        results.append(
-            {
-                "source_url": f"{base}/products/{handle}",
-                "title": title,
-                "price": first_price,
-                "currency": "EUR",
-                "description": _clean_text(p.get("body_html"), 2000),
-                "images": images,
-                "videos": [],
-            }
-        )
+            if not isinstance(p, dict):
+                continue
+            handle = str(p.get("handle") or "").strip()
+            title = _clean_text(p.get("title"), 300)
+            if not title or not handle or handle in seen_handles:
+                continue
+            seen_handles.add(handle)
+            variants = p.get("variants") if isinstance(p.get("variants"), list) else []
+            first_price = (
+                _parse_price(variants[0].get("price"))
+                if variants and isinstance(variants[0], dict)
+                else None
+            )
+            raw_imgs = p.get("images") if isinstance(p.get("images"), list) else []
+            images = []
+            for img in raw_imgs:
+                src = img.get("src") if isinstance(img, dict) else None
+                safe = _safe_media_url(str(src), base) if src else None
+                if safe and safe not in images:
+                    images.append(safe)
+                if len(images) >= MAX_IMAGES_PER_PRODUCT:
+                    break
+            results.append(
+                {
+                    "source_url": f"{base}/products/{handle}",
+                    "title": title,
+                    "price": first_price,
+                    "currency": "EUR",
+                    "description": _clean_text(
+                        f"{p.get('product_type') or ''} {p.get('body_html') or ''}",
+                        2000,
+                    ),
+                    "images": images,
+                    "videos": [],
+                }
+            )
+        if len(raw_products) < page_limit:
+            break
+        time.sleep(0.12)
     return results
 
 
@@ -553,7 +649,13 @@ def _get_supabase_client() -> Client:
     return create_client(url, key)
 
 
-def run_extraction_job(job_id: str, target_url: str, max_items: int) -> None:
+def run_extraction_job(
+    job_id: str,
+    target_url: str,
+    max_items: int,
+    extract_all: bool = False,
+    match_store_categories: bool = True,
+) -> None:
     started_at = datetime.now(timezone.utc).isoformat()
     _record_job(
         job_id,
@@ -562,8 +664,11 @@ def run_extraction_job(job_id: str, target_url: str, max_items: int) -> None:
             "status": "running",
             "url": target_url,
             "max_items": max_items,
+            "extract_all": extract_all,
+            "match_store_categories": match_store_categories,
             "extracted_count": 0,
             "saved_count": 0,
+            "skipped_count": 0,
             "error": None,
             "started_at": started_at,
             "finished_at": None,
@@ -571,16 +676,30 @@ def run_extraction_job(job_id: str, target_url: str, max_items: int) -> None:
     )
 
     extracted: list[dict[str, Any]] = []
+    skipped_count = 0
     seen_source_urls: set[str] = set()
+
+    def accept_item(item: dict[str, Any]) -> None:
+        nonlocal skipped_count
+        url_key = item["source_url"]
+        if url_key in seen_source_urls or len(extracted) >= max_items:
+            return
+        seen_source_urls.add(url_key)
+        if match_store_categories and not _matches_store_catalog(item):
+            skipped_count += 1
+            return
+        extracted.append(item)
 
     try:
         with cffi_requests.Session(impersonate="chrome120") as session:
-            # 1) Fast lightweight Shopify JSON shortcut if available
-            shopify_items = _try_shopify_json(session, target_url, max_items)
+            # 1) Fast lightweight Shopify JSON shortcut (with pagination when extract_all=True)
+            shopify_items = _try_shopify_json(
+                session, target_url, max_items, extract_all=extract_all
+            )
             for item in shopify_items:
-                if item["source_url"] not in seen_source_urls:
-                    seen_source_urls.add(item["source_url"])
-                    extracted.append(item)
+                accept_item(item)
+
+            discovered_pool: list[str] = []
 
             # 2) Fetch target page HTML (JSON-LD priority, HTML fallback)
             if len(extracted) < max_items:
@@ -589,26 +708,32 @@ def run_extraction_job(job_id: str, target_url: str, max_items: int) -> None:
                     resolved_url, html = fetched
                     page_products, discovered_links = _extract_from_html_page(resolved_url, html)
                     for item in page_products:
-                        if item["source_url"] not in seen_source_urls and len(extracted) < max_items:
-                            seen_source_urls.add(item["source_url"])
-                            extracted.append(item)
+                        accept_item(item)
+                    discovered_pool.extend(discovered_links)
 
-                    # 3) Crawl discovered product links gently until max_items
-                    for link in discovered_links:
-                        if len(extracted) >= max_items:
-                            break
-                        if link in seen_source_urls:
-                            continue
-                        time.sleep(0.15)
-                        sub_fetched = _fetch_html(session, link)
-                        if not sub_fetched:
-                            continue
-                        sub_url, sub_html = sub_fetched
-                        sub_products, _ = _extract_from_html_page(sub_url, sub_html)
-                        for item in sub_products:
-                            if item["source_url"] not in seen_source_urls and len(extracted) < max_items:
-                                seen_source_urls.add(item["source_url"])
-                                extracted.append(item)
+            # 3) If extract_all=True and still below cap, pull sitemap product URLs too
+            if extract_all and len(extracted) < max_items and len(shopify_items) == 0:
+                sitemap_links = _discover_sitemap_product_links(
+                    session, target_url, max_links=min(max_items * 2, HARD_MAX_ITEMS_ALL)
+                )
+                for sm_link in sitemap_links:
+                    if sm_link not in discovered_pool:
+                        discovered_pool.append(sm_link)
+
+            # 4) Crawl discovered product links gently until max_items
+            for link in discovered_pool:
+                if len(extracted) >= max_items:
+                    break
+                if link in seen_source_urls:
+                    continue
+                time.sleep(0.12)
+                sub_fetched = _fetch_html(session, link)
+                if not sub_fetched:
+                    continue
+                sub_url, sub_html = sub_fetched
+                sub_products, _ = _extract_from_html_page(sub_url, sub_html)
+                for item in sub_products:
+                    accept_item(item)
 
         saved_count = 0
         if extracted:
@@ -639,14 +764,23 @@ def run_extraction_job(job_id: str, target_url: str, max_items: int) -> None:
                 "status": "completed",
                 "url": target_url,
                 "max_items": max_items,
+                "extract_all": extract_all,
+                "match_store_categories": match_store_categories,
                 "extracted_count": len(extracted),
                 "saved_count": saved_count,
+                "skipped_count": skipped_count,
                 "error": None,
                 "started_at": started_at,
                 "finished_at": datetime.now(timezone.utc).isoformat(),
             },
         )
-        logger.info("Job %s completed: %d extracted, %d saved.", job_id, len(extracted), saved_count)
+        logger.info(
+            "Job %s completed (extract_all=%s): %d matched & saved, %d skipped.",
+            job_id,
+            extract_all,
+            saved_count,
+            skipped_count,
+        )
 
     except Exception as exc:
         logger.exception("Job %s failed: %s", job_id, exc)
@@ -657,8 +791,11 @@ def run_extraction_job(job_id: str, target_url: str, max_items: int) -> None:
                 "status": "failed",
                 "url": target_url,
                 "max_items": max_items,
+                "extract_all": extract_all,
+                "match_store_categories": match_store_categories,
                 "extracted_count": len(extracted),
                 "saved_count": 0,
+                "skipped_count": skipped_count,
                 "error": "Extraction failed on server. Check Render logs and Supabase credentials.",
                 "started_at": started_at,
                 "finished_at": datetime.now(timezone.utc).isoformat(),
@@ -687,7 +824,8 @@ def extract_catalog(
         )
 
     job_id = str(uuid.uuid4())
-    max_items = min(max(1, payload.max_items), HARD_MAX_ITEMS)
+    effective_cap = HARD_MAX_ITEMS_ALL if payload.extract_all else HARD_MAX_ITEMS
+    max_items = HARD_MAX_ITEMS_ALL if payload.extract_all else min(max(1, payload.max_items), effective_cap)
     _record_job(
         job_id,
         {
@@ -695,21 +833,33 @@ def extract_catalog(
             "status": "queued",
             "url": safe_url,
             "max_items": max_items,
+            "extract_all": payload.extract_all,
+            "match_store_categories": payload.match_store_categories,
             "extracted_count": 0,
             "saved_count": 0,
+            "skipped_count": 0,
             "error": None,
             "started_at": datetime.now(timezone.utc).isoformat(),
             "finished_at": None,
         },
     )
-    background_tasks.add_task(run_extraction_job, job_id, safe_url, max_items)
+    background_tasks.add_task(
+        run_extraction_job,
+        job_id,
+        safe_url,
+        max_items,
+        payload.extract_all,
+        payload.match_store_categories,
+    )
 
     return {
         "ok": True,
         "status": "accepted",
         "job_id": job_id,
         "max_items": max_items,
-        "message": "Extraction started in background; results will appear in Supabase extracted_products.",
+        "extract_all": payload.extract_all,
+        "match_store_categories": payload.match_store_categories,
+        "message": "Extraction started in background; matching catalog items will appear in Supabase extracted_products.",
     }
 
 

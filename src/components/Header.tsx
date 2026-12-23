@@ -133,6 +133,15 @@ export function Header({
   const [showCartPreview, setShowCartPreview] = useState(false);
   const [showFavoritesPopover, setShowFavoritesPopover] = useState(false);
   const [openSubMenu, setOpenSubMenu] = useState<string | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const rawLogoUrl = branding?.logoUrl?.trim() || '';
+  const resolvedLogoUrl =
+    rawLogoUrl === '/uploads/brand-logo-freiheitssport.jpg'
+      ? '/brand-logo-freiheitssport.jpg'
+      : rawLogoUrl || '/brand-logo-freiheitssport.jpg';
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [resolvedLogoUrl]);
   const searchWrapperRef = useRef<HTMLDivElement>(null);
   const cartPreviewRef = useRef<HTMLDivElement>(null);
   const favRef = useRef<HTMLDivElement>(null);
@@ -331,12 +340,16 @@ export function Header({
                 : 'md:order-1'
             }`}
           >
-            {branding?.logoUrl ? (
+            {!logoFailed && resolvedLogoUrl ? (
               <img
-                src={branding.logoUrl}
-                alt={branding.logoAlt || companyName}
+                src={resolvedLogoUrl}
+                alt={branding?.logoAlt || companyName}
+                loading="eager"
+                decoding="sync"
+                fetchPriority="high"
+                onError={() => setLogoFailed(true)}
                 style={{ height: `${logoHeightPx}px`, maxHeight: `${logoHeightPx}px` }}
-                className={`max-w-[100px] sm:max-w-[190px] w-auto object-contain rounded shrink-0 transition-all ${
+                className={`max-w-[100px] sm:max-w-[190px] w-auto object-contain rounded shrink-0 transition-opacity ${
                   transparentLogo
                     ? 'bg-transparent p-0 mix-blend-lighten drop-shadow-sm'
                     : 'bg-white/95 px-1 py-0.5'

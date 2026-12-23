@@ -760,8 +760,8 @@ export interface CatalogDisplayConfig {
 }
 
 export const DEFAULT_CATALOG_DISPLAY_CONFIG: CatalogDisplayConfig = {
-  maxFlagship: 10,
-  maxVisibleTotal: 28,
+  maxFlagship: 12,
+  maxVisibleTotal: 60,
 };
 
 export interface StorefrontCatalogPartition {
@@ -773,10 +773,11 @@ export interface StorefrontCatalogPartition {
 }
 
 /**
- * Enforces the storefront merchandising policy WITHOUT ever deleting products:
- * - Flagship products displayed on Home: 5 to 15 (default 10)
- * - Total active products visible on the storefront: 25 to 30 (default 28)
- * - All excess or explicitly reserved items go safely into `reserveProducts`.
+ * Organizes the storefront catalog WITHOUT ever deleting products:
+ * - Flagship products displayed on Home: 5 to 20 (default 12)
+ * - Active visible products: may exceed 30 (default cap 60, max 500) so every
+ *   displayed category can keep at least 4 visible products.
+ * - Explicitly reserved items (`isReserveCatalog: true`) and overflow go safely into `reserveProducts`.
  */
 export function partitionCatalogForStorefront(
   products: Product[],
@@ -784,11 +785,11 @@ export function partitionCatalogForStorefront(
 ): StorefrontCatalogPartition {
   const maxFlagship = Math.max(
     5,
-    Math.min(15, Math.round(Number(rawConfig?.maxFlagship) || DEFAULT_CATALOG_DISPLAY_CONFIG.maxFlagship))
+    Math.min(20, Math.round(Number(rawConfig?.maxFlagship) || DEFAULT_CATALOG_DISPLAY_CONFIG.maxFlagship))
   );
   const maxVisibleTotal = Math.max(
     25,
-    Math.min(30, Math.round(Number(rawConfig?.maxVisibleTotal) || DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal))
+    Math.min(500, Math.round(Number(rawConfig?.maxVisibleTotal) || DEFAULT_CATALOG_DISPLAY_CONFIG.maxVisibleTotal))
   );
 
   const explicitlyActive = products.filter((p) => !p.isReserveCatalog);

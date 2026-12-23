@@ -127,20 +127,40 @@ function sanitizeSafeIconUrl(value: string | undefined): string | null {
 
 export function applyDynamicFavicon(logoUrl?: string): void {
   if (typeof document === 'undefined') return;
-  const safeHref = sanitizeSafeIconUrl(logoUrl);
+  const normalizedLogo =
+    logoUrl && logoUrl.trim() === '/uploads/brand-logo-freiheitssport.jpg'
+      ? '/brand-logo-freiheitssport.jpg'
+      : logoUrl;
+  const safeHref = sanitizeSafeIconUrl(normalizedLogo);
   if (!safeHref) return;
 
-  let iconLink =
-    (document.getElementById('dynamic-favicon') as HTMLLinkElement | null) ||
-    (document.querySelector('link[rel~="icon"]') as HTMLLinkElement | null);
-  if (!iconLink) {
-    iconLink = document.createElement('link');
-    iconLink.id = 'dynamic-favicon';
-    iconLink.rel = 'icon';
-    document.head.appendChild(iconLink);
-  }
-  if (iconLink.getAttribute('href') !== safeHref) {
-    iconLink.setAttribute('href', safeHref);
+  const mimeType = /\.svg(?:\?|$)/i.test(safeHref)
+    ? 'image/svg+xml'
+    : /\.jpe?g(?:\?|$)/i.test(safeHref)
+      ? 'image/jpeg'
+      : /\.webp(?:\?|$)/i.test(safeHref)
+        ? 'image/webp'
+        : 'image/png';
+
+  const iconLinks = Array.from(
+    document.querySelectorAll('link[rel~="icon"]')
+  ) as HTMLLinkElement[];
+
+  if (iconLinks.length === 0) {
+    const created = document.createElement('link');
+    created.id = 'dynamic-favicon';
+    created.rel = 'icon';
+    created.type = mimeType;
+    created.href = safeHref;
+    document.head.appendChild(created);
+  } else {
+    for (const link of iconLinks) {
+      if (link.getAttribute('href') !== safeHref) {
+        link.setAttribute('href', safeHref);
+      }
+      link.setAttribute('type', mimeType);
+      link.removeAttribute('sizes');
+    }
   }
 
   const appleLink = document.querySelector(

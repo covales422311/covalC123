@@ -3173,6 +3173,8 @@ export async function createApp(): Promise<express.Express> {
         modeExpedition,
         emailFabricant,
         compatibiliteTags,
+        isReserveCatalog,
+        isFlagship,
       } = (req.body || {}) as {
         priceEur?: number;
         originalPriceEur?: number | null;
@@ -3195,6 +3197,8 @@ export async function createApp(): Promise<express.Express> {
         modeExpedition?: 'stock_propre' | 'dropshipping';
         emailFabricant?: string | null;
         compatibiliteTags?: string[];
+        isReserveCatalog?: boolean;
+        isFlagship?: boolean;
       };
 
       if (typeof priceEur === 'number' && priceEur >= 0) {
@@ -3211,6 +3215,12 @@ export async function createApp(): Promise<express.Express> {
       }
       if (typeof reserveStockCount === 'number' && reserveStockCount >= 0) {
         product.reserveStockCount = Math.round(reserveStockCount);
+      }
+      if (typeof isReserveCatalog === 'boolean') {
+        product.isReserveCatalog = isReserveCatalog;
+      }
+      if (typeof isFlagship === 'boolean') {
+        product.isFlagship = isFlagship;
       }
       if (typeof inStock === 'boolean') {
         product.inStock = inStock;
@@ -4607,10 +4617,19 @@ export async function createApp(): Promise<express.Express> {
               next();
               return;
             }
-            const patched = result.code.replace(
-              /transport\.connect\(createHMRHandler\(handleMessage\)\);?/,
-              '/* HMR disabled: WebSocket auto-connect skipped */'
-            );
+            const patched = result.code
+              .replace(
+                /transport\.connect\(createHMRHandler\(handleMessage\)\);?/,
+                '/* HMR disabled: WebSocket auto-connect skipped */'
+              )
+              .replace(
+                /else throw new SendBeforeConnectError\(["']send was called before connect["']\);?/g,
+                'else return;'
+              )
+              .replace(
+                /else throw new SendBeforeConnectError\(["']invoke was called before connect["']\);?/g,
+                'else return undefined;'
+              );
             res
               .status(200)
               .setHeader('Content-Type', 'application/javascript; charset=utf-8')

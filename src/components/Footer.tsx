@@ -58,6 +58,15 @@ export function Footer({
   const branding = settings.branding;
   const logoHeightPx = Math.min(96, Math.max(24, branding?.logoHeightPx || 40));
   const whatsappClean = legal.whatsappNumber.replace(/[^\d]/g, '');
+  const [logoFailed, setLogoFailed] = useState(false);
+  const rawLogoUrl = branding?.logoUrl?.trim() || '';
+  const resolvedLogoUrl =
+    rawLogoUrl === '/uploads/brand-logo-freiheitssport.jpg'
+      ? '/brand-logo-freiheitssport.jpg'
+      : rawLogoUrl || '/brand-logo-freiheitssport.jpg';
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [resolvedLogoUrl]);
 
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [contactName, setContactName] = useState('');
@@ -265,10 +274,13 @@ export function Footer({
           {/* Brand & Dynamic French HQ Info */}
           <div className="lg:col-span-4 min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-2.5 text-lg sm:text-xl font-bold tracking-tight text-white min-w-0">
-              {branding?.logoUrl && (
+              {!logoFailed && resolvedLogoUrl && (
                 <img
-                  src={branding.logoUrl}
-                  alt={branding.logoAlt || legal.companyName}
+                  src={resolvedLogoUrl}
+                  alt={branding?.logoAlt || legal.companyName}
+                  loading="eager"
+                  decoding="async"
+                  onError={() => setLogoFailed(true)}
                   style={{ height: `${logoHeightPx}px` }}
                   className="max-w-[140px] sm:max-w-[220px] max-h-[48px] sm:max-h-none w-auto object-contain rounded bg-white/95 px-2 py-0.5 shrink-0"
                 />
