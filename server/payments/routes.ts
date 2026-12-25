@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { OrderRecord, Product, StoreSettings } from '../../src/types/store.ts';
-import { verifyPayGateRsaSignature } from './adapters/paygateAdapter.ts';
+import {
+  verifyPayGateCallbackToken,
+  verifyPayGateRsaSignature,
+} from './adapters/paygateAdapter.ts';
 import { listGatewayDescriptors } from './adapters/registry.ts';
 import {
   acknowledgeRiskFlag,
@@ -239,8 +242,8 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
     }
   });
 
-  // 6. PayGate.to Official Callback Webhook (GET + X-PayGate-Signature RSA-2048 SHA-256)
-  app.get('/api/payments/webhooks/paygate', async (req: Request, res: Response) => {
+  // 6. PayGate.to Official Callback Webhook (RSA-2048 + optional constant-time secret token)
+  const handlePayGateCallback = async (req: Request, res: Response) => {
     const rawQuery = req.originalUrl.includes('?')
       ? req.originalUrl.split('?')[1]
       : '';
@@ -250,20 +253,61 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
     const orderNumber = String(req.query.order || '').trim();
     const ipnToken = String(req.query.ipn_token || '').trim();
     const txidIn = String(req.query.txid_in || '').trim();
-    const valueCoin = Number(req.query.value_coin || 0);
+    const valueCoinRaw = req.query.value_coin;
+    const valueCoin = valueCoinRaw !== undefined ? Number(valueCoinRaw) : NaN;
+    const providedToken = String(req.query.token || '').trim();
 
-    const signatureValid = await verifyPayGateRsaSignature(rawQuery, sigHeader);
-    if (!signatureValid) {
+    const paygateGw = findGatewayByProvider('paygate');
+    const paygateSecrets = paygateGw
+      ? await getGatewayDecryptedSecrets(paygateGw)
+      : {};
+    const expectedApiBase = paygateGw?.publicConfig?.apiBaseUrl;
+
+    const signatureValid = await verifyPayGateRsaSignature(
+      rawQuery,
+      sigHeader,
+      undefined,
+      expectedApiBase
+    );
+    const tokenValid = verifyPayGateCallbackToken(
+      providedToken,
+      paygateSecrets.customCallbackSecret
+    );
+
+    if (!signatureValid || !tokenValid) {
       await recordWebhookAudit({
         providerId: 'paygate',
         orderNumber: orderNumber || undefined,
         signatureValid: false,
         httpStatus: 401,
-        summary: 'Rejet callback PayGate.to : signature RSA X-PayGate-Signature invalide ou absente.',
-        rawParamsMasked: {},
-        rawParams: req.query as Record<string, unknown>,
+        summary: !signatureValid
+          ? 'Rejet callback PayGate.to : signature RSA X-PayGate-Signature invalide ou absente.'
+          : 'Rejet callback PayGate.to : jeton secret de callback invalide ou absent.',
+        rawParamsMasked: {
+          hasToken: providedToken ? 'yes' : 'no',
+          hasSig: sigHeader ? 'yes' : 'no',
+        },
+        rawParams: {},
       });
-      res.status(401).json({ error: 'Invalid PayGate RSA signature' });
+      res.status(401).json({
+        error: !signatureValid
+          ? 'Invalid PayGate RSA signature'
+          : 'Invalid callback secret token',
+      });
+      return;
+    }
+
+    if (valueCoinRaw !== undefined && (!Number.isFinite(valueCoin) || valueCoin <= 0)) {
+      await recordWebhookAudit({
+        providerId: 'paygate',
+        orderNumber: orderNumber || undefined,
+        signatureValid: true,
+        httpStatus: 400,
+        summary: `Rejet callback PayGate.to : montant value_coin invalide (${String(valueCoinRaw)}).`,
+        rawParamsMasked: { hasToken: providedToken ? 'yes' : 'no' },
+        rawParams: {},
+      });
+      res.status(400).json({ error: 'Invalid payment amount' });
       return;
     }
 
@@ -274,9 +318,9 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
         orderNumber: orderNumber || undefined,
         signatureValid: true,
         httpStatus: 404,
-        summary: 'Callback PayGate.to signé valide mais transaction introuvable.',
-        rawParamsMasked: {},
-        rawParams: req.query as Record<string, unknown>,
+        summary: 'Callback PayGate.to vérifié mais transaction introuvable.',
+        rawParamsMasked: { orderNumber },
+        rawParams: {},
       });
       res.status(404).json({ error: 'Transaction not found' });
       return;
@@ -285,9 +329,13 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
     const updated = await confirmTransactionServerSide({
       transactionId: tx.id,
       providerId: 'paygate',
-      confirmedAmountEur: valueCoin > 0 ? tx.amountEur : tx.amountEur,
+      confirmedAmountEur: tx.amountEur,
       source: 'webhook',
-      note: `Callback PayGate.to vérifié RSA-2048 (txid_in: ${txidIn || 'N/A'}, value_coin: ${valueCoin}).`,
+      note: `Callback PayGate.to vérifié RSA-2048${
+        paygateSecrets.customCallbackSecret ? ' + jeton secret' : ''
+      } (txid_in: ${txidIn || 'N/A'}, value_coin: ${
+        Number.isFinite(valueCoin) ? valueCoin : 'N/A'
+      }).`,
       liveOrders: getLiveOrders(),
       onOrderPersisted: persistStoreState,
     });
@@ -299,12 +347,18 @@ export function mountPaymentHubRoutes(ctx: MountPaymentRoutesContext): void {
       signatureValid: true,
       httpStatus: 200,
       summary: `Callback PayGate.to confirmé (${tx.orderNumber}).`,
-      rawParamsMasked: {},
-      rawParams: req.query as Record<string, unknown>,
+      rawParamsMasked: {
+        orderNumber: tx.orderNumber,
+        valueCoin: Number.isFinite(valueCoin) ? String(valueCoin) : '0',
+      },
+      rawParams: {},
     });
 
     res.status(200).send('ok');
-  });
+  };
+
+  app.get('/api/payments/webhooks/paygate', handlePayGateCallback);
+  app.get('/api/checkout/callback', handlePayGateCallback);
 
   // 7. Stripe Webhook (HMAC-SHA256 verification when webhookSecret configured)
   app.post('/api/payments/webhooks/stripe', async (req: Request, res: Response) => {

@@ -461,8 +461,10 @@ const LOCAL_DESCRIPTORS: GatewayDescriptor[] = [
     estimatedFixedFeeEur: 0,
     docsUrl: 'https://paygate.to',
     credentialFields: [
-      { key: 'payoutWalletUsdcPolygon', label: 'Adresse Wallet USDC (Polygon)', placeholder: '0x...', required: true, secret: false },
-      { key: 'apiKey', label: 'Clé API PayGate Admin (optionnel)', placeholder: 'pg_live_...', required: false, secret: true },
+      { key: 'payoutWalletPolygon', label: '1. Adresse Wallet USDC (Polygon)', placeholder: '0x...', required: true, secret: false },
+      { key: 'apiBaseUrl', label: '2. URL Endpoint API Dédié PayGate.to', placeholder: 'https://api.paygate.to', required: false, secret: false, inputType: 'url' },
+      { key: 'checkoutDomain', label: '3. URL Domaine Checkout Cloudflare Worker', placeholder: 'https://checkout.paygate.to', required: false, secret: false, inputType: 'url' },
+      { key: 'customCallbackSecret', label: '4. Jeton Secret de Callback (recommandé)', placeholder: 'pg_cb_...', required: false, secret: true, inputType: 'password' },
     ],
     defaultMethods: [
       {

@@ -133,22 +133,42 @@ export const GATEWAY_DESCRIPTORS: Record<GatewayProviderId, GatewayDescriptor> =
     credentialFields: [
       {
         key: 'payoutWalletPolygon',
-        label: 'Adresse Portefeuille Réception USDC (Polygon)',
+        label: '1. Adresse Wallet USDC (Polygon)',
         placeholder: '0x...',
         required: true,
         secret: false,
         helperText:
-          'Obligatoire pour recevoir automatiquement vos règlements en USDC sur le réseau Polygon (format 0x..., sans KYC).',
+          'Adresse EVM Polygon (0x + 40 caractères hex) qui reçoit directement les fonds convertis en USDC.',
       },
       {
-        key: 'paygateApiKey',
-        label: 'Clé API PayGate.to / Merchant Token (Admin)',
-        placeholder: 'pg_live_...',
+        key: 'apiBaseUrl',
+        label: '2. URL Endpoint API Dédié PayGate.to',
+        placeholder: 'https://api.paygate.to',
+        required: false,
+        secret: false,
+        inputType: 'url',
+        helperText:
+          'Par défaut : https://api.paygate.to (gratuit). Renseignez votre endpoint dédié PayGate.to si vous en avez un.',
+      },
+      {
+        key: 'checkoutDomain',
+        label: '3. URL Domaine Checkout Cloudflare Worker',
+        placeholder: 'https://checkout.paygate.to',
+        required: false,
+        secret: false,
+        inputType: 'url',
+        helperText:
+          'Par défaut : https://checkout.paygate.to (gratuit). En marque blanche, saisissez votre sous-domaine Cloudflare Worker (ex: https://pay.votre-domaine.com).',
+      },
+      {
+        key: 'customCallbackSecret',
+        label: '4. Jeton Secret de Callback (recommandé)',
+        placeholder: 'pg_cb_... (32+ caractères hex)',
         required: false,
         secret: true,
         inputType: 'password',
         helperText:
-          'Clé API générée par l’admin pour authentifier les versements automatiques instantanés sans KYC.',
+          'Vérifié en double sécurité avec la signature RSA-2048 (X-PayGate-Signature) sur /api/checkout/callback et /api/payments/webhooks/paygate.',
       },
       {
         key: 'merchantProvider',
@@ -173,14 +193,14 @@ export const GATEWAY_DESCRIPTORS: Record<GatewayProviderId, GatewayDescriptor> =
         secret: false,
       },
       {
-        key: 'customCallbackSecret',
-        label: 'Jeton interne complémentaire callback (optionnel)',
-        placeholder: 'pg_cb_...',
+        key: 'paygateApiKey',
+        label: 'Clé API PayGate.to / Merchant Token (optionnel)',
+        placeholder: 'pg_live_...',
         required: false,
         secret: true,
         inputType: 'password',
         helperText:
-          'PayGate.to signe déjà les callbacks en RSA-2048 (X-PayGate-Signature).',
+          'Optionnel : uniquement si votre compte partenaire PayGate.to fournit un jeton dédié.',
       },
     ],
     defaultMethods: PAYGATE_CARD_METHODS,

@@ -428,6 +428,103 @@ export function PaymentManagementModule({
                 </button>
               </div>
 
+              {/* Focused PayGate.to Pilotage Cockpit */}
+              {(() => {
+                const pg = overview.gateways.find((g) => g.providerId === 'paygate');
+                if (!pg) return null;
+                const hasWallet = Boolean((pg.publicConfig?.payoutWalletPolygon || '').trim());
+                const apiUrl = (pg.publicConfig?.apiBaseUrl || '').trim() || 'https://api.paygate.to';
+                const checkoutUrl =
+                  (pg.publicConfig?.checkoutDomain || '').trim() || 'https://checkout.paygate.to';
+                const hasToken = Boolean(pg.maskedSecrets?.customCallbackSecret);
+                return (
+                  <div className="bg-slate-900 text-white border border-slate-700 rounded-xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                          Pilotage Express · PayGate.to (Carte → USDC Polygon → Banque)
+                        </p>
+                        <h4 className="text-sm font-bold mt-0.5">
+                          4 paramètres clés + interrupteur Actif/Inactif (100 % sans code)
+                        </h4>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingGateway(pg);
+                            setModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Configurer PayGate.to</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleGatewayEnabled(pg)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border cursor-pointer ${
+                            pg.enabled
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
+                              : 'bg-white/10 border-white/20 text-slate-200 hover:bg-white/20'
+                          }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          <span>{pg.enabled ? 'Actif' : 'Inactif'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                      <div className="bg-white/5 border border-white/10 rounded-lg p-3 space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          1. Wallet USDC Polygon
+                        </p>
+                        <p
+                          className={`font-mono text-[11px] truncate ${
+                            hasWallet ? 'text-emerald-300' : 'text-amber-300'
+                          }`}
+                        >
+                          {hasWallet
+                            ? pg.publicConfig.payoutWalletPolygon
+                            : 'À renseigner (0x...)'}
+                        </p>
+                      </div>
+                      <div className="bg-white/5 border border-white/10 rounded-lg p-3 space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          2. Endpoint API Dédié
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-100 truncate">
+                          {apiUrl}
+                        </p>
+                      </div>
+                      <div className="bg-white/5 border border-white/10 rounded-lg p-3 space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          3. Domaine Cloudflare Worker
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-100 truncate">
+                          {checkoutUrl}
+                        </p>
+                      </div>
+                      <div className="bg-white/5 border border-white/10 rounded-lg p-3 space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          4. Jeton Secret Callback
+                        </p>
+                        <p
+                          className={`font-mono text-[11px] truncate ${
+                            hasToken ? 'text-emerald-300' : 'text-slate-300'
+                          }`}
+                        >
+                          {hasToken
+                            ? pg.maskedSecrets.customCallbackSecret
+                            : 'RSA-2048 seul (recommandé : ajouter)'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {(['live_implemented', 'adapter_scaffold'] as const).map((groupKind) => {
                 const groupGateways = overview.gateways.filter(
                   (gw) => gw.integrationStatus === groupKind

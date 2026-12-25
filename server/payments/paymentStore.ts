@@ -185,6 +185,22 @@ async function syncGatewayToSupabase(gw: GatewayStoredRecord): Promise<void> {
       updated_at: gw.updatedAt,
     });
   }
+
+  if (gw.providerId === 'paygate') {
+    await tryWriteThroughSupabase('payment_settings', {
+      id: 'default',
+      paygate_enabled: gw.enabled,
+      paygate_wallet_polygon: (gw.publicConfig?.payoutWalletPolygon || '').trim() || null,
+      paygate_api_base_url:
+        (gw.publicConfig?.apiBaseUrl || '').trim() || 'https://api.paygate.to',
+      paygate_checkout_domain:
+        (gw.publicConfig?.checkoutDomain || '').trim() || 'https://checkout.paygate.to',
+      paygate_callback_secret_configured: Boolean(
+        gw.encryptedSecrets?.customCallbackSecret
+      ),
+      updated_at: gw.updatedAt,
+    });
+  }
 }
 
 function syncPaymentMethodToSupabase(method: PaymentMethodRecord): void {
@@ -330,6 +346,8 @@ function buildDefaultGatewaysAndMethods(
   gateways.push(
     createGatewayEntry('paygate', 'live', false, {
       payoutWalletPolygon: (process.env.PAYGATE_POLYGON_WALLET || '').trim(),
+      apiBaseUrl: 'https://api.paygate.to',
+      checkoutDomain: 'https://checkout.paygate.to',
       merchantProvider: 'multi',
     })
   );
@@ -2495,19 +2513,30 @@ export async function runSandboxSelfTest(): Promise<{
     detail: `Ciphertext v1 vérifié, sortie masquée = ${masked}`,
   });
 
-  // 2. PayGate.to wallet format validation
+  // 2. PayGate.to wallet & custom HTTPS endpoints validation
   const pgValid = getGatewayAdapter('paygate').validateConfig(
-    { payoutWalletPolygon: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
+    {
+      payoutWalletPolygon: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+      apiBaseUrl: 'https://api.paygate.to',
+      checkoutDomain: 'https://checkout.paygate.to',
+    },
     {}
   );
   const pgInvalid = getGatewayAdapter('paygate').validateConfig(
     { payoutWalletPolygon: 'invalid_wallet' },
     {}
   );
+  const pgBadUrl = getGatewayAdapter('paygate').validateConfig(
+    {
+      payoutWalletPolygon: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+      checkoutDomain: 'http://127.0.0.1:8080',
+    },
+    {}
+  );
   checks.push({
-    name: 'Validation portefeuille PayGate.to (USDC Polygon)',
-    ok: pgValid.valid && !pgInvalid.valid,
-    detail: 'Adresse EVM valide acceptée ; adresse invalide rejetée.',
+    name: 'Validation PayGate.to (Wallet USDC Polygon + endpoints HTTPS)',
+    ok: pgValid.valid && !pgInvalid.valid && !pgBadUrl.valid,
+    detail: 'Wallet EVM et URLs HTTPS acceptés ; adresses invalides ou locales rejetées.',
   });
 
   // 3. Bank Transfer IBAN Mod-97 verification

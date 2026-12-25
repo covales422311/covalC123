@@ -277,6 +277,31 @@ export function GatewayConfigModal({
                           </button>
                         </div>
                       )}
+                      {!savedMasked && field.key === 'customCallbackSecret' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const bytes = new Uint8Array(24);
+                            window.crypto.getRandomValues(bytes);
+                            const hex = Array.from(bytes)
+                              .map((b) => b.toString(16).padStart(2, '0'))
+                              .join('');
+                            const token = `pg_cb_${hex}`;
+                            setSecretInputs((prev) => ({
+                              ...prev,
+                              [field.key]: token,
+                            }));
+                            setVisibleSecrets((prev) => ({
+                              ...prev,
+                              [field.key]: true,
+                            }));
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669] hover:underline cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>Générer un jeton sécurisé</span>
+                        </button>
+                      )}
                       {isMarkedRemoval && (
                         <button
                           type="button"
@@ -402,7 +427,7 @@ export function GatewayConfigModal({
           </div>
 
           {/* Webhook Endpoint Info */}
-          <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
+          <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#1E293B]">
                 URL Callback / Webhook serveur
@@ -410,7 +435,11 @@ export function GatewayConfigModal({
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard.writeText(webhookUrl);
+                  void navigator.clipboard.writeText(
+                    providerId === 'paygate'
+                      ? `${baseOrigin}/api/checkout/callback`
+                      : webhookUrl
+                  );
                   setCopiedWebhook(true);
                   window.setTimeout(() => setCopiedWebhook(false), 2000);
                 }}
@@ -430,8 +459,15 @@ export function GatewayConfigModal({
               </button>
             </div>
             <p className="text-[11px] font-mono text-slate-700 break-all">
-              {webhookUrl}
+              {providerId === 'paygate'
+                ? `${baseOrigin}/api/checkout/callback`
+                : webhookUrl}
             </p>
+            {providerId === 'paygate' && (
+              <p className="text-[11px] font-mono text-slate-500 break-all">
+                Alias canonique actif : {webhookUrl}
+              </p>
+            )}
             {isLocalhost && (
               <p className="text-[11px] text-amber-800">
                 Environnement local détecté : configurez une URL publique HTTPS dans Paramètres (ou APP_URL) pour recevoir les callbacks externes en production.

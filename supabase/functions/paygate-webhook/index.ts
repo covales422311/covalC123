@@ -69,7 +69,7 @@ Deno.serve(async (req: Request) => {
     payload_sanitized: { orderNumber, coin, valueCoin, addressIn, hasTxid: Boolean(txidIn) },
   });
 
-  if (!signatureValid && !ipnToken) {
+  if (!signatureValid) {
     return new Response('Invalid signature', { status: 401 });
   }
 
